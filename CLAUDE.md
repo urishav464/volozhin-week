@@ -121,15 +121,20 @@ folders). CI installs its own browser and runs the whole suite.
   `docs/CONTRACT.md` — every command's behaviour; `docs/SETUP.he.md` — the owner's setup steps;
   `docs/GUIDE.he.md` — the team's guide, also the site's «עזרה» page (markdown-lite only).
 
-## Working economically
+## Work in proportion to the change
 
-The owner pays for every token. Unless the owner asks for more:
+The bar for quality is the same for every change; the process around it scales with the change
+and its risk. A short note from the owner gets a small change, not a project.
 
-- Before anything bigger than a small fix, ask for the budget — «בזול», «רגיל» or «יסודי» —
-  and plan to it. «רגיל»: at most two building agents, one reviewer, verification only of serious
-  findings, one review round (no review of the fixes).
-- Run locally only the e2e specs the change touches; CI runs the whole suite. No screenshots
-  unless asked.
-- Mark in the plan what the owner asked for and what you add; additions wait unless the owner
-  says now.
-- Ship what needs no schema change first; a schema change goes in its own small PR.
+- **Scope first.** Do what was asked. A plan marks what the owner asked for and what you would
+  add; additions wait unless the owner says now. What needs no schema change ships first; a
+  schema change goes in its own PR.
+- **The checks are never skipped.** Typecheck, unit tests, the SQL tests when SQL changed, build,
+  `scan:pii`; locally the e2e specs the change touches, and CI runs the whole suite.
+- **Depth follows risk, not the size of the diff.** Personal data, permissions, the anon surface,
+  a schema change or money get a dedicated review and failing-first tests. Wording or layout on
+  one screen needs no agents at all.
+- **Agents only where they pay:** parallel builders only when the work splits into separate
+  files; one review round, each finding verified before it is fixed; the fixes are reviewed again
+  only when they touch one of the risky areas above. No screenshots unless asked.
+- The owner can always ask for more («יסודי») or less («מהיר»).
