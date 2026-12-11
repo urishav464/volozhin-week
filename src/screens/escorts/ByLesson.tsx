@@ -1,7 +1,7 @@
 // «שיבוץ לפי שיעור» on the escorts' page: by day, each speaker's closed lesson — its time, speaker and room — and its
 // escort from the trainees' list (each with how many lessons they escort), «הצגה עצמית» and a note for the escort:
 // the lesson page's escort form, moved here (the lesson page now only reads it). set_escort decides who may write — the
-// edition's admins and content (app.require_editor; an archive the admins'); everyone else reads. A choice that
+// edition's admins, content and logistics (v21, app.require_escort_writer; an archive the admins'). A choice that
 // clashes with the trainee's other lessons (escortClashes, the warning's rule) is said beside it before it is saved.
 import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -28,7 +28,7 @@ export function ByLesson({ week, lessons, roster, load, canEdit, cmds, busy, act
       {lessons.length === 0 ? (
         <p className="text-sm text-ink-soft">עוד אין שיעורים סגורים. משבצים מלווה אחרי שהשיעור נסגר.</p>
       ) : (
-        <p className="text-sm text-ink-soft">{canEdit ? "בוחרים מלווה מהרשימה ושומרים בכל שיעור בנפרד." : "את המלווים משבצים המדריכים וחניכי התוכן."}</p>
+        <p className="text-sm text-ink-soft">{canEdit ? "בוחרים מלווה מהרשימה ושומרים בכל שיעור בנפרד." : "המחזור בארכיון: רק המדריכים משבצים בו."}</p>
       )}
       {canEdit && lessons.length > 0 && roster.length === 0 && <p className="text-sm text-ink-soft">רשימת החניכים ריקה: קודם מכניסים אותה, למעלה.</p>}
       {days.map((d) => {

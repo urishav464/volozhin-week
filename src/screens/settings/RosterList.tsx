@@ -2,8 +2,9 @@
 // מלווים») draw the same one: by name only (escorts pick from it, and מכריכה לכריכה), the names arriving by pasting a
 // column, the preview saying what is new before anything is saved. No contact detail is ever kept here. Deleting a
 // trainee who escorts lessons leaves those lessons without an escort (the foreign key sets it null), so the
-// confirmation lists them first. It reads and writes through port.settings (the roster's RLS: an edition's admins
-// write it, every member reads it) — `canEdit` only hides what the database would refuse.
+// confirmation lists them first. It reads and writes through port.settings (the roster's RLS, v21: the edition's admins,
+// content and logistics add and rename, its admins and logistics delete, every member reads) — `canEdit` and
+// `canDelete` only hide what the database would refuse (src/screens/weekStore.tsx mayWriteRoster, mayDeleteRoster).
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { EscortedLesson, RosterEntry, SettingsPort } from "../../data/settings";
 import { escortLoadText } from "../../domain/escorts";
@@ -24,8 +25,10 @@ export interface RosterListProps {
   clear: () => void;
   /** A table on a wide screen, stacked rows on a phone. */
   wide: boolean;
-  /** May add, rename and delete: the edition's admins (the roster's RLS). Everyone else reads. */
+  /** May add and rename (mayWriteRoster): the edition's admins, content and logistics — an archive its admins'. */
   canEdit: boolean;
+  /** May delete (mayDeleteRoster): the edition's admins and logistics, «הצעה». Absent: as `canEdit` («הגדרות», the admins'). */
+  canDelete?: boolean;
   /** The panel's title: «רשימת החניכים» in «הגדרות». */
   title?: string;
   /** Beside each name, how many lessons they escort (escortLoad) — the escorts' page. */
@@ -40,7 +43,7 @@ const STATUS: Record<PasteStatus, { label: string; tone: "ok" | "muted" }> = {
   repeat: { label: "כפול בהדבקה", tone: "muted" },
 };
 
-export function RosterList({ port, editionId, notify, clear, wide, canEdit, title = "רשימת החניכים", loads, onChanged }: RosterListProps) {
+export function RosterList({ port, editionId, notify, clear, wide, canEdit, canDelete = canEdit, title = "רשימת החניכים", loads, onChanged }: RosterListProps) {
   const id = useId();
   const [list, setList] = useState<RosterEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,11 +69,11 @@ export function RosterList({ port, editionId, notify, clear, wide, canEdit, titl
   if (failed) return <LoadError onRetry={() => void load()} />;
   if (!list) return <Loading />;
   const shown = list.filter((r) => !filter.trim() || r.name_key.includes(nameKey(filter)));
-  const item = { port, editionId, notify, clear, wide, canEdit, loads, onChanged: changed };
+  const item = { port, editionId, notify, clear, wide, canEdit, canDelete, loads, onChanged: changed };
   return (
     <Panel title={title} aside={<span aria-live="polite">{list.length === 1 ? "חניך/ה אחד/ת" : `${list.length} חניכים`}</span>}>
       {list.length === 0 ? (
-        <p className="text-ink-soft">{canEdit ? "הרשימה ריקה." : "הרשימה ריקה. את השמות מכניס/ה המדריך/ה."}</p>
+        <p className="text-ink-soft">הרשימה ריקה.</p>
       ) : (
         <>
           {list.length > 8 && (
@@ -207,7 +210,7 @@ function PasteNames({ port, editionId, existing, notify, clear, onAdded }: { por
   );
 }
 
-function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, loads, onChanged }: Omit<RosterListProps, "title"> & { r: RosterEntry; onChanged: () => Promise<void> }) {
+function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, canDelete, loads, onChanged }: Omit<RosterListProps, "title"> & { r: RosterEntry; onChanged: () => Promise<void> }) {
   const { busy, run } = useRunner(notify, clear);
   const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
   // «ביטול» takes the confirm (and its focus) away: the row's «מחיקה» takes it back — on a phone, where «מחיקה» is in the
@@ -283,16 +286,18 @@ function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, loads, o
               >
                 ביטול
               </Button>
-              <Button kind="danger" className="ms-auto" onClick={() => setMode("delete")} aria-label={`מחיקת ${r.full_name}`}>
-                מחיקה
-              </Button>
+              {canDelete && (
+                <Button kind="danger" className="ms-auto" onClick={() => setMode("delete")} aria-label={`מחיקת ${r.full_name}`}>
+                  מחיקה
+                </Button>
+              )}
             </div>
           </form>
         }
       />
     );
   }
-  if (canEdit && mode === "delete") {
+  if (canDelete && mode === "delete") {
     return (
       <Row
         wide={wide}
@@ -326,7 +331,7 @@ function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, loads, o
             onConfirm={() => void remove()}
             onCancel={() => {
               setMode("view");
-              focusBack.back(wide ? "delete" : "edit");
+              focusBack.back(wide || !canEdit ? "delete" : "edit");
             }}
           />
         }
@@ -339,13 +344,15 @@ function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, loads, o
       cells={cells}
       labelled={!!loads}
       actions={
-        canEdit && (
+        (canEdit || canDelete) && (
           <>
-            <Button ref={focusBack.ref("edit")} kind="quiet" onClick={() => setMode("edit")} aria-label={`עריכת ${r.full_name}`}>
-              עריכה
-            </Button>
-            {/* on a phone «מחיקה» is inside «עריכה», so a row of ~61 stays one line */}
-            {wide && (
+            {canEdit && (
+              <Button ref={focusBack.ref("edit")} kind="quiet" onClick={() => setMode("edit")} aria-label={`עריכת ${r.full_name}`}>
+                עריכה
+              </Button>
+            )}
+            {/* on a phone «מחיקה» is inside «עריכה», so a row of ~61 stays one line (without «עריכה», on its own) */}
+            {canDelete && (wide || !canEdit) && (
               <Button ref={focusBack.ref("delete")} kind="danger" onClick={() => setMode("delete")} aria-label={`מחיקת ${r.full_name}`}>
                 מחיקה
               </Button>

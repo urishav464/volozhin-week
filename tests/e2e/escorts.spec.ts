@@ -2,8 +2,9 @@
 // list with each name's load and its pasted column (the preview says what is new), the suggestion «הצעה» as a table
 // «שיעור → מלווה» and «אישור» (set_escort lesson by lesson; nothing left to suggest after), one lesson's escort changed
 // by hand — a clashing choice said before it is saved —, and the lesson page's «מלווה» step reading it, with its link
-// back here; a lesson with none says so. Who writes: the instructor everything; a trainee (content) the escorts but not
-// the list; logistics reads. Synthetic names only («חניך/ה לדוגמה», «מלווה לדוגמה»).
+// back here; a lesson with none says so. Who writes (schema v21): the instructor everything; a trainee (content) the
+// escorts and the list's names but never a delete; logistics the escorts and the list, its deletes too («הצעה»).
+// Synthetic names only («חניך/ה לדוגמה», «מלווה לדוגמה»).
 import { expect, type Page, test } from "@playwright/test";
 import { demoWeek } from "../../src/data/demoWeek";
 import { noSidewaysScroll } from "./helpers";
@@ -97,27 +98,61 @@ test.describe("demo build — the instructor", () => {
   });
 });
 
-test.describe("demo build — who writes", () => {
-  test("a trainee assigns escorts and approves the suggestion, but does not write the list", async ({ page }) => {
+test.describe("demo build — who writes (v21)", () => {
+  /** «החניכים»: the list itself — a table on a wide screen, rows stacked on a phone; a row's form opens in place. */
+  const names = (page: Page, wide: boolean) => page.getByRole(wide ? "table" : "list", { name: "רשימת החניכים" });
+
+  test("a trainee assigns escorts, approves the suggestion, adds and renames a name — but never deletes one", async ({ page }, info) => {
+    const wide = info.project.name === "desktop";
     await page.goto(`${demoUrl()}/escorts?as=trainee`);
     await expect(page.getByRole("region", { name: "הצעת שיבוץ" }).getByRole("button", { name: "אישור ההצעה" })).toBeVisible();
-    await expect(page.getByText("+ הדבקת שמות")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^עריכת מלווה לדוגמה/ })).toHaveCount(0);
     await expect(row(page, lessonAt(0, 510)).getByLabel("מלווה", { exact: true })).toHaveValue("1");
+    await expect(page.getByText("+ הדבקת שמות")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^מחיקת / })).toHaveCount(0);
+    // «עריכה» opens the name and the gender — and no «מחיקה», not even inside it (on a phone it lives there)
+    await names(page, wide).getByRole("button", { name: "עריכת מלווה לדוגמה ה׳" }).click();
+    await page.getByLabel("שם", { exact: true }).fill("מלווה לדוגמה ה׳ (שם שתוקן)");
+    await expect(page.getByRole("button", { name: /^מחיקת / })).toHaveCount(0);
+    await names(page, wide).getByRole("button", { name: "שמירה", exact: true }).click();
+    await expect(toast(page, /^נשמר(?!ו)/)).toBeVisible(); // not the demo's banner («…שום דבר לא נשמר»)
+    await expect(names(page, wide)).toContainText("מלווה לדוגמה ה׳ (שם שתוקן)");
     await noSidewaysScroll(page);
   });
 
-  test("logistics reads: the escorts, the suggestion without «אישור», the list without its controls", async ({ page }) => {
+  test("logistics write: an escort by hand, the suggestion approved, names pasted, one renamed and one deleted", async ({ page }, info) => {
+    const wide = info.project.name === "desktop";
     await page.goto(`${demoUrl()}/escorts?as=logistics`);
-    const first = row(page, lessonAt(0, 510));
-    await expect(first).toContainText("מלווה לדוגמה א׳");
-    await expect(first.getByRole("combobox")).toHaveCount(0);
-    await expect(first.getByRole("button")).toHaveCount(0);
+    await expect(page.getByText("המחזור בארכיון")).toHaveCount(0);
+
+    // by hand: Thursday's lesson changes hands, with a note
+    const thursday = row(page, lessonAt(4, 1050));
+    await thursday.getByLabel("מלווה", { exact: true }).selectOption({ label: "מלווה לדוגמה ב׳ · 2 שיעורים" });
+    await thursday.getByLabel("הערה למלווה (לא חובה)").fill("נתון לדוגמה: להגיע רבע שעה לפני");
+    await thursday.getByRole("button", { name: "שמירה", exact: true }).click();
+    await expect(toast(page, "המלווה נשמר/ה")).toBeVisible();
+    await expect(thursday.getByRole("button", { name: "שמירה", exact: true })).toHaveAttribute("aria-disabled", "true");
+
+    // «הצעה»: approved by logistics too
     const suggestion = page.getByRole("region", { name: "הצעת שיבוץ" });
-    await expect(suggestion.getByRole("table", { name: "ההצעה" })).toBeVisible();
-    await expect(suggestion.getByRole("button", { name: "אישור ההצעה" })).toHaveCount(0);
-    await expect(suggestion).toContainText("את ההצעה מאשרים המדריכים וחניכי התוכן.");
-    await expect(page.getByText("+ הדבקת שמות")).toHaveCount(0);
+    await suggestion.getByRole("button", { name: "אישור ההצעה" }).click();
+    await expect(toast(page, /^(נשמרו \d+ שיבוצים|נשמר שיבוץ אחד)/)).toBeVisible();
+
+    // the list: pasted, renamed, deleted
+    await page.getByText("+ הדבקת שמות").click();
+    await page.getByLabel("הדבקת שמות").fill("חניך/ה לדוגמה 01\nחניך/ה לדוגמה 02");
+    await page.getByRole("button", { name: "הוספת 2 שמות" }).click();
+    await expect(toast(page, "נוספו 2 שמות לרשימה")).toBeVisible();
+    await names(page, wide).getByRole("button", { name: "עריכת חניך/ה לדוגמה 01" }).click();
+    await page.getByLabel("שם", { exact: true }).fill("חניך/ה לדוגמה 03");
+    await names(page, wide).getByRole("button", { name: "שמירה", exact: true }).click();
+    await expect(toast(page, /^נשמר(?!ו)/)).toBeVisible();
+    // on a phone «מחיקה» is inside «עריכה»
+    if (!wide) await names(page, wide).getByRole("button", { name: "עריכת חניך/ה לדוגמה 02" }).click();
+    await names(page, wide).getByRole("button", { name: "מחיקת חניך/ה לדוגמה 02" }).click();
+    await names(page, wide).getByRole("group", { name: "אישור" }).getByRole("button", { name: "מחיקה", exact: true }).click();
+    await expect(toast(page, "חניך/ה לדוגמה 02 הוסר/ה מהרשימה")).toBeVisible();
+    await expect(names(page, wide)).toContainText("חניך/ה לדוגמה 03");
+    await expect(names(page, wide)).not.toContainText("חניך/ה לדוגמה 02");
     await noSidewaysScroll(page);
   });
 });

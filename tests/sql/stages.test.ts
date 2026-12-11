@@ -204,7 +204,8 @@ describe("from placement to arrival", () => {
       expect(await refusal(q("select public.decide_payments(array[$1::bigint], array[1], 'approved')", [lesson]))).toBe("stale");
       expect(await refusal(q("select public.set_transport_request($1, '{}')", [lesson]))).toBe("forbidden"); // the handler's part
       expect(await refusal(q("select public.set_payment($1, 1, 100, 'none')", [lesson]))).toBe("forbidden");
-      expect(await refusal(q("select public.set_escort($1, 1, null, true)", [lesson]))).toBe("forbidden");
+      // v21: logistics assign escorts too (app.require_escort_writer) — this call's version is not the lesson's
+      expect(await refusal(q("select public.set_escort($1, 1, null, true)", [lesson]))).toBe("stale");
       expect(await refusal(q("select public.set_call_template($1, 'x')", [ed]))).toBe("forbidden"); // an edition admin's
       expect((await q("select count(*)::int as n from public.lessons")).rows[0].n).toBeGreaterThan(0);
     });

@@ -62,6 +62,31 @@ export class DemoSettings implements SettingsPort {
     return this.isGlobalAdmin() || (editionId != null && this.me().some((m) => m.role === "admin" && m.edition_id === editionId));
   }
 
+  /** app.my_role: an admin row wins, then an all-editions row; none — null. */
+  private roleIn(editionId: number): MemberRow["role"] | null {
+    const rows = this.me().filter((m) => m.edition_id == null || m.edition_id === editionId);
+    rows.sort((a, b) => Number(b.role === "admin") - Number(a.role === "admin") || Number(b.edition_id == null) - Number(a.edition_id == null));
+    return rows[0]?.role ?? null;
+  }
+
+  /** Neither an imported archive nor archived (the roster policies' «live»). */
+  private liveEdition(editionId: number): boolean {
+    const e = this.s.engines.get(editionId)?.week.edition;
+    return !!e && e.kind !== "archive" && e.status !== "archived";
+  }
+
+  /** roster_insert / roster_update (v21): an admin, or content or logistics while the edition is live. */
+  private mayWriteRoster(editionId: number): boolean {
+    const role = this.roleIn(editionId);
+    return role === "admin" || ((role === "content" || role === "logistics") && this.liveEdition(editionId));
+  }
+
+  /** roster_delete (v21, «הצעה»): an admin, or logistics while the edition is live. */
+  private mayDeleteRoster(editionId: number): boolean {
+    const role = this.roleIn(editionId);
+    return role === "admin" || (role === "logistics" && this.liveEdition(editionId));
+  }
+
   /** members_admin_write: an edition's admin manages that edition's non-admin rows only. */
   private mayManage(row: { edition_id: number | null; role: string }): boolean {
     return this.isGlobalAdmin() || (row.edition_id != null && row.role !== "admin" && this.adminOf(row.edition_id));
@@ -310,7 +335,7 @@ export class DemoSettings implements SettingsPort {
   }
 
   async addRoster(editionId: number, names: { full_name: string; gender: "m" | "f" | null }[]): Promise<number> {
-    if (!this.adminOf(editionId)) fail("forbidden");
+    if (!this.mayWriteRoster(editionId)) fail("forbidden");
     const clean = names.map((n) => ({ full_name: cleanName(n.full_name), gender: cleanGender(n.gender) }));
     let added = 0;
     for (const n of clean) {
@@ -322,14 +347,15 @@ export class DemoSettings implements SettingsPort {
     return this.done(added);
   }
 
-  private rosterRow(id: number) {
+  /** A row the policy lets the caller change (`may`), else `forbidden` — as an UPDATE or DELETE that RLS filtered to nothing. */
+  private rosterRow(id: number, may: (editionId: number) => boolean) {
     const r = this.s.roster.find((x) => x.id === id);
-    if (!r || !this.adminOf(r.edition_id)) fail("forbidden");
+    if (!r || !may(r.edition_id)) fail("forbidden");
     return r!;
   }
 
   async updateRoster(id: number, patch: { full_name?: string; gender?: "m" | "f" | null }): Promise<void> {
-    const r = this.rosterRow(id);
+    const r = this.rosterRow(id, (e) => this.mayWriteRoster(e));
     const next = { ...r };
     if ("full_name" in patch) {
       next.full_name = cleanName(patch.full_name);
@@ -342,7 +368,7 @@ export class DemoSettings implements SettingsPort {
   }
 
   async deleteRoster(id: number): Promise<void> {
-    const r = this.rosterRow(id);
+    const r = this.rosterRow(id, (e) => this.mayDeleteRoster(e));
     this.s.roster = this.s.roster.filter((x) => x.id !== id);
     // lessons_escort_roster_fk: on delete set null — and their ticks go (app.lessons_escort_ticks)
     const w = this.s.engines.get(r.edition_id)?.week;

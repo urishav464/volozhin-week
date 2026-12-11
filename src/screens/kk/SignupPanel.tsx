@@ -1,6 +1,8 @@
-// «ההרשמה» on /kk: the window (the admin sets it; none = closed), where the link is issued, and «עוד לא נרשמו» —
-// the roster without the leaders and without anyone signed up — with the staff's placement. The staff are not
-// bound by the window, the capacity or the offer: they place a trainee in any group (kk_place).
+// «ההרשמה» on /kk and in «לוגיסטיקה ← חניכים ← מכריכה לכריכה»: the window (none = closed), the sign-up link
+// (SignupLink: issued, replaced and revoked here), and «עוד לא נרשמו» — the roster without the leaders and without
+// anyone signed up — with the staff's placement. The staff are not bound by the window, the capacity or the offer:
+// they place a trainee in any group (kk_place). Who runs it — `registrar` — is the database's rule (v21,
+// app.require_kk_registrar ≡ mayRegisterKk): an edition's admins, and its logistics members while it is live.
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import type { KkData } from "../../data/kk";
@@ -12,8 +14,31 @@ import type { Week } from "../../domain/types";
 import { errorMessage } from "../../errors";
 import { Badge, Button, Field, Fold, INPUT, useFocusBack } from "../settings/kit";
 import { type Act, byBook } from "./parts";
+import { SignupLink } from "./SignupLink";
 
-export function SignupPanel({ week, kk, admin, busy, act, port, onSaved }: { week: Week; kk: KkData | null; admin: boolean; busy: string | null; act: Act; port: DataPort; onSaved: () => Promise<void> }) {
+export function SignupPanel({
+  week,
+  kk,
+  registrar,
+  admin,
+  busy,
+  act,
+  port,
+  notify,
+  onSaved,
+}: {
+  week: Week;
+  kk: KkData | null;
+  /** Runs the registration here (mayRegisterKk): the window, the link, placing. Everyone else reads. */
+  registrar: boolean;
+  /** An admin of the edition: every link is theirs, in «הגדרות ← קישורים» — the pointer there. */
+  admin: boolean;
+  busy: string | null;
+  act: Act;
+  port: DataPort;
+  notify: (kind: "ok" | "error", text: string) => void;
+  onSaved: () => Promise<void>;
+}) {
   const state = kkWindowState(week.edition.settings?.kk_window ?? null);
   return (
     <section aria-label="ההרשמה" className="space-y-3 rounded-xl border border-line bg-card p-4 shadow-sm sm:p-5">
@@ -21,24 +46,26 @@ export function SignupPanel({ week, kk, admin, busy, act, port, onSaved }: { wee
         <h3 className="font-display text-lg font-bold text-navy">ההרשמה</h3>
         <Badge tone={state === "open" ? "ok" : "muted"}>{state === "open" ? "פתוחה עכשיו" : "סגורה עכשיו"}</Badge>
       </div>
-      <WindowPanel week={week} admin={admin} busy={busy} act={act} port={port} onSaved={onSaved} />
-      {/* where the link is issued: the admin's one pointer */}
+      <WindowPanel week={week} registrar={registrar} busy={busy} act={act} port={port} onSaved={onSaved} />
+      {/* the sign-up link: its registrars issue, replace and revoke it here (nobody else reads its row) */}
+      {registrar && <SignupLink week={week} port={port} busy={busy} act={act} notify={notify} />}
+      {/* every link of the edition: the admin's pointer to «הגדרות» */}
       {admin && (
         <p className="text-sm text-ink-soft">
-          קישור ההרשמה:{" "}
+          כל הקישורים:{" "}
           <Link to="/settings/links" className="inline-flex min-h-11 items-center font-bold text-navy underline underline-offset-4 hover:text-navy-800">
             בהגדרות ← «קישורים»
           </Link>
         </p>
       )}
-      {kk && <NotYet week={week} kk={kk} admin={admin} busy={busy} act={act} port={port} />}
+      {kk && <NotYet week={week} kk={kk} registrar={registrar} busy={busy} act={act} port={port} />}
     </section>
   );
 }
 
 // ------------------------------------------------------------------ the window
 
-function WindowPanel({ week, admin, busy, act, port, onSaved }: { week: Week; admin: boolean; busy: string | null; act: Act; port: DataPort; onSaved: () => Promise<void> }) {
+function WindowPanel({ week, registrar, busy, act, port, onSaved }: { week: Week; registrar: boolean; busy: string | null; act: Act; port: DataPort; onSaved: () => Promise<void> }) {
   const id = useId();
   const w = week.edition.settings?.kk_window ?? null;
   const [opens, setOpens] = useState(w ? israelLocal(w.opens_at) : "");
@@ -90,15 +117,15 @@ function WindowPanel({ week, admin, busy, act, port, onSaved }: { week: Week; ad
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="text-sm">{kkWindowText(w)}</p>
-        {admin ? (
+        {registrar ? (
           <Button ref={focusBack.ref()} kind="quiet" aria-expanded={editing} aria-controls={`${id}-form`} onClick={() => (editing ? cancel() : setEditing(true))}>
             עריכת החלון
           </Button>
         ) : (
-          <span className="text-xs text-ink-soft">את החלון קובע/ת המדריך/ה.</span>
+          <span className="text-xs text-ink-soft">את החלון קובעים המדריכים והצוות הלוגיסטי.</span>
         )}
       </div>
-      {admin && editing && (
+      {registrar && editing && (
         <form id={`${id}-form`} onSubmit={(e) => void save(e)} aria-label="חלון ההרשמה" className="mt-3 space-y-3" noValidate>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field id={`${id}-o`} label="נפתחת (שעון ישראל)">
@@ -135,9 +162,9 @@ function WindowPanel({ week, admin, busy, act, port, onSaved }: { week: Week; ad
 
 /**
  * «עוד לא נרשמו»: the roster's names with no sign-up this week and no group to lead (the leaders are named apart: they
- * are in their group already) — and, for an admin, placing one in any group.
+ * are in their group already) — and, for a registrar, placing one in any group.
  */
-function NotYet({ week, kk, admin, busy, act, port }: { week: Week; kk: KkData; admin: boolean; busy: string | null; act: Act; port: DataPort }) {
+function NotYet({ week, kk, registrar, busy, act, port }: { week: Week; kk: KkData; registrar: boolean; busy: string | null; act: Act; port: DataPort }) {
   const id = useId();
   const [who, setWho] = useState<number | null>(null);
   const [to, setTo] = useState<number | null>(null);
@@ -146,7 +173,7 @@ function NotYet({ week, kk, admin, busy, act, port }: { week: Week; kk: KkData; 
   const leading = traineeLeaders(kk);
   const leaders = week.roster.filter((r) => leading.has(r.id));
   const groups = byBook(kk.groups);
-  // the name picked stays picked while the screen reads again (another admin may have made them a leader meanwhile):
+  // the name picked stays picked while the screen reads again (an admin may have made them a leader meanwhile):
   // the server's refusal says so, never a silent change of who is placed
   const picked = who != null && !missing.some((r) => r.id === who) ? week.roster.find((r) => r.id === who) : undefined;
   const place = async (e: FormEvent) => {
@@ -175,7 +202,7 @@ function NotYet({ week, kk, admin, busy, act, port }: { week: Week; kk: KkData; 
           ))}
         </ul>
       )}
-      {admin && groups.length > 0 && (missing.length > 0 || picked) && (
+      {registrar && groups.length > 0 && (missing.length > 0 || picked) && (
         <form onSubmit={(e) => void place(e)} aria-label="שיבוץ" className="mt-3">
           <div className="flex flex-wrap items-end gap-2">
             <Field id={`${id}-w`} label="חניך/ה">

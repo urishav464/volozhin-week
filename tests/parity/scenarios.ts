@@ -5,6 +5,7 @@ import { addDays, israelDate } from "../../src/domain/israelTime";
 import { EDITION, FOREIGN_EDITION, FOREIGN_ROOM, FOREIGN_TRAINEE, type ImportLessonStep, type ImportSpeakerStep, type Step } from "./fixture";
 import { V19 } from "./scenariosV19";
 import { V20 } from "./scenariosV20";
+import { V21 } from "./scenariosV21";
 
 // Dates and instants relative to now, fixed once for both drivers: the links' rules count from today.
 const NOW = Date.now();
@@ -534,18 +535,18 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "E", sent: [3, 870] }, // an admin may send for the handler
   ],
 
-  "escorts and sources: any editor, on a closed lesson": [
+  "escorts and sources: any editor (escorts, v21: logistics too), on a closed lesson": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", escort: [1, 510], trainee: "חניכה לדוגמה", selfIntro: false }, // a draft
     { as: "A", sources: [1, 510], kind: "sheet", print: "none", inReader: false },
     { as: "A", close: "אלפא", at: [1, 510] },
     { as: "A", escort: [1, 510], trainee: "חניכה לדוגמה", selfIntro: false, note: "  להגיע מוקדם\r\nבבקשה  " },
     { as: "B", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: false }, // any editor
-    { as: "L", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: true },
+    { as: "L", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: true, is: "ok" }, // v21: logistics assign escorts too
     { as: "A", escort: [1, 510], trainee: FOREIGN_TRAINEE, selfIntro: false }, // another edition's trainee
     { as: "A", escort: [1, 510], trainee: null, selfIntro: null },
-    { as: "A", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: false, staleBy: 1 },
-    { as: "A", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: false }, // as it is: nothing
+    { as: "A", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: true, staleBy: 1 },
+    { as: "A", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: true }, // as it is: nothing
     { as: "A", escort: [1, 510], trainee: null, selfIntro: true, note: "א".repeat(301) },
     { as: "A", escort: [1, 510], trainee: null, selfIntro: true }, // self-introduction, no escort
     { as: "A", sources: [1, 510], kind: "sheet", print: "before", note: " דף אחד ", inReader: true },
@@ -1854,4 +1855,5 @@ export const SCENARIOS: Record<string, Step[]> = {
 
   ...V19,
   ...V20,
+  ...V21,
 };

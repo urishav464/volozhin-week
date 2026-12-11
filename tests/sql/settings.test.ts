@@ -80,19 +80,27 @@ describe("settings writes", () => {
       });
     });
 
-    it("is written by the edition's admin and a global admin — not by content or logistics, not across editions", async () => {
-      for (const who of [ADMIN, ED_ADMIN]) {
+    // v21: the edition's content and logistics members add and rename too, and logistics deletes (tests/sql/v21.test.ts
+    // has every role × every kind of edition)
+    it("is written by the edition's admin, a global admin, content and logistics — deleted by the admins and logistics, never content; not across editions", async () => {
+      for (const who of [ADMIN, ED_ADMIN, LOGISTICS]) {
         await as(db, "authenticated", google(who), async (q) => {
           expect(await sqlstate(q("insert into public.roster (edition_id, full_name, gender) values ($1, 'חניך/ה לדוגמה 03', 'f')", [ed])), who).toBe("ok");
           expect((await q("update public.roster set gender = 'm' where edition_id = $1 returning id", [ed])).rows, who).toHaveLength(3);
           expect((await q("delete from public.roster where full_name = 'חניך/ה לדוגמה 03' returning id")).rows, who).toHaveLength(1);
         });
       }
+      await as(db, "authenticated", google(CONTENT), async (q) => {
+        expect(await sqlstate(q("insert into public.roster (edition_id, full_name, gender) values ($1, 'חניך/ה לדוגמה 03', 'f')", [ed]))).toBe("ok");
+        expect((await q("update public.roster set gender = 'm' where edition_id = $1 returning id", [ed])).rows).toHaveLength(3);
+        expect((await q("delete from public.roster returning id")).rows).toEqual([]);
+      });
+      // another edition's rows: none of theirs to write
       for (const who of [CONTENT, LOGISTICS]) {
         await as(db, "authenticated", google(who), async (q) => {
-          expect(await sqlstate(q("insert into public.roster (edition_id, full_name) values ($1, 'x')", [ed])), who).toBe("42501");
-          expect((await q("update public.roster set gender = 'm' returning id")).rows, who).toEqual([]);
-          expect((await q("delete from public.roster returning id")).rows, who).toEqual([]);
+          expect(await sqlstate(q("insert into public.roster (edition_id, full_name) values ($1, 'x')", [otherEd])), who).toBe("42501");
+          expect((await q("update public.roster set gender = 'm' where edition_id = $1 returning id", [otherEd])).rows, who).toEqual([]);
+          expect((await q("delete from public.roster where edition_id = $1 returning id", [otherEd])).rows, who).toEqual([]);
         });
       }
       await as(db, "authenticated", google(ED_ADMIN), async (q) => {

@@ -875,13 +875,14 @@ export class Engine {
   }
 
   /**
-   * public.set_escort: any editor, on a closed lesson; the escort is a trainee of this edition's roster. A memorial
-   * slot's escort is the family's liaison: an admin, on a slot with a plan (`no_plan`), never a self-introduction.
+   * public.set_escort: an escort writer (requireEscortWriter, v21 — logistics too), on a closed lesson; the escort is a
+   * trainee of this edition's roster. A memorial slot's escort is the family's liaison: an admin, on a slot with a plan
+   * (`no_plan`), never a self-introduction.
    */
   setEscort(lessonId: number, version: number, e: EscortPatch): void {
     this.tx(() => {
       const l = this.stageLesson(lessonId);
-      this.requireEditor();
+      this.requireEscortWriter();
       if (l.kind === "memorial") {
         if (!this.isAdmin()) fail("forbidden");
         if (!this.week.memorialPlans.some((p) => p.lesson_id === l.id)) fail("no_plan");
@@ -1688,19 +1689,23 @@ export class Engine {
 
   // ---------------------------------------------------------------- links (CONTRACT.md «Links and מכריכה לכריכה», milestone 5a)
 
-  /** share_links_read: an edition's admins see its links — never a token; anyone else, none. */
+  /** share_links_read: an edition's admins see its links — its logistics (v21) the sign-up link's — never a token; anyone else, none. */
   links(): ShareLink[] {
-    if (!this.isAdmin()) return [];
+    if (!this.isAdmin() && this.actor.role !== "logistics") return [];
     return this.shared.links
-      .filter((l) => l.edition_id === this.week.edition.id)
+      .filter((l) => l.edition_id === this.week.edition.id && (this.isAdmin() || l.scope === "kk_signup"))
       .sort((a, b) => b.id - a.id)
       .map(({ id, scope, subject_id, created_by, created_at, expires_at, revoked_at }) => ({ id, scope, subject_id, created_by, created_at, expires_at, revoked_at }));
   }
 
-  /** public.issue_link: an admin of the edition; the live link of the same subject is revoked (replace); the token comes back once. */
+  /**
+   * public.issue_link: an admin of the edition — the sign-up link (v21) a kk registrar too, decided before anything about
+   * the scope; the live link of the same subject is revoked (replace); the token comes back once.
+   */
   issueLink(scope: LinkScope, subjectId: number | null = null): IssuedLink {
     return this.tx(() => {
-      this.requireEditionAdmin();
+      if (scope === "kk_signup") this.requireKkRegistrar();
+      else this.requireEditionAdmin();
       const e = this.week.edition;
       if (e.kind === "archive" || e.status === "archived") fail("archived");
       if (!LINK_SCOPES.includes(scope)) fail("bad_value");
@@ -1722,11 +1727,12 @@ export class Engine {
     });
   }
 
-  /** public.revoke_link: an admin of the link's edition; already revoked → nothing. */
+  /** public.revoke_link: an admin of the link's edition — the sign-up link (v21) a kk registrar too; already revoked → nothing. */
   revokeLink(linkId: number): void {
     this.tx(() => {
       const l = this.shared.links.find((x) => x.id === linkId && x.edition_id === this.week.edition.id) ?? fail("stale");
-      this.requireEditionAdmin();
+      if (l.scope === "kk_signup") this.requireKkRegistrar();
+      else this.requireEditionAdmin();
       if (l.revoked_at == null) l.revoked_at = this.now();
     });
   }
@@ -1891,7 +1897,7 @@ export class Engine {
     });
   }
 
-  // ---------------------------------------------------------------- מכריכה לכריכה (the edition's admins)
+  // ---------------------------------------------------------------- מכריכה לכריכה (the edition's admins; its registration, v21, logistics too)
 
   /** public.load_kk. */
   loadKk(): KkData {
@@ -1951,11 +1957,14 @@ export class Engine {
     });
   }
 
-  /** public.kk_place: the staff put a trainee in a group — new, or their week's sign-up moved here; never a leader (`is_leader`); no capacity, no window, no offer. */
+  /**
+   * public.kk_place: the staff (a kk registrar, v21) put a trainee in a group — new, or their week's sign-up moved here;
+   * never a leader (`is_leader`); no capacity, no window, no offer.
+   */
   kkPlace(groupId: number, rosterId: number): void {
     this.tx(() => {
       const g = this.kkGroup(groupId);
-      this.requireEditionAdmin();
+      this.requireKkRegistrar();
       if (rosterId == null || !this.week.roster.some((r) => r.id === rosterId)) fail("bad_trainee");
       if (this.kkLeading().has(rosterId)) fail("is_leader");
       const k = this.shared.kk;
@@ -1965,19 +1974,19 @@ export class Engine {
     });
   }
 
-  /** public.kk_unplace: the trainee's sign-up for the week, if any, deleted. */
+  /** public.kk_unplace: a kk registrar (v21); the trainee's sign-up for the week, if any, deleted. */
   kkUnplace(rosterId: number): void {
     this.tx(() => {
-      this.requireEditionAdmin();
+      this.requireKkRegistrar();
       const ed = this.week.edition.id;
       this.shared.kk.signups = this.shared.kk.signups.filter((x) => !(x.edition_id === ed && x.roster_id === rosterId));
     });
   }
 
-  /** public.kk_set_window: both bounds, opening first — or neither (closed). The sign-up link's expiry follows. */
+  /** public.kk_set_window: a kk registrar (v21); both bounds, opening first — or neither (closed). The sign-up link's expiry follows. */
   kkSetWindow(opensAt: string | null, closesAt: string | null): void {
     this.tx(() => {
-      this.requireEditionAdmin();
+      this.requireKkRegistrar();
       if ((opensAt == null) !== (closesAt == null)) fail("bad_value");
       const settings = { ...this.week.edition.settings };
       if (opensAt == null || closesAt == null) delete settings.kk_window;
@@ -2492,6 +2501,23 @@ export class Engine {
   /** app.require_edition_admin. */
   private requireEditionAdmin() {
     if (!this.isAdmin()) fail("forbidden");
+  }
+
+  /** The edition is an imported archive or archived. */
+  private archivedEdition(): boolean {
+    const e = this.week.edition;
+    return e.kind === "archive" || e.status === "archived";
+  }
+
+  /** app.require_escort_writer (v21): an admin, content or logistics member — an archive (or archived) the admins' (`archived`). */
+  private requireEscortWriter() {
+    if (this.archivedEdition() && !this.isAdmin()) fail("archived");
+  }
+
+  /** app.require_kk_registrar (v21): the window, placing, the sign-up link — an admin, or logistics while live; content `forbidden`. */
+  private requireKkRegistrar() {
+    if (this.actor.role !== "admin" && this.actor.role !== "logistics") fail("forbidden");
+    if (this.archivedEdition() && !this.isAdmin()) fail("archived");
   }
 
   private transportKey(lessonId: number): string {

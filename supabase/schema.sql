@@ -59,10 +59,15 @@ create schema if not exists app;
 -- cohort split into groups in one call (rota_split_cohort), no «אחראי/ת
 -- משמרת» (rota_staff_shifts.kind dropped), start_edition carrying the cohorts
 -- and their duties, and the escort's page saying what presentation a lesson has.
+-- v21: the logistics areas' permissions — escorts by the edition's admins, content
+-- and logistics (app.require_escort_writer); the roster written by them too
+-- (deleted by the admins and logistics); מכריכה לכריכה's registration — the
+-- window, placing, the sign-up link — by the admins and logistics
+-- (app.require_kk_registrar). No new function for a browser, no new table.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 20 $$;
+  as $$ select 21 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -1485,16 +1490,38 @@ create table if not exists public.roster (
   unique (edition_id, name_key)
 );
 
+-- Who writes it (v21; the edition's admins alone before): adding and renaming —
+-- an admin of the edition, or its content or logistics members while it is live
+-- (neither an imported archive nor archived: app.require_editor's rule);
+-- deleting — an admin, or its logistics members while it is live («הצעה»:
+-- deleting a trainee takes their escorting (on delete set null), their sign-up
+-- and their leading of a מכריכה לכריכה group with them). The column grants (at
+-- the end) are as they were: edition_id, full_name, gender — never the key, and
+-- never a row moved to another edition. Inline, as the browser's role runs a
+-- policy: no app.* function of its own for that role to execute.
 alter table public.roster enable row level security;
 drop policy if exists roster_read on public.roster;
 create policy roster_read on public.roster for select to authenticated using (app.can_see_edition(edition_id));
 drop policy if exists roster_insert on public.roster;
-create policy roster_insert on public.roster for insert to authenticated with check (app.my_role(edition_id) = 'admin');
+create policy roster_insert on public.roster for insert to authenticated with check (
+  app.my_role(edition_id) = 'admin'
+  or (app.my_role(edition_id) in ('content', 'logistics')
+      and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
 drop policy if exists roster_update on public.roster;
 create policy roster_update on public.roster for update to authenticated
-  using (app.my_role(edition_id) = 'admin') with check (app.my_role(edition_id) = 'admin');
+  using (
+    app.my_role(edition_id) = 'admin'
+    or (app.my_role(edition_id) in ('content', 'logistics')
+        and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')))
+  with check (
+    app.my_role(edition_id) = 'admin'
+    or (app.my_role(edition_id) in ('content', 'logistics')
+        and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
 drop policy if exists roster_delete on public.roster;
-create policy roster_delete on public.roster for delete to authenticated using (app.my_role(edition_id) = 'admin');
+create policy roster_delete on public.roster for delete to authenticated using (
+  app.my_role(edition_id) = 'admin'
+  or (app.my_role(edition_id) = 'logistics'
+      and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
 
 -- ------------------------------------------------------------- rooms
 
@@ -2902,17 +2929,37 @@ create or replace function public.mark_confirm_sent(p_lesson bigint, p_version i
   end
   $$;
 
+-- Who assigns escorts (v21; app.require_editor before, which refuses logistics):
+-- an admin, content or logistics member of the edition — the escorts' page is
+-- the whole team's. Not a member → `not_member`; an imported archive or an
+-- archived edition → its admins only (`archived`). Returns the member id.
+create or replace function app.require_escort_writer(p_edition bigint) returns bigint
+  language plpgsql stable security definer set search_path = ''
+  as $$
+  declare
+    v_role text := app.my_role(p_edition);
+    v_ed   public.editions;
+  begin
+    if v_role is null then perform app.refuse('not_member'); end if;
+    select * into v_ed from public.editions where id = p_edition;
+    if v_ed.id is null then perform app.refuse('not_member'); end if;
+    if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
+    return app.my_member_id(p_edition);
+  end
+  $$;
+
 -- The escort: a trainee of this edition's roster (or none), self-introduction,
--- and a note for the escorts' list. Any editor, on a closed lesson. A memorial
--- slot's escort is the family's liaison (v11): an admin of the edition, on a
--- slot with a plan placed on it (`no_plan`), never a self-introduction.
+-- and a note for the escorts' list. An escort writer (above), on a closed
+-- lesson. A memorial slot's escort is the family's liaison (v11): an admin of
+-- the edition, on a slot with a plan placed on it (`no_plan`), never a
+-- self-introduction.
 create or replace function public.set_escort(p_lesson bigint, p_version integer, p_roster bigint, p_self_intro boolean, p_note text default null)
   returns void
   language plpgsql security definer set search_path = ''
   as $$
   declare
     v_l    public.lessons := app.stage_lesson(p_lesson);
-    v_me   bigint := app.require_editor(v_l.edition_id);
+    v_me   bigint := app.require_escort_writer(v_l.edition_id);
     v_note text;
   begin
     if v_l.kind = 'memorial' then
@@ -3583,9 +3630,12 @@ alter table public.book_orders enable row level security;
 
 -- ------------------------------------------------------------- reads under RLS
 
--- The links: an edition's admins, and never the hash (column grants, at the end).
+-- The links: an edition's admins — and (v21) its logistics members the sign-up
+-- link's rows, which they issue and revoke too — and never the hash (column
+-- grants, at the end).
 drop policy if exists share_links_read on public.share_links;
-create policy share_links_read on public.share_links for select to authenticated using (app.my_role(edition_id) = 'admin');
+create policy share_links_read on public.share_links for select to authenticated using (
+  app.my_role(edition_id) = 'admin' or (scope = 'kk_signup' and app.my_role(edition_id) = 'logistics'));
 drop policy if exists escort_ticks_read on public.escort_ticks;
 create policy escort_ticks_read on public.escort_ticks for select to authenticated using (
   exists (select 1 from public.lessons l where l.id = escort_ticks.lesson_id and app.can_see_edition(l.edition_id)));
@@ -4242,11 +4292,35 @@ create or replace function public.schedule_view(p_token text) returns jsonb
 
 -- ------------------------------------------------------------- the links, for the edition's admins
 
+-- Who registers for מכריכה לכריכה (v21; the edition's admins alone before): the
+-- window, placing and unplacing a trainee, and the sign-up link — an admin of
+-- the edition, or its logistics members while it is live (neither an imported
+-- archive nor archived). Not a member → `not_member`; content → `forbidden`;
+-- logistics of an archive or archived edition → `archived`. (The same rule as
+-- app.require_logistics, the book orders' — kept apart, so a change to one is
+-- not a change to the other.) Building the groups stays the admins'.
+create or replace function app.require_kk_registrar(p_edition bigint) returns void
+  language plpgsql stable security definer set search_path = ''
+  as $$
+  declare
+    v_role text := app.my_role(p_edition);
+    v_ed   public.editions;
+  begin
+    if v_role is null then perform app.refuse('not_member'); end if;
+    select * into v_ed from public.editions where id = p_edition;
+    if v_ed.id is null then perform app.refuse('not_member'); end if;
+    if v_role not in ('admin', 'logistics') then perform app.refuse('forbidden'); end if;
+    if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
+  end
+  $$;
+
 -- Issue a link — and so replace one: the live link of the same edition, scope
 -- and subject is revoked in the same transaction. Returns the token ONCE
 -- (base64url, 128 random bits); only its sha256 is kept. An escort's link names
 -- a trainee of the edition (`bad_escort`); the others name nobody. A link that
 -- would already be expired (the week is over, the window closed) → `link_past`.
+-- Who: an admin of the edition; the sign-up link (v21) a kk registrar too —
+-- decided before anything about the scope is said.
 create or replace function public.issue_link(p_edition bigint, p_scope text, p_subject bigint default null) returns jsonb
   language plpgsql security definer set search_path = ''
   as $$
@@ -4256,7 +4330,7 @@ create or replace function public.issue_link(p_edition bigint, p_scope text, p_s
     v_exp   timestamptz;
     v_id    bigint;
   begin
-    perform app.require_edition_admin(p_edition);
+    if p_scope = 'kk_signup' then perform app.require_kk_registrar(p_edition); else perform app.require_edition_admin(p_edition); end if;
     select * into v_ed from public.editions where id = p_edition for update;   -- two admins at once queue up
     if v_ed.kind = 'archive' or v_ed.status = 'archived' then perform app.refuse('archived'); end if;
     if p_scope is null or p_scope not in ('escort', 'kk_signup', 'schedule') then perform app.refuse('bad_value'); end if;
@@ -4277,6 +4351,8 @@ create or replace function public.issue_link(p_edition bigint, p_scope text, p_s
   end
   $$;
 
+-- The link must exist (`stale`); an admin of its edition — the sign-up link
+-- (v21) a kk registrar too, by the link's own scope.
 create or replace function public.revoke_link(p_link bigint) returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -4284,12 +4360,12 @@ create or replace function public.revoke_link(p_link bigint) returns void
   begin
     select * into v from public.share_links where id = p_link for update;
     if v.id is null then perform app.refuse('stale'); end if;
-    perform app.require_edition_admin(v.edition_id);
+    if v.scope = 'kk_signup' then perform app.require_kk_registrar(v.edition_id); else perform app.require_edition_admin(v.edition_id); end if;
     if v.revoked_at is null then update public.share_links set revoked_at = now() where id = v.id; end if;
   end
   $$;
 
--- ------------------------------------------------------------- מכריכה לכריכה, for the edition's admins
+-- ------------------------------------------------------------- מכריכה לכריכה, for the edition's admins (its registration, v21, logistics too)
 
 -- Everything the «מכריכה לכריכה» screen needs, in one round trip, as the
 -- caller's RLS allows (invoker). The window is in the edition's settings.
@@ -4312,17 +4388,25 @@ create or replace function public.load_kk(p_edition bigint) returns jsonb
     where app.can_see_edition(p_edition)
   $$;
 
--- The group a kk write is about: `stale` if there is none; the caller an admin
--- of its edition (a book order: logistics, or an admin); then the edition's kk
--- lock, and the group read again under it — `stale` if it went while we waited.
-create or replace function app.kk_locked_group(p_group bigint, p_logistics boolean default false) returns public.kk_groups
+-- The group a kk write is about: `stale` if there is none; the caller (`p_who`)
+-- an admin of its edition ('admin': building the groups), a kk registrar
+-- ('registrar', v21: placing a trainee) or logistics or an admin ('books': a book
+-- order); then the edition's kk lock, and the group read again under it —
+-- `stale` if it went while we waited. (v21: `p_who` in place of v9's boolean
+-- p_logistics, dropped first.)
+drop function if exists app.kk_locked_group(bigint, boolean);
+create or replace function app.kk_locked_group(p_group bigint, p_who text default 'admin') returns public.kk_groups
   language plpgsql security definer set search_path = ''
   as $$
   declare v public.kk_groups;
   begin
     select * into v from public.kk_groups where id = p_group;
     if v.id is null then perform app.refuse('stale'); end if;
-    if p_logistics then perform app.require_logistics(v.edition_id); else perform app.require_edition_admin(v.edition_id); end if;
+    case p_who
+      when 'admin' then perform app.require_edition_admin(v.edition_id);
+      when 'registrar' then perform app.require_kk_registrar(v.edition_id);
+      when 'books' then perform app.require_logistics(v.edition_id);
+    end case;   -- any other word: case_not_found, a programming error
     perform app.kk_lock(v.edition_id);
     select * into v from public.kk_groups where id = p_group;
     if v.id is null then perform app.refuse('stale'); end if;
@@ -4409,7 +4493,7 @@ create or replace function public.kk_place(p_group bigint, p_roster bigint) retu
   language plpgsql security definer set search_path = ''
   as $$
   declare
-    v_g public.kk_groups := app.kk_locked_group(p_group);
+    v_g public.kk_groups := app.kk_locked_group(p_group, 'registrar');
     v_s public.kk_signups;
   begin
     if p_roster is null or not exists (select 1 from public.roster where id = p_roster and edition_id = v_g.edition_id) then
@@ -4425,12 +4509,13 @@ create or replace function public.kk_place(p_group bigint, p_roster bigint) retu
   end
   $$;
 
--- The staff take a trainee's sign-up for the week away, if there is one.
+-- The staff (a kk registrar, v21) take a trainee's sign-up for the week away, if
+-- there is one.
 create or replace function public.kk_unplace(p_edition bigint, p_roster bigint) returns void
   language plpgsql security definer set search_path = ''
   as $$
   begin
-    perform app.require_edition_admin(p_edition);
+    perform app.require_kk_registrar(p_edition);
     perform app.kk_lock(p_edition);
     delete from public.kk_signups where edition_id = p_edition and roster_id = p_roster;
   end
@@ -4438,12 +4523,12 @@ create or replace function public.kk_unplace(p_edition bigint, p_roster bigint) 
 
 -- The sign-up window: both bounds (opens before it closes), or neither (closed).
 -- In editions.settings.kk_window, as JavaScript writes instants; the sign-up
--- link's expiry follows it (app.editions_link_expiry).
+-- link's expiry follows it (app.editions_link_expiry). A kk registrar (v21).
 create or replace function public.kk_set_window(p_edition bigint, p_opens timestamptz, p_closes timestamptz) returns void
   language plpgsql security definer set search_path = ''
   as $$
   begin
-    perform app.require_edition_admin(p_edition);
+    perform app.require_kk_registrar(p_edition);
     if (p_opens is null) <> (p_closes is null) or p_opens >= p_closes then perform app.refuse('bad_value'); end if;
     update public.editions
        set settings = case when p_opens is null then settings - 'kk_window'
@@ -4459,7 +4544,7 @@ create or replace function public.kk_set_window(p_edition bigint, p_opens timest
 create or replace function public.set_book_order(p_group bigint, p_copies integer, p_ordered boolean) returns void
   language plpgsql security definer set search_path = ''
   as $$
-  declare v_g public.kk_groups := app.kk_locked_group(p_group, true);
+  declare v_g public.kk_groups := app.kk_locked_group(p_group, 'books');
   begin
     if p_ordered is null or (p_copies is null and p_ordered) or p_copies not between 0 and 1000 then perform app.refuse('bad_value'); end if;
     if p_copies is null then

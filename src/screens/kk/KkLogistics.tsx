@@ -3,8 +3,8 @@
 // book orders (what «לוגיסטיקה ← ספרים» was: one row per group with a book or an order line, bookRows; print, xlsx and
 // CSV of the very table). Building the groups — the book, the leaders, the place — stays on /kk, the instructors'. One
 // kk read for both parts (port.kk.load), again on return to the tab and after every action (not in Realtime). Who
-// writes, as before: the window and the placing the edition's admins (SignupPanel's `admin`); the orders logistics and
-// the admins — an archived edition the admins' alone.
+// writes: the registration — the window, the sign-up link, placing — the edition's admins and logistics (v21,
+// mayRegisterKk: SignupPanel's `registrar`); the orders logistics and the admins — an archived edition the admins' alone.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { KkData } from "../../data/kk";
@@ -13,7 +13,7 @@ import { bookRows, bookTable } from "../../exports/logistics";
 import { Bar, PaperTable, type TabProps } from "../logistics/parts";
 import { Button, useRunner } from "../settings/kit";
 import { archivedEdition } from "../stages/parts";
-import { useWeekStore } from "../weekStore";
+import { mayRegisterKk, useWeekStore } from "../weekStore";
 import { BookOrder } from "./BookOrder";
 import type { Act } from "./parts";
 import { SignupPanel } from "./SignupPanel";
@@ -65,7 +65,7 @@ export function KkLogistics({ port, week, actor, notify, clear }: TabProps) {
       )}
       {/* the sign-up: on screen only — the page prints the book orders */}
       <div className="print:hidden">
-        <SignupPanel week={week} kk={kk} admin={actor.isAdmin} busy={busy} act={act} port={port} onSaved={store.reload} />
+        <SignupPanel week={week} kk={kk} registrar={mayRegisterKk(actor, week.edition)} admin={actor.isAdmin} busy={busy} act={act} port={port} notify={notify} onSaved={store.reload} />
       </div>
 
       <PaperTable table={table()} title={`ספרים · מכריכה לכריכה · שבוע וולוז'ין ${week.edition.label}`} landscape />

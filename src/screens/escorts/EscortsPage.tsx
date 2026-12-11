@@ -2,12 +2,14 @@
 // page. At /escorts (the instructors and the trainees; its own title) and inside «לוגיסטיקה ← חניכים ← מלווים»
 // (`embedded`: the frame's title). Three parts, in the order of the work:
 //   «החניכים» — the trainees' list (RosterList, the same as «הגדרות ← חניכים»: a pasted column and its preview), each
-//     name with how many lessons they escort; the edition's admins write it (the roster's RLS), everyone else reads;
+//     name with how many lessons they escort; added to and renamed by the edition's admins, content and logistics, a
+//     name deleted by the admins and logistics (the roster's RLS, v21: mayWriteRoster, mayDeleteRoster);
 //   «הצעת שיבוץ» — «הצעה»: an escort for every lesson still waiting for one (src/domain/escortSuggest.ts), applied on
 //     «אישור» through set_escort, one lesson at a time;
 //   «שיבוץ לפי שיעור» — by day, each lesson's escort, «הצגה עצמית» and note, by hand.
-// Writing an escort is set_escort's: the edition's admins and content (app.require_editor — not logistics; an archive
-// the admins'); the buttons follow actorIn. Memorial times are not here: their liaison is set on «זמני זיכרון».
+// Writing an escort is set_escort's: the edition's admins, content and logistics (v21, app.require_escort_writer; an
+// archive the admins'); the buttons follow mayAssignEscorts. Memorial times are not here: their liaison is set on
+// «זמני זיכרון».
 import { type ReactNode, useMemo } from "react";
 import { Link } from "react-router";
 import type { DataPort } from "../../data/port";
@@ -18,7 +20,7 @@ import { RosterList } from "../settings/RosterList";
 import { useRunner } from "../settings/kit";
 import { EditionSelect, useToast } from "../speakers/parts";
 import type { Act } from "../stages/parts";
-import { actorIn, useWeekStore } from "../weekStore";
+import { actorIn, mayAssignEscorts, mayDeleteRoster, mayWriteRoster, useWeekStore } from "../weekStore";
 import { ByLesson } from "./ByLesson";
 import { escortLessons, rosterOrder } from "./parts";
 import { Suggestion } from "./Suggestion";
@@ -57,6 +59,7 @@ export function EscortsPage({ port, me, embedded = false }: { port: DataPort; me
   if (!week || !cmds) return frame(<p className="mt-10 text-center text-ink-soft">טוען…</p>);
 
   const actor = actorIn(me, week.edition);
+  const assigns = mayAssignEscorts(actor, week.edition);
   /** A command, then the week again (set_escort's refusals beside the row that asked). */
   const act: Act = async (key, fn, ok, onRefused) => {
     const done = await run(key, fn, ok, onRefused);
@@ -79,13 +82,14 @@ export function EscortsPage({ port, me, embedded = false }: { port: DataPort; me
         notify={notify}
         clear={clear}
         wide={wide}
-        canEdit={actor.isAdmin}
+        canEdit={mayWriteRoster(actor, week.edition)}
+        canDelete={mayDeleteRoster(actor, week.edition)}
         title="החניכים"
         loads={load}
         onChanged={reload}
       />
-      <Suggestion key={`s${week.edition.id}`} week={week} lessons={lessons} roster={roster} canEdit={actor.canEdit} cmds={cmds} notify={notify} clear={clear} reload={reload} />
-      <ByLesson week={week} lessons={lessons} roster={roster} load={load} canEdit={actor.canEdit} cmds={cmds} busy={busy} act={act} />
+      <Suggestion key={`s${week.edition.id}`} week={week} lessons={lessons} roster={roster} canEdit={assigns} cmds={cmds} notify={notify} clear={clear} reload={reload} />
+      <ByLesson week={week} lessons={lessons} roster={roster} load={load} canEdit={assigns} cmds={cmds} busy={busy} act={act} />
     </>,
   );
 }

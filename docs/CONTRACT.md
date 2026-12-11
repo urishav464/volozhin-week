@@ -15,8 +15,9 @@ Every command runs as a signed-in member of the edition (`app.my_role(edition)` 
 `not_member`. Roles: `admin`, `content`, `logistics`. **Logistics may not issue any command of the
 grid or the pool** (`forbidden`) — what logistics may do is said where it is: `set_paid`, a
 transport's details (`get/set_transport_details` — since v18 from the request on, while it is
-`pending` or `approved`; before, approved only), the rota, and since v18 `decide_payments` and
-`set_transport_driver`. An `archive`-kind or `archived`-status
+`pending` or `approved`; before, approved only), the rota, since v18 `decide_payments` and
+`set_transport_driver`, and since v21 `set_escort`, the roster and מכריכה לכריכה's registration (the window, placing,
+the sign-up link — «v21» at the end of this file). An `archive`-kind or `archived`-status
 edition refuses every command from non-admins (`archived`).
 
 `actor` = the caller's `members.id`. "Owner or admin" = the approach's `owner_member_id` is the
@@ -485,8 +486,10 @@ refreshes it).
 
 ### `setEscort(lesson, version, {roster_id, self_intro, escort_note})` — `set_escort` → `void`
 
-Editor (any content member or admin); the lesson closed (`not_closed`); `version`; values (above).
-Nothing changed → no-op.
+An escort writer — since v21 any admin, content **or logistics** member of the edition
+(`app.require_escort_writer`: `not_member`; an archive or archived edition its admins' alone, `archived`; before v21
+`app.require_editor`, which refused logistics `forbidden`); the lesson closed (`not_closed`) — a memorial slot an admin's
+(`forbidden`) with a plan placed (`no_plan`); `version`; values (above). Nothing changed → no-op.
 
 ### `setSources(lesson, version, {sources_kind, print_when, sources_note, presentation_url, in_reader})` — `set_sources` → `void`
 
@@ -640,7 +643,8 @@ created_at, expires_at, revoked_at)`. `subject_id` is the escort (a `roster` row
 base64url (22 characters), returned once by `issue_link`; the database keeps only
 `sha256(token)` and finds a link by the hash of what was presented, never by the plaintext. No
 browser role may read `token_hash` (column grants): an edition's admins read every other column of
-their edition's links (`share_links_read`), everyone else nothing. A link opens at `/e#<token>`,
+their edition's links (`share_links_read`) — since v21 its logistics members the sign-up link's rows (`kk_signup`)
+too, which they issue and revoke — everyone else nothing. A link opens at `/e#<token>`,
 `/k#<token>`, `/s#<token>` — after `#`, so the token reaches no log and no Referer.
 
 | Rule | Detail |
@@ -651,15 +655,17 @@ their edition's links (`share_links_read`), everyone else nothing. A link opens 
 
 ### `issue(edition, scope, subject)` — `issue_link` → `{link_id, token, expires_at}`
 
-`app.require_edition_admin` (`not_member`, then `forbidden`); an archive or archived edition
-`archived`; `scope` one of the three (`bad_value`); `escort` needs a trainee of the edition
+`app.require_edition_admin` (`not_member`, then `forbidden`) — for `kk_signup` (v21) `app.require_kk_registrar`
+(an admin, or logistics while the edition is live: `not_member`, `forbidden`, `archived`), decided before anything
+about the scope; an archive or archived edition `archived`; `scope` one of the three (`bad_value`); `escort` needs a trainee of the edition
 (`bad_escort`), the others none (`bad_value`); an expiry already past — the week over, the window
 closed — `link_past`. Then the live link of the same subject is revoked, and the new one inserted
 (`created_by` = the caller's member row). `expires_at` as `app.iso` writes it.
 
 ### `revoke(link)` — `revoke_link` → `void`
 
-The link must exist (`stale`); an admin of its edition; already revoked → nothing.
+The link must exist (`stale`); an admin of its edition — the sign-up link (v21) a kk registrar
+(`app.require_kk_registrar`), by the link's own scope; already revoked → nothing.
 
 ## The anon functions
 
@@ -802,10 +808,12 @@ Unknown keys are ignored; a patch writes only the keys present (`leaders` replac
 picked from the team list, or typed, that is one trainee's (`nameKey`) is sent as that trainee
 (`leaderInput`, `src/domain/kk.ts`) — the screen's rule; the functions see only what is sent.
 
-### Commands — an admin of the edition (`app.require_edition_admin`), except book orders
+### Commands — an admin of the edition (`app.require_edition_admin`), except the registration and book orders
 
 Every command below but `setWindow` takes the edition's kk lock once it has found its edition and
-checked the caller (the admin; for book orders, logistics), before any other rule; a command on a
+checked the caller (the admin; for the registration — `place`, `unplace`, `setWindow` — since v21 a kk registrar,
+`app.require_kk_registrar`: an admin, or logistics while the edition is live, content `forbidden`, logistics of an
+archive or archived edition `archived`; for book orders, logistics), before any other rule; a command on a
 group reads the group again under the lock (`stale` if it was deleted while waiting).
 
 - `addGroup(edition, fields)` — `kk_add_group` → group id. The admin (`not_member`, then
@@ -819,13 +827,13 @@ group reads the group again under the lock (`stale` if it was deleted while wait
   trainee signed up for this very group is `leader_signed_up` too).
 - `deleteGroup(group)` — `kk_delete_group`: `stale`, the admin; signed-up trainees →
   `group_has_signups`. Its leaders and its order go with it.
-- `place(group, roster)` — `kk_place`: `stale`, the admin; a trainee of the edition (`bad_trainee`);
+- `place(group, roster)` — `kk_place`: `stale`, a kk registrar (v21); a trainee of the edition (`bad_trainee`);
   not a leader of any group (`is_leader`); a new sign-up `via staff`, or the trainee's sign-up for the
   week moved here (`via staff`); already here → nothing. Not bound by the window, the capacity or the
   offer: the staff decide.
-- `unplace(edition, roster)` — `kk_unplace`: the admin of the edition; the trainee's sign-up for the
+- `unplace(edition, roster)` — `kk_unplace`: a kk registrar of the edition (v21); the trainee's sign-up for the
   week deleted, if any.
-- `setWindow(edition, opens, closes)` — `kk_set_window`: both or neither (`bad_value`), `opens <
+- `setWindow(edition, opens, closes)` — `kk_set_window`: a kk registrar (v21); both or neither (`bad_value`), `opens <
   closes` (`bad_value`); neither removes the window (closed). The sign-up link's expiry follows.
 - `setBookOrder(group, copies, ordered)` — `set_book_order`: `stale`; `app.require_logistics`
   (logistics or an admin; content `forbidden`); `ordered` a boolean, `copies` 0–1000 or null —
@@ -2398,3 +2406,34 @@ granted to `authenticated` (its policy runs it); `app.rota_cohort_duties_guard` 
 DEFINER function: the Security Advisor's count stays 83. `tests/sql/v20.test.ts`, `tests/sql/rota.test.ts`,
 `tests/sql/links.test.ts`; `tests/sql/upgrade.test.ts` runs on seven bases, v13–v19 (v19 = `9952be4`, what production
 runs).
+
+# v21 — who writes escorts, the roster and מכריכה לכריכה's registration (the logistics areas, PR B; schema v21)
+
+The instructor's answers of 11.12 (DECISIONS «הלוגיסטיקה מחדש», «גרסה 21»): the escorts' page is the whole team's, the
+trainees' list is written by them too, and logistics run מכריכה לכריכה's registration. Functions and policies only — no
+table, no column, no new function a browser may call. Where this section and an earlier one differ, this one holds.
+
+| Write | Who (v21) | Before |
+|---|---|---|
+| `set_escort` | `app.require_escort_writer`: an admin, content or logistics member of the edition (`not_member`); an archive or archived edition its admins' (`archived`). A memorial slot still an admin's (`forbidden`, `no_plan`) | `app.require_editor` (logistics `forbidden`) |
+| `roster` insert, update (RLS) | an admin of the edition, or its content or logistics members while it is live (neither `archive` nor `archived`) | admins |
+| `roster` delete (RLS) | an admin, or its logistics members while it is live («הצעה» — the instructor's call is pending). The delete takes the trainee's escorting (`on delete set null`), their sign-up, leading and escort's link (`on delete cascade`) with it, whoever deletes | admins |
+| `kk_set_window`, `kk_place`, `kk_unplace` | `app.require_kk_registrar`: an admin, or logistics while live; content `forbidden`; logistics of an archive or archived edition `archived` | admins |
+| `issue_link` / `revoke_link`, scope `kk_signup` | a kk registrar (the scope decides before anything else is said; `revoke_link` reads the link's scope first, `stale` if none) | admins |
+| `share_links` read (RLS) | an edition's admins every link; its logistics members the `kk_signup` rows (never `token_hash`) | admins |
+| everything else | as it was: building the groups (`kk_add_group`, `kk_update_group`, `kk_delete_group`, leaders) the admins'; the escort's and the schedule's links the admins'; book orders logistics and admins; every other user of `app.require_editor` unchanged | — |
+
+The roster's column grants are as they were (`edition_id, full_name, gender` to insert; `full_name, gender` to update —
+never the key, never a row moved to another edition). The policies are inline (the browser's role runs them): no new
+`app.*` function is granted to it. `app.require_escort_writer` and `app.require_kk_registrar` run inside definer
+functions only; `app.kk_locked_group(p_group, p_who text)` replaced v9's `(p_group, p_logistics boolean)` (dropped
+first): `'admin'`, `'registrar'` (`kk_place`) or `'books'` (`set_book_order`).
+
+**The twins.** `src/data/engine.ts` (`requireEscortWriter`, `requireKkRegistrar`, `links()` for logistics) behind
+DemoPort, and `DemoSettings` (`mayWriteRoster`, `mayDeleteRoster` — `forbidden`, as SupabaseSettings reads a refused
+or filtered write); parity: `tests/parity/scenariosV21.ts`, every step pinned. The browser asks the same rules —
+`mayAssignEscorts`, `mayWriteRoster`, `mayDeleteRoster`, `mayRegisterKk` (`src/screens/weekStore.tsx`).
+
+No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
+`tests/sql/v21.test.ts` (every rule allowed and refused, by role and by the edition's kind); `tests/sql/upgrade.test.ts`
+runs on eight bases, v13–v20 (v20 = `a028dcb`, what production runs).
