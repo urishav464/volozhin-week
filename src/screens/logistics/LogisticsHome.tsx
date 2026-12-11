@@ -1,7 +1,7 @@
-// «לוגיסטיקה ← בית» (the reset, phase 4; `/logistics` with no tab): the logistics team's home — what is left to do,
-// in three groups that are always all there («בהתחלה», «כשהתוכן מוכן», «קרוב לשבוע» with how far the week is), each
-// task one line and a link to the page that does it (the pure model: tasks.ts). It reads ONCE each, on opening (and
-// again only for a read that failed, when «לנסות שוב» is pressed): the Week it is handed (weekStore), the rota
+// «לוגיסטיקה ← בית» (the reset, phase 4; the logistics areas: `/logistics` with no page): the logistics team's home —
+// how far the week is, then a card per area of the tree (areas.ts, always all five), each listing its pages: a page's
+// name the link to it, its tasks' states and lines under it (the pure model: tasks.ts). It reads ONCE each, on opening
+// (and again only for a read that failed, when «לנסות שוב» is pressed): the Week it is handed (weekStore), the rota
 // (useRota → public.load_rota), מכריכה לכריכה (port.kk.load → public.load_kk) and the transports (cmds.transports() →
 // public.get_transports_for) — the last only when this viewer may decide here (mayDecide): elsewhere it answers
 // nothing by rule. A failed read turns only its own tasks «לא נטען». Nothing is written here.
@@ -16,7 +16,7 @@ import { Chip } from "../../grid/bits";
 import { useRota } from "../rota/shared";
 import { Button, useFocusRescue } from "../settings/kit";
 import type { Actor } from "../weekStore";
-import { logisticsTasks, type Task, type TaskGroup, TASK_STATE_LABEL, type TaskState } from "./tasks";
+import { type HomeArea, type HomePage, logisticsTasks, TASK_STATE_LABEL, type TaskState } from "./tasks";
 
 /** A read of the home: under way, its answer, or failed. */
 type Read<T> = { kind: "loading" } | { kind: "ok"; data: T } | { kind: "failed" };
@@ -87,7 +87,7 @@ export function LogisticsHome({ port, week, actor }: { port: DataPort; week: Wee
 
   const kkData = kk.state.kind === "ok" ? kk.state.data : null;
   const transportData = deciding && transports.state.kind === "ok" ? transports.state.data : null;
-  const { groups } = logisticsTasks({ week, rota: rota.data, kk: kkData, transports: transportData, mayDecide: deciding }, new Date().toISOString());
+  const { line, areas } = logisticsTasks({ week, rota: rota.data, kk: kkData, transports: transportData, mayDecide: deciding }, new Date().toISOString());
   const failed = rota.data == null || kk.state.kind === "failed" || (deciding && transports.state.kind === "failed");
   const retry = () => {
     if (rota.data == null) {
@@ -108,61 +108,73 @@ export function LogisticsHome({ port, week, actor }: { port: DataPort; week: Wee
           </Button>
         </div>
       )}
-      <TaskGroups groups={groups} />
+      <p className="text-sm font-semibold text-ink-soft">
+        שבוע וולוז'ין · <span data-week-line>{line}</span>
+      </p>
+      <TaskAreas areas={areas} />
     </div>
   );
 }
 
-/** The three groups side by side from a laptop up, one under the other on a phone and a tablet. */
-export function TaskGroups({ groups }: { groups: readonly TaskGroup[] }) {
+/** The five areas' cards: two side by side on a tablet, three from a laptop up, one under the other on a phone. */
+export function TaskAreas({ areas }: { areas: readonly HomeArea[] }) {
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-3">
-      {groups.map((g) => (
-        <Group key={g.key} group={g} />
+    <div className="grid items-start gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {areas.map((a) => (
+        <Area key={a.key} area={a} />
       ))}
     </div>
   );
 }
 
-function Group({ group: g }: { group: TaskGroup }) {
+function Area({ area: a }: { area: HomeArea }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} data-task-group={g.key} className="min-w-0 rounded-xl border border-line bg-card p-4 shadow-sm">
-      <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        <h3 id={id} className="font-display text-lg font-bold text-navy">
-          {g.title}
-        </h3>
-        {g.line && (
-          <p data-week-line className="text-sm font-semibold text-ink-soft">
-            {g.line}
-          </p>
-        )}
-      </div>
+    <section aria-labelledby={id} data-home-area={a.key} className="min-w-0 rounded-xl border border-line bg-card p-4 shadow-sm">
+      <h3 id={id} className="mb-2 font-display text-lg font-bold text-navy">
+        {a.title}
+      </h3>
       <ul aria-labelledby={id} className="space-y-2">
-        {g.tasks.map((t) => (
-          <TaskRow key={t.key} task={t} />
+        {a.pages.map((p) => (
+          <PageRow key={p.key} page={p} />
         ))}
       </ul>
     </section>
   );
 }
 
-/** A task: its title the link (≥ 44px), its state's chip and its line — both read out after the link's name. */
-function TaskRow({ task: t }: { task: Task }) {
+/**
+ * A page: its name the link (≥ 44px), and each of its tasks — its state's chip and its line, read out after the link's
+ * name; where a page has two tasks, each line says whose it is (its title). A page with no task: the link alone.
+ */
+function PageRow({ page: p }: { page: HomePage }) {
   const id = useId();
+  const named = p.tasks.length > 1;
+  const described = p.tasks.flatMap((t) => [...(named ? [`${id}-${t.key}-title`] : []), `${id}-${t.key}-state`, `${id}-${t.key}-line`]).join(" ");
   return (
-    <li data-task={t.key} data-state={t.state} className="min-w-0 rounded-lg border border-line bg-paper-light px-3 pb-2">
-      <div className="flex flex-wrap items-center gap-x-2">
-        <Link to={t.to} aria-describedby={`${id}-state ${id}-line`} className="inline-flex min-h-11 min-w-11 items-center font-bold break-words text-navy underline-offset-4 hover:underline">
-          {t.title}
-        </Link>
-        <span id={`${id}-state`}>
-          <Chip tone={TONE[t.state]}>{TASK_STATE_LABEL[t.state]}</Chip>
-        </span>
-      </div>
-      <p id={`${id}-line`} className="text-sm break-words text-ink-soft">
-        {t.line}
-      </p>
+    <li data-home-page={p.key} className="min-w-0 rounded-lg border border-line bg-paper-light px-3">
+      <Link to={p.to} aria-describedby={described || undefined} className="inline-flex min-h-11 min-w-11 items-center font-bold break-words text-navy underline-offset-4 hover:underline">
+        {p.label}
+      </Link>
+      {p.tasks.length > 0 && (
+        <ul className="space-y-1 pb-2">
+          {p.tasks.map((t) => (
+            <li key={t.key} data-task={t.key} data-state={t.state} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              {named && (
+                <span id={`${id}-${t.key}-title`} className="text-sm font-semibold text-ink">
+                  {t.title}:
+                </span>
+              )}
+              <span id={`${id}-${t.key}-state`}>
+                <Chip tone={TONE[t.state]}>{TASK_STATE_LABEL[t.state]}</Chip>
+              </span>
+              <p id={`${id}-${t.key}-line`} className="min-w-0 flex-1 basis-40 text-sm break-words text-ink-soft">
+                {t.line}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }

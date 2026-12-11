@@ -13,6 +13,8 @@ export interface NavItem {
   badgeLabel?: string;
   /** The paths this section covers (the outputs: /tracking, /print/…, /export/…); default: `to` and below. */
   match?: string[];
+  /** Paths under those that are another section's (logistics' «בית» leaves «לוגיסטיקה ← מרצים ← בקשות» to «אישורים»). */
+  except?: string[];
   /**
    * Below 1024px the section sits behind «עוד» (the reset, phase 5 — nav.ts navFor sets it, splitNav splits by it); from
    * 1024px every section is in the row. Never set on a section with a badge.
@@ -33,9 +35,11 @@ interface Props {
   children: ReactNode;
 }
 
-/** Is the page under this section? `/` only itself; a section its path and below; the outputs all their paths. */
-export function sectionActive(item: Pick<NavItem, "to" | "match">, path: string): boolean {
-  if (item.match) return item.match.some((m) => path === m || path.startsWith(m.endsWith("/") ? m : `${m}/`));
+/** Is the page under this section? `/` only itself; a section its path and below; the outputs all their paths — less `except`. */
+export function sectionActive(item: Pick<NavItem, "to" | "match" | "except">, path: string): boolean {
+  const under = (m: string) => path === m || path.startsWith(m.endsWith("/") ? m : `${m}/`);
+  if (item.except?.some(under)) return false;
+  if (item.match) return item.match.some(under);
   if (item.to === "/") return path === "/";
   return path === item.to || path.startsWith(`${item.to}/`);
 }

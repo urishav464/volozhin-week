@@ -1,15 +1,16 @@
-// «לוגיסטיקה ← בית» — the reset, phase 4 — in a real browser. Demo build `?as=logistics` (the demo edition made real,
-// its week three weeks ahead — demoLogisticsStart —, a cohort that can drive and (v20) «ד», which helps in no duty and so
-// has no groups, two shopping items), every width: `/` lands on the home; its three groups, always all there, «קרוב לשבוע» saying how far the
-// week is; every task one line, its state, and its title the link to the page that does it — each lands there; the
-// strip «בית» first and «הסעות וצוות» at /logistics/transports; an unknown tab, `/`, /myday, /after and /day/2 go
-// home; «השבוע» reads the week with «לבית»; the board lists the cohorts whose staff can drive, those on campus that day
-// first; a page's change shows on the home when it is opened again. Mock build: opening the home reads load_rota,
-// load_kk and get_transports_for ONCE each and writes nothing; a failed load_kk turns «ספרים» alone «לא נטען» (the
-// other tasks as they were) and «לנסות שוב» asks for it alone; a member who may not decide here (a practice week) asks
-// for no transports and reads «לא זמין במחזור הזה». Every task's title and «לבית» are 44px targets both ways; the focus
-// never falls to the page — «לנסות שוב» (the home stays while it asks) and «ביטול הסימון» on the reader. Synthetic data
-// only («לדוגמה»).
+// «לוגיסטיקה ← בית» — the reset, phase 4; the logistics areas — in a real browser. Demo build `?as=logistics` (the demo
+// edition made real, its week three weeks ahead — demoLogisticsStart —, a cohort that can drive and (v20) «ד», which helps
+// in no duty and so has no groups, two shopping items), every width: `/` lands on the home; how far the week is, then the
+// five areas' cards, always all there, every page of each its link — each lands on its page —, its tasks under it, one
+// line and a state each; the strip «בית» first and the five areas, each area's pages below it (none for «צוות»),
+// «הסעות» at /logistics/speakers/transports; the old flat strip's addresses land on their pages, an unknown one, `/`,
+// /myday, /after and /day/2 go home, /approvals to «מרצים ← בקשות» with «אישורים» lit; «השבוע» reads the week with
+// «לבית»; the board lists the cohorts whose staff can drive, those on campus that day first; a page's change shows on the
+// home when it is opened again. Mock build: opening the home reads load_rota, load_kk and get_transports_for ONCE each
+// and writes nothing; a failed load_kk turns «ההרשמה» and «ספרים» alone «לא נטען» (the other tasks as they were) and
+// «לנסות שוב» asks for it alone; a member who may not decide here (a practice week) asks for no transports and reads «לא
+// זמין במחזור הזה». Every page's link and «לבית» are 44px targets both ways; the focus never falls to the page — «לנסות
+// שוב» (the home stays while it asks) and «ביטול הסימון» on the reader. Synthetic data only («לדוגמה»).
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import type { LessonTransport } from "../../src/data/commands";
 import { demoLogisticsStart, demoWeek } from "../../src/data/demoWeek";
@@ -28,6 +29,8 @@ const nav = (page: Page) => page.getByRole("banner").getByRole("navigation", { n
 const strip = (page: Page) => page.getByRole("navigation", { name: "לוגיסטיקה" });
 const home = (page: Page) => page.locator("[data-logistics-home]");
 const task = (page: Page, key: string) => page.locator(`[data-task="${key}"]`);
+/** A page's row on the home: its link, its tasks. */
+const homePage = (page: Page, key: string) => page.locator(`[data-home-page="${key}"]`);
 const toast = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
 /** What holds the focus: a control's accessible words, a marked region's hook, or «BODY» when it fell to the page. */
 const focused = (page: Page) =>
@@ -38,24 +41,33 @@ const focused = (page: Page) =>
     return (a.getAttribute("aria-label") ?? a.textContent ?? a.tagName).trim();
   });
 
-/** The three groups, their tasks in order: what the home always shows. */
-const GROUPS: [string, string, string[]][] = [
-  ["start", "בהתחלה", ["presence", "assign"]],
-  ["content", "כשהתוכן מוכן", ["requests", "books", "prints"]],
-  ["near", "קרוב לשבוע", ["drivers", "payments", "reader", "prep"]],
+/** The five areas, their pages in order, each page's tasks: what the home always shows. */
+const AREAS: [string, string, [string, string[]][]][] = [
+  ["speakers", "מרצים", [["speakers/requests", ["requests"]], ["speakers/transports", ["drivers"]], ["speakers/payments", ["payments"]]]],
+  ["rota", "מכינות ותורנויות", [["rota/cohorts", ["presence"]], ["rota/groups", []], ["rota/duties", []], ["rota/board", ["assign"]], ["rota/prep", ["prep"]]]],
+  ["staff", "צוות", [["staff/shifts", []]]],
+  ["trainees", "חניכים", [["trainees/escorts", ["escorts"]], ["trainees/kk", ["signups", "books"]]]],
+  ["prints", "הדפסות", [["prints/day", ["prints"]], ["prints/reader", ["reader"]]]],
 ];
 
-/** Each task's title (the link), where it leads, and what that page shows once it is there. */
-const LANDS: Record<string, [string, string, (page: Page) => Locator]> = {
-  presence: ["נוכחות המכינות", "/logistics/rota/setup", (page) => page.getByRole("region", { name: "המכינות" })],
-  assign: ["שיבוץ התורנויות", "/logistics/rota", (page) => page.getByRole("button", { name: "הצעה הוגנת" })],
-  requests: ["בקשות שממתינות", "/approvals", (page) => page.getByRole("region", { name: "בקשות תשלום והסעה" })],
-  books: ["ספרים", "/logistics/books", (page) => page.locator("[data-book-row]").first()],
-  prints: ["הדפסות", "/logistics/prints", (page) => page.getByRole("region", { name: "להדפיס מראש" })],
-  drivers: ["נהגים", "/logistics/transports", (page) => page.locator("[data-board-counts]")],
-  payments: ["תשלומים", "/logistics/payments", (page) => page.locator("[data-payment-row]").first()],
-  reader: ["המקראה לדפוס", "/reader", (page) => page.locator("[data-reader-sent]")],
-  prep: ["מוצ״ש", "/logistics/rota/prep", (page) => page.locator('[data-prep-list="item"]')],
+/**
+ * Each page's name (the link), its address, and what that page shows once it is there (null: the page is another
+ * builder's — the address and its pill say it landed).
+ */
+const LANDS: Record<string, [string, string, ((page: Page) => Locator) | null]> = {
+  "speakers/requests": ["בקשות", "/logistics/speakers/requests", (page) => page.getByRole("region", { name: "בקשות תשלום והסעה" })],
+  "speakers/transports": ["הסעות", "/logistics/speakers/transports", (page) => page.locator("[data-board-counts]")],
+  "speakers/payments": ["תשלומים", "/logistics/speakers/payments", (page) => page.locator("[data-payment-row]").first()],
+  "rota/cohorts": ["מכינות", "/logistics/rota/cohorts", (page) => page.getByRole("region", { name: "המכינות" })],
+  "rota/groups": ["קבוצות", "/logistics/rota/groups", (page) => page.getByRole("region", { name: "הקבוצות" })],
+  "rota/duties": ["תורנויות", "/logistics/rota/duties", (page) => page.getByRole("region", { name: "התורנויות" })],
+  "rota/board": ["לוח השיבוץ", "/logistics/rota/board", (page) => page.getByRole("button", { name: "הצעה הוגנת" })],
+  "rota/prep": ["מוצ״ש", "/logistics/rota/prep", (page) => page.locator('[data-prep-list="item"]')],
+  "staff/shifts": ["משמרות הצוות", "/logistics/staff", (page) => page.locator("[data-staff-schedule]")],
+  "trainees/escorts": ["מלווים", "/logistics/trainees/escorts", null],
+  "trainees/kk": ["מכריכה לכריכה", "/logistics/trainees/kk", null],
+  "prints/day": ["הדפסות", "/logistics/prints/day", (page) => page.getByRole("region", { name: "להדפיס מראש" })],
+  "prints/reader": ["מקראה", "/logistics/prints/reader", (page) => page.locator("[data-reader-sent]")],
 };
 
 /** Every task's state and line, by key. */
@@ -65,25 +77,27 @@ async function states(page: Page): Promise<Record<string, [string, string]>> {
 }
 
 async function homeShape(page: Page) {
-  await expect(page.locator("[data-task-group]")).toHaveCount(3);
-  expect(await page.locator("[data-task-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-task-group")))).toEqual(GROUPS.map(([k]) => k));
-  for (const [key, title, tasks] of GROUPS) {
-    const g = page.locator(`[data-task-group="${key}"]`);
-    await expect(g.getByRole("heading", { level: 3 })).toHaveText(title);
-    expect(await g.locator("[data-task]").evaluateAll((els) => els.map((e) => e.getAttribute("data-task")))).toEqual(tasks);
-    for (const t of tasks) await expect(g.locator(`[data-task="${t}"]`).getByRole("link")).toHaveText(LANDS[t][0]);
+  await expect(page.locator("[data-home-area]")).toHaveCount(5);
+  expect(await page.locator("[data-home-area]").evaluateAll((els) => els.map((e) => e.getAttribute("data-home-area")))).toEqual(AREAS.map(([k]) => k));
+  for (const [key, title, pages] of AREAS) {
+    const a = page.locator(`[data-home-area="${key}"]`);
+    await expect(a.getByRole("heading", { level: 3 })).toHaveText(title);
+    expect(await a.locator("[data-home-page]").evaluateAll((els) => els.map((e) => e.getAttribute("data-home-page")))).toEqual(pages.map(([p]) => p));
+    for (const [p, tasks] of pages) {
+      await expect(homePage(page, p).getByRole("link")).toHaveText(LANDS[p][0]);
+      expect(await homePage(page, p).locator("[data-task]").evaluateAll((els) => els.map((e) => e.getAttribute("data-task")))).toEqual(tasks);
+    }
   }
-  // the week's line only on «קרוב לשבוע»
+  // the week's line once, above the cards
   await expect(page.locator("[data-week-line]")).toHaveCount(1);
-  await expect(page.locator('[data-task-group="near"] [data-week-line]')).toHaveCount(1);
 }
 
 test.describe("demo build — `?as=logistics`", () => {
-  test("`/` is the home: three groups always, the week's distance, every task's state — and each title lands on its page", async ({ page }) => {
+  test("`/` is the home: the week's distance, five areas always, every task's state — and each page's link lands on its page", async ({ page }) => {
     await page.goto(`${demoUrl()}/?as=logistics`);
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics$`));
     await expect(home(page)).toBeVisible();
-    await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS); // «מצגות» since the reset's phase 5; below 1024px the row's four and «עוד»
+    await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS); // the logistics areas: six; below 1024px the row's four and «עוד»
     await expect(nav(page).getByRole("link", { name: "בית", exact: true })).toHaveAttribute("aria-current", "page");
     await homeShape(page);
     // the demo's week opens on the first Sunday three weeks or more ahead (that mode only): «בעוד N ימים»
@@ -104,43 +118,71 @@ test.describe("demo build — `?as=logistics`", () => {
       payments: ["open", "תשלום אחד עוד לא שולם"],
       reader: ["open", "עוד לא נשלחה לדפוס"],
       prep: ["open", "0/4 משימות בוצעו · 0/2 פריטים נקנו"],
+      // the logistics areas: the closed lessons with no escort yet (escortable), and the sign-ups of the roster without its leaders (kkStatus)
+      escorts: ["open", "13 שיעורים בלי מלווה"],
+      signups: ["open", "נרשמו 3 מתוך 4"],
     });
-    // each chip says its state in words, after the link's name
+    // each chip says its state in words, after the link's name; a page of two tasks says whose each line is
     await expect(task(page, "presence")).toContainText("הושלם");
     await expect(task(page, "reader")).toContainText("לטיפול");
-    // every title is a target of 44px or more each way — the short ones («נהגים», «ספרים», «מוצ״ש») too
-    for (const l of await page.locator("[data-task] a").all()) {
+    await expect(task(page, "signups")).toContainText("ההרשמה:");
+    await expect(task(page, "books")).toContainText("ספרים:");
+    await expect(task(page, "presence")).not.toContainText("נוכחות המכינות");
+    // every page's link is a target of 44px or more each way — the short ones («הסעות», «מכינות», «מוצ״ש») too
+    for (const l of await page.locator("[data-home-page] > a").all()) {
       const box = (await l.boundingBox())!;
       expect(box.height, await l.textContent() ?? "").toBeGreaterThanOrEqual(44);
       expect(box.width, await l.textContent() ?? "").toBeGreaterThanOrEqual(44);
     }
     await noSidewaysScroll(page);
 
-    // every title is the way to its page; «בית» in the header brings the home back
-    for (const [, , tasks] of GROUPS) {
-      for (const key of tasks) {
-        const [title, to, landed] = LANDS[key];
-        const link = task(page, key).getByRole("link", { name: title, exact: true });
+    // every page's name is the way to it — its own pill lit there; «בית» in the header brings the home back
+    for (const [area, , pages] of AREAS) {
+      for (const [key] of pages) {
+        const [label, to, landed] = LANDS[key];
+        const link = homePage(page, key).getByRole("link", { name: label, exact: true });
         await expect(link).toHaveAttribute("href", to);
         await link.click();
         await expect(page).toHaveURL(new RegExp(`${demoUrl()}${to.replace(/\//g, "\\/")}$`));
-        await expect(landed(page)).toBeVisible();
+        await expect(strip(page).locator(`[data-logistics-area="${area}"]`)).toHaveAttribute("aria-current", pages.length === 1 ? "page" : "true");
+        if (pages.length > 1) await expect(page.locator(`[data-logistics-page="${key}"]`)).toHaveAttribute("aria-current", "page");
+        if (landed) await expect(landed(page)).toBeVisible();
         await nav(page).getByRole("link", { name: "בית", exact: true }).click();
         await expect(home(page)).toBeVisible();
       }
     }
   });
 
-  test("the strip: «בית» first, «הסעות וצוות» the board with the cohorts whose staff can drive — on campus that day first; an unknown tab, `/`, /myday, /after and /day/2 go home; «השבוע» has «לבית»", async ({ page }) => {
+  test("the strips: «בית» and the five areas, an area's pages below it; «הסעות» the board with the cohorts whose staff can drive — on campus that day first; old addresses land on their pages, an unknown one, `/`, /myday, /after and /day/2 go home; «השבוע» has «לבית»", async ({ page }) => {
     await page.goto(`${demoUrl()}/logistics?as=logistics`);
-    await expect(strip(page).getByRole("link")).toHaveText(["בית", "הסעות וצוות", "תשלומים", "ספרים", "הדפסות", "תורנויות"]);
+    await expect(strip(page).getByRole("link")).toHaveText(["בית", "מרצים", "מכינות ותורנויות", "צוות", "חניכים", "הדפסות"]);
     await expect(strip(page).locator("[aria-current]")).toHaveCount(1);
     await expect(strip(page).getByRole("link", { name: "בית" })).toHaveAttribute("aria-current", "page");
     for (const h of await strip(page).getByRole("link").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44);
+    // the home has no pages' strip
+    await expect(page.locator("[data-logistics-page]")).toHaveCount(0);
+
+    // an area opens on its first page, its pages below it, the page lit; «צוות» is one page — no second strip
+    await strip(page).getByRole("link", { name: "מכינות ותורנויות" }).click();
+    await expect(page).toHaveURL(/\/logistics\/rota\/cohorts$/);
+    const pages = page.getByRole("navigation", { name: "מכינות ותורנויות" });
+    await expect(pages.getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש"]);
+    await expect(pages.locator("[aria-current]")).toHaveCount(1);
+    await expect(pages.getByRole("link", { name: "מכינות" })).toHaveAttribute("aria-current", "page");
+    await expect(strip(page).getByRole("link", { name: "מכינות ותורנויות" })).toHaveAttribute("aria-current", "true");
+    for (const h of await pages.getByRole("link").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44);
+    await expect(page.getByRole("link", { name: "דפים להדפסה" })).toHaveAttribute("href", "/print/rota");
+    // each page holds its own parts only
+    await expect(page.getByRole("region", { name: "הקבוצות" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "התורנויות" })).toHaveCount(0);
+    await strip(page).getByRole("link", { name: "צוות" }).click();
+    await expect(page).toHaveURL(/\/logistics\/staff$/);
+    await expect(strip(page).getByRole("link", { name: "צוות" })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("[data-logistics-page]")).toHaveCount(0);
+    await expect(page.locator("[data-staff-schedule]")).toBeVisible();
+    await strip(page).getByRole("link", { name: "מכינות ותורנויות" }).click();
 
     // a cohort's staff that can drive, and its day away from campus: «א» can drive too, and is not on campus on Sunday
-    await strip(page).getByRole("link", { name: "תורנויות" }).click();
-    await page.getByRole("navigation", { name: "תורנויות" }).getByRole("link", { name: "קבוצות ומכינות" }).click();
     const cohorts = page.getByRole("region", { name: "המכינות" });
     await expect(cohorts.locator('[data-rota-cohort="ב"]')).toHaveAttribute("data-can-drive", "y");
     // v20 (plan §ג): a cohort helps when it has a duty ticked — «נ» in «בית מדרש» alone; «ד» in none
@@ -163,9 +205,12 @@ test.describe("demo build — `?as=logistics`", () => {
     await expect(sunday).toHaveAttribute("aria-pressed", "false");
 
     // the board: Sunday — «ב» on campus first, then «א» (first by its order, but away that day); Monday both, by order
-    await strip(page).getByRole("link", { name: "הסעות וצוות" }).click();
-    await expect(page).toHaveURL(/\/logistics\/transports$/);
-    await expect(strip(page).getByRole("link", { name: "הסעות וצוות" })).toHaveAttribute("aria-current", "page");
+    await strip(page).getByRole("link", { name: "מרצים" }).click();
+    await expect(page).toHaveURL(/\/logistics\/speakers\/requests$/);
+    await page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "הסעות" }).click();
+    await expect(page).toHaveURL(/\/logistics\/speakers\/transports$/);
+    await expect(page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "הסעות" })).toHaveAttribute("aria-current", "page");
+    await expect(strip(page).getByRole("link", { name: "מרצים" })).toHaveAttribute("aria-current", "true");
     await expect(strip(page).locator("[aria-current]")).toHaveCount(1);
     await expect(page.getByRole("button", { name: "יום ראשון: הסעה אחת" })).toHaveAttribute("aria-pressed", "true");
     const drive = page.locator("[data-drive-cohorts]");
@@ -207,13 +252,34 @@ test.describe("demo build — `?as=logistics`", () => {
       await expect(page, path).toHaveURL(new RegExp(`${demoUrl()}/logistics$`));
       await expect(home(page)).toBeVisible();
     }
+    // the old flat strip's addresses (and an area alone) land on their pages, a query kept
+    for (const [from, to] of [
+      ["/logistics/transports?day=1", "/logistics/speakers/transports?day=1"],
+      ["/logistics/payments", "/logistics/speakers/payments"],
+      ["/logistics/books", "/logistics/trainees/kk"],
+      ["/logistics/prints", "/logistics/prints/day"],
+      ["/logistics/rota", "/logistics/rota/board"],
+      ["/logistics/rota/setup", "/logistics/rota/cohorts"],
+      ["/logistics/rota/staff", "/logistics/staff"],
+      ["/logistics/trainees", "/logistics/trainees/escorts"],
+    ]) {
+      await page.goto(`${demoUrl()}${from}`);
+      await expect(page, from).toHaveURL(`${demoUrl()}${to}`);
+    }
+    await expect(page.getByRole("navigation", { name: "חניכים" }).getByRole("link", { name: "מלווים" })).toHaveAttribute("aria-current", "page");
+    // «אישורים» is the requests' page: /approvals sends logistics there, and «אישורים» is lit — «בית» is not
+    await page.goto(`${demoUrl()}/approvals`);
+    await expect(page).toHaveURL(`${demoUrl()}/logistics/speakers/requests`);
+    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toBeVisible();
+    await expect(nav(page).getByRole("link", { name: /^אישורים/, includeHidden: true })).toHaveAttribute("aria-current", "page");
+    await expect(nav(page).getByRole("link", { name: "בית", exact: true })).not.toHaveAttribute("aria-current", "page");
     await noSidewaysScroll(page);
   });
 
   test("a page's change shows on the home opened again: an item bought, the reader marked «נשלח לדפוס»", async ({ page }) => {
     await page.goto(`${demoUrl()}/logistics?as=logistics`);
     await expect(task(page, "prep")).toHaveAttribute("data-state", "open");
-    await task(page, "prep").getByRole("link", { name: "מוצ״ש" }).click();
+    await homePage(page, "rota/prep").getByRole("link", { name: "מוצ״ש" }).click();
     const items = page.locator('[data-prep-list="item"]');
     await expect(items.locator("[data-prep-item]")).toHaveCount(2);
     await expect(items.locator('[data-prep-item="1"] [data-qty]')).toHaveAttribute("data-qty", "2 (לדוגמה)");
@@ -222,7 +288,11 @@ test.describe("demo build — `?as=logistics`", () => {
     await nav(page).getByRole("link", { name: "בית", exact: true }).click();
     await expect(task(page, "prep")).toContainText("0/4 משימות בוצעו · 1/2 פריטים נקנו");
 
-    await task(page, "reader").getByRole("link", { name: "המקראה לדפוס" }).click();
+    await homePage(page, "prints/reader").getByRole("link", { name: "מקראה" }).click();
+    await expect(page).toHaveURL(/\/logistics\/prints\/reader$/);
+    // inside «לוגיסטיקה»: no title of its own, no outputs' strip
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText("לוגיסטיקה");
+    await expect(page.getByRole("navigation", { name: "תוצרים" })).toHaveCount(0);
     const sent = page.locator("[data-reader-sent]");
     await expect(sent).toHaveAttribute("data-sent", "-");
     await sent.getByRole("button", { name: "סימון שנשלחה לדפוס" }).click();
@@ -356,7 +426,7 @@ test.describe("mock build", () => {
     for (const fn of ["load_rota", "load_kk", "get_transports_for"]) expect(sb.rpc.get(fn), fn).toHaveLength(1);
   });
 
-  test("a failed load_kk: «ספרים» alone «לא נטען», the other tasks as they were; «לנסות שוב» asks for it alone", async ({ page }, info) => {
+  test("a failed load_kk: «ההרשמה» and «ספרים» alone «לא נטען», the other tasks as they were; «לנסות שוב» asks for it alone", async ({ page }, info) => {
     desktopOnly(info);
     // first with every read answered: what each task says
     const { sb } = await signedIn(page);
@@ -372,9 +442,10 @@ test.describe("mock build", () => {
     await settled(page);
     const now = await states(page);
     expect(now.books).toEqual(["unknown", "לא נטען"]);
+    expect(now.signups).toEqual(["unknown", "לא נטען"]);
     await expect(task(page, "books")).toContainText("לא ידוע");
-    const { books: _b, ...others } = now;
-    const { books: _g, ...expected } = good;
+    const { books: _b, signups: _s, ...others } = now;
+    const { books: _g, signups: _t, ...expected } = good;
     expect(others).toEqual(expected);
     expect(Object.values(others).some(([, line]) => line === "לא נטען")).toBe(false);
     // said once, above the groups — not on every task

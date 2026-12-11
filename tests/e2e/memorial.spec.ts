@@ -20,7 +20,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { demoWeek } from "../../src/data/demoWeek";
 import { LRM } from "../../src/domain/time";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
-import { goSection, noSidewaysScroll } from "./helpers";
+import { goSection, noSidewaysScroll, sectionLink } from "./helpers";
 import { FakeSupabase, signIn } from "./mock";
 
 const demoUrl = () => process.env.E2E_DEMO_URL!;
@@ -329,11 +329,12 @@ test.describe("demo build", () => {
   test("«לוגיסטיקה»: transports (addresses and phones only when asked), payments, books, prints — each printed and downloaded", async ({ page }) => {
     await page.goto(demoUrl());
     await goSection(page, "לוגיסטיקה");
-    // since phase 4 «לוגיסטיקה» opens the logistics home; the transport board is its tab «הסעות וצוות»
+    // since phase 4 «לוגיסטיקה» opens the logistics home; the transport board is «מרצים ← הסעות» (the logistics areas)
     await expect(page).toHaveURL(/\/logistics$/);
     await expect(page.locator("[data-logistics-home]")).toBeVisible();
-    await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "הסעות וצוות" }).click();
-    await expect(page).toHaveURL(/\/logistics\/transports$/);
+    await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "מרצים" }).click();
+    await page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "הסעות" }).click();
+    await expect(page).toHaveURL(/\/logistics\/speakers\/transports$/);
     // the transport board (the reset, phase 3): the requests that wait and the approved ones, a day at a time —
     // Sunday's, arranged, first; the files and the print keep the approved ones alone, as before
     const rows = page.locator("li[data-transport-row]");
@@ -369,7 +370,7 @@ test.describe("demo build", () => {
     await expect(page.locator("table").filter({ hasText: "כתובת איסוף" })).toBeVisible();
     await page.emulateMedia({ media: "screen" });
 
-    await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "תשלומים" }).click();
+    await page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "תשלומים" }).click();
     const totals = page.getByRole("definition").filter({ hasText: "₪" });
     await expect(page.getByLabel("סיכום התשלומים")).toContainText("סה״כ מאושר");
     await expect(page.locator("[data-payment-row]")).toHaveCount(2);
@@ -383,7 +384,9 @@ test.describe("demo build", () => {
     expect(sheet).toContain("סה״כ");
     await noSidewaysScroll(page);
 
-    await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "ספרים" }).click();
+    // the books: «חניכים ← מכריכה לכריכה» (the logistics areas)
+    await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "חניכים" }).click();
+    await page.getByRole("navigation", { name: "חניכים" }).getByRole("link", { name: "מכריכה לכריכה" }).click();
     // v15: one list of the week's books (the group still without a book is not one), by title — its place and leaders, no day
     await expect(page.locator("[data-book-row]")).toHaveCount(3);
     await expect(page.getByRole("region", { name: /^יום / })).toHaveCount(0);
@@ -400,6 +403,7 @@ test.describe("demo build", () => {
     await noSidewaysScroll(page);
 
     await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "הדפסות" }).click();
+    await expect(page).toHaveURL(/\/logistics\/prints\/day$/);
     const ahead = page.getByRole("region", { name: "להדפיס מראש" });
     await expect(ahead.locator("[data-print-row]").first()).toContainText("דף מקורות לדוגמה.pdf");
     await expect(ahead.locator("[data-print-row]").first()).toContainText("עמודים");
@@ -487,7 +491,7 @@ test.describe("mock build", () => {
     const { sb, week, session } = await signedIn(page, "logistics", false);
     const ride = week.lessons.find((l) => l.state === "closed" && l.transport !== "none" && l.approval === "approved")!;
     sb.answers.set("get_transports_for", [{ lesson_id: ride.id, pickup_address: "כתובת מהשרת לדוגמה", pickup_time: "07:00", driver_name: "נהג/ת מהשרת", driver_phone: null, arranged: false }]);
-    await page.goto(`${mockUrl()}/logistics/transports`); // the board is «הסעות וצוות» since phase 4 (`/logistics` is the home)
+    await page.goto(`${mockUrl()}/logistics/speakers/transports`); // the board is «מרצים ← הסעות» since the logistics areas (`/logistics` is the home)
     await expect(page.locator(`li[data-transport-row="${ride.id}"]`)).toContainText("נהג/ת מהשרת");
     expect(sb.rpc.get("get_transports_for")).toEqual([{ p_edition: 7 }]);
     expect(sb.calls.find((c) => c.path === "/rest/v1/rpc/get_transports_for")!.auth).toBe(`Bearer ${session.access_token}`);
@@ -498,7 +502,9 @@ test.describe("mock build", () => {
     await expect(other.getByRole("button", { name: /^עריכת הנהג\/ת/ })).toHaveCount(0);
     expect(sb.rpc.get("get_transport_details")).toBeUndefined(); // never one lesson at a time here
 
-    await goSection(page, "זמני זיכרון");
+    // the logistics areas: «זמני זיכרון» is not in logistics' header any more — its address still reads
+    await expect(sectionLink(page, "זמני זיכרון")).toHaveCount(0);
+    await page.goto(`${mockUrl()}/memorial`);
     await expect(page.locator("[data-memorial-plan]").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "+ תוכנית" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "פרטי הקשר של המשפחה" })).toHaveCount(0);
@@ -518,7 +524,7 @@ test.describe("mock build", () => {
     sb.answers.set("load_week", week);
     await sb.attach(page);
     sb.token = (await signIn(page, "content@example.org")).access_token;
-    await page.goto(`${mockUrl()}/logistics/transports`);
+    await page.goto(`${mockUrl()}/logistics/speakers/transports`);
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/$`));
     await expect(nav(page).getByRole("link", { name: "לוגיסטיקה" })).toHaveCount(0);
     expect(sb.rpc.get("get_transports_for")).toBeUndefined();

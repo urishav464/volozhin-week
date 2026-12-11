@@ -11,19 +11,26 @@ import { actorIn } from "./weekStore";
 /** The logistics team's home (the reset, phase 4): «לוגיסטיקה ← בית», what is left to do. */
 export const LOGISTICS_HOME = "/logistics";
 
-/** «מצגות» (the reset, phase 5; v20 the week's): the presentations — the week's zip for the hall's computer, and each morning what came since. */
+/**
+ * «מצגות» (the reset, phase 5; v20 the week's): the presentations — the week's zip for the hall's computer, and each
+ * morning what came since. Since the logistics areas, a page of «תוצרים».
+ */
 export const PRESENTATIONS = "/presentations";
+
+/** «אישורים» for logistics (the logistics areas): the requests' page of «לוגיסטיקה ← מרצים» — /approvals sends them there. */
+export const LOGISTICS_REQUESTS = "/logistics/speakers/requests";
 
 /**
  * A trainee sees only their own work: «היום שלי» (home), «מרצים», «השבוע» (to read), «אחרי השבוע» once a review can
  * open (the day after the week's first day, Israel time) and «עזרה» — the old sections stay reachable by their
  * addresses. Staff: the writing grid at `/` (their overview), «ימים» and «מרצים», «אישורים» (its badge counts what THIS
  * viewer may act on: src/domain/approvals.ts approvalsBadge), «לוגיסטיקה», then the sections they had. Logistics
- * (phase 4): «בית» — their home, `/logistics` and every tab under it — «אישורים», «השבוע» to read (`/week`), then the
- * sections every member reads. Phase 5: «מצגות» after «תוצרים» for staff and logistics (a trainee uploads from the lesson
- * page, and opens /presentations by its address); and below 1024px the header keeps one row — staff «השבוע · ימים ·
- * מרצים · אישורים», logistics «בית · אישורים · השבוע · תוצרים», the rest behind «עוד» (`more`, splitNav); a trainee's
- * four or five need no «עוד».
+ * (phase 4): «בית» — their home, `/logistics` and every page under it — «אישורים», «השבוע» to read (`/week`), then the
+ * sections every member reads. Phase 5: below 1024px the header keeps one row — staff «השבוע · ימים · מרצים · אישורים»,
+ * logistics «בית · אישורים · השבוע · תוצרים», the rest behind «עוד» (`more`, splitNav); a trainee's four or five need no
+ * «עוד». The logistics areas: «מצגות» is a page of «תוצרים» (its own item is gone — /presentations keeps its address);
+ * logistics' «אישורים» is «לוגיסטיקה ← מרצים ← בקשות» (LOGISTICS_REQUESTS, the same badge), and their header has no
+ * «זמני זיכרון» or «מכריכה לכריכה» (מכריכה לכריכה's part of theirs is «לוגיסטיקה ← חניכים»; both addresses still open).
  */
 export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: string = new Date().toISOString()): NavItem[] {
   if (persona === "trainee") {
@@ -39,8 +46,9 @@ export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: stri
   const approvals: NavItem = { to: "/approvals", label: "אישורים", badge: waiting, badgeLabel: waiting === 1 ? "ממתין" : "ממתינים" };
   const items: NavItem[] = [];
   if (persona === "logistics") {
-    items.push({ to: LOGISTICS_HOME, label: "בית", match: [LOGISTICS_HOME] });
-    if (handlesLogistics(me)) items.push(approvals);
+    // «בית» is every page of «לוגיסטיקה» but the requests' — «אישורים» is lit there
+    items.push({ to: LOGISTICS_HOME, label: "בית", match: [LOGISTICS_HOME], except: [LOGISTICS_REQUESTS] });
+    if (handlesLogistics(me)) items.push({ ...approvals, to: LOGISTICS_REQUESTS, match: [LOGISTICS_REQUESTS, "/approvals"] });
     items.push({ to: "/week", label: "השבוע" });
   } else {
     items.push({ to: "/", label: "השבוע" });
@@ -52,16 +60,16 @@ export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: stri
       items.push({ to: LOGISTICS_HOME, label: "לוגיסטיקה", more: true });
     }
   }
-  // the outputs (milestone 4): the tracking table, the escorts' list, the designer's export, «אתר האורחים» — one section;
-  // logistics' fourth in the row, behind «עוד» for staff (below 1024px)
-  const outputs: NavItem = { to: "/tracking", label: "תוצרים", match: ["/tracking", "/print/", "/export/", "/reader"] };
+  // the outputs (milestone 4): the tracking table, the escorts' list, the designer's export, «אתר האורחים» and (the
+  // logistics areas) «מצגות» — one section; logistics' fourth in the row, behind «עוד» for staff (below 1024px)
+  const outputs: NavItem = { to: "/tracking", label: "תוצרים", match: ["/tracking", "/print/", "/export/", "/reader", PRESENTATIONS] };
   items.push(persona === "logistics" ? outputs : { ...outputs, more: true });
-  // the presentations (phase 5; v20 the week's zip): staff and logistics; every member may open the page
-  items.push({ to: PRESENTATIONS, label: "מצגות", more: true });
-  // memorial times (5ב-2): every member reads them; admins plan and place
-  items.push({ to: "/memorial", label: "זמני זיכרון", more: true });
-  // מכריכה לכריכה (milestone 5a): every member reads it; admins write, logistics the book orders
-  items.push({ to: "/kk", label: "מכריכה לכריכה", more: true });
+  if (persona !== "logistics") {
+    // memorial times (5ב-2): every member reads them; admins plan and place
+    items.push({ to: "/memorial", label: "זמני זיכרון", more: true });
+    // מכריכה לכריכה (milestone 5a): every member reads it; admins write (logistics' part is «לוגיסטיקה ← חניכים»)
+    items.push({ to: "/kk", label: "מכריכה לכריכה", more: true });
+  }
   items.push({ to: "/knowledge", label: "ידע", more: true });
   if (isSettingsAdmin(me)) items.push({ to: "/settings", label: "הגדרות", more: true });
   items.push({ to: "/help", label: "עזרה", more: true });
@@ -108,6 +116,11 @@ export function dayRedirect(persona: Persona | null): string | null {
 
 export function afterRedirect(persona: Persona | null): string | null {
   return persona === "logistics" ? LOGISTICS_HOME : null;
+}
+
+/** «אישורים» (/approvals): logistics' is «לוגיסטיקה ← מרצים ← בקשות» (the logistics areas); staff keep the page. */
+export function approvalsRedirect(persona: Persona | null): string | null {
+  return persona === "logistics" ? LOGISTICS_REQUESTS : null;
 }
 
 /**

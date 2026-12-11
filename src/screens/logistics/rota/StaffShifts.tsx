@@ -23,6 +23,7 @@ import { dayRowIndexes, legText, OUTSIDE_ROWS, type PlacedLeg, placeLegs, rowEnd
 import { useMedia } from "../../../lib/useMedia";
 import { todayColumn } from "../../../offline/view";
 import { Button, CHOICE, CHOICE_OFF, CHOICE_ON, Confirm, Field, INPUT, useFocusBack, useFocusRescue } from "../../settings/kit";
+import { logisticsPath } from "../areas";
 import { useTransports } from "../useTransports";
 import { formRefusal, Problem, type RotaCtx } from "./parts";
 
@@ -363,7 +364,7 @@ function LegChip({ leg: l }: { leg: PlacedLeg }) {
   return (
     <li>
       <Link
-        to={`/logistics/transports?day=${l.day}`}
+        to={`${logisticsPath("speakers/transports")}?day=${l.day}`}
         data-staff-leg={`${l.lessonId}:${l.leg}`}
         data-state={l.state}
         aria-label={`${legText(l)} · ${st.text} — ללוח ההסעות`}

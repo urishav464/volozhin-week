@@ -12,7 +12,7 @@ import { indexedDbKeyValue, OfflineCopy } from "./offline/store";
 import { Notice } from "./screens/Notice";
 import { ScreenBoundary } from "./screens/ScreenBoundary";
 import { MyDayScreen } from "./screens/myday/MyDayScreen";
-import { afterRedirect, gridRedirect, homeRedirect, mineRedirect, myDayRedirect, navFor, PRESENTATIONS } from "./screens/nav";
+import { afterRedirect, approvalsRedirect, gridRedirect, homeRedirect, mineRedirect, myDayRedirect, navFor, PRESENTATIONS } from "./screens/nav";
 import { OfflineWeek } from "./screens/OfflineWeek";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
 import { Shell, UpdateBanner } from "./screens/Shell";
@@ -43,9 +43,11 @@ const LessonScreen = lazy(() => import("./screens/lesson/LessonScreen").then((m)
 const DayScreen = lazy(() => import("./screens/myday/DayScreen").then((m) => ({ default: m.DayScreen })));
 const ApprovalsScreen = lazy(() => import("./screens/approvals/ApprovalsScreen").then((m) => ({ default: m.ApprovalsScreen })));
 const AfterScreen = lazy(() => import("./screens/after/AfterScreen").then((m) => ({ default: m.AfterScreen })));
-// The reset, phase 5 — «מצגות» (every member by address; staff's and logistics' header) and «תוצרים ← אתר האורחים» (admins)
+// The reset, phase 5 — «מצגות» (every member by address; a page of «תוצרים» since the logistics areas) and «תוצרים ← אתר האורחים» (admins)
 const PresentationsScreen = lazy(() => import("./screens/presentations/PresentationsScreen").then((m) => ({ default: m.PresentationsScreen })));
 const GuestsScreen = lazy(() => import("./screens/outputs/GuestsScreen").then((m) => ({ default: m.GuestsScreen })));
+// The logistics areas — «מלווים», every member's (also «לוגיסטיקה ← חניכים ← מלווים»)
+const EscortsPage = lazy(() => import("./screens/escorts/EscortsPage").then((m) => ({ default: m.EscortsPage })));
 
 /** How long the first check may go unanswered before the device's snapshot is shown meanwhile (src/offline/). */
 const SLOW_FIRST_CHECK_MS = 8000;
@@ -192,7 +194,7 @@ export default function App() {
     <WeekCtx.Provider value={store}>
       <Shell
         demo={demo}
-        full={(!!me && ((path === "/" && persona === "staff") || FULL_WIDTH.has(path) || path.startsWith("/logistics/transports"))) || !!offlineMe}
+        full={(!!me && ((path === "/" && persona === "staff") || FULL_WIDTH.has(path) || path.startsWith("/logistics/speakers/transports"))) || !!offlineMe}
         user={header ? { name: header.display_name || header.email, roleLabel: ROLE_LABEL[topRole(header)] } : null}
         nav={me && persona ? navFor(me, persona, store.week) : undefined}
         onSignOut={signedIn && !demo ? () => void signOut() : undefined}
@@ -239,7 +241,7 @@ export default function App() {
 
 /**
  * The pages that draw on the whole width: the week (the staff's `/` too), the tracking table, the transport board
- * (`/logistics/transports`, above), «מצגות» (phase 5: the day's list beside the week's deck). The logistics home
+ * (`/logistics/speakers/transports`, above), «מצגות» (phase 5: the day's list beside the week's deck). The logistics home
  * (`/logistics`, phase 4) is a reading column. `/grid` only redirects since phase 5.
  */
 const FULL_WIDTH = new Set(["/tracking", "/week", PRESENTATIONS]);
@@ -334,7 +336,9 @@ function GateScreen(props: {
       // Phase 4: logistics' home is /logistics (no tab; an unknown tab goes there too) — their `/`, /myday, /day/* and
       // /after all land there, and the catch-all `*` → `/` → /logistics. Phase 5: /grid is staff's `/` (anyone else
       // /week — GridRedirect); «מצגות» (/presentations) is every member's by address (the bucket's rules decide who
-      // uploads); «אתר האורחים» (/export/guests) an admin's, as the designer's export; «עזרה» per persona.
+      // uploads); «אתר האורחים» (/export/guests) an admin's, as the designer's export; «עזרה» per persona. The logistics
+      // areas: «לוגיסטיקה» is /logistics/<area>/<page> (an old address or an area alone is sent on by the screen itself);
+      // logistics' «אישורים» is its requests' page (/approvals sends them there); «מלווים» (/escorts) every member's.
       return (
         <ScreenBoundary>
         <Suspense fallback={<p className="text-ink-soft text-center mt-10">טוען…</p>}>
@@ -350,7 +354,7 @@ function GateScreen(props: {
           <Route path="/speakers/:id" element={<SpeakerScreen port={props.port} me={gate.me} />} />
           <Route path="/lesson/:id" element={<LessonScreen port={props.port} me={gate.me} />} />
           <Route path="/mine/:tab?" element={<MineRedirect />} />
-          <Route path="/approvals" element={handlesLogistics(gate.me) ? <ApprovalsScreen port={props.port} me={gate.me} /> : <Navigate to="/" replace />} />
+          <Route path="/approvals" element={handlesLogistics(gate.me) ? redirectOr(approvalsRedirect(props.persona), <ApprovalsScreen port={props.port} me={gate.me} />) : <Navigate to="/" replace />} />
           <Route path="/tracking" element={<TrackingScreen port={props.port} me={gate.me} />} />
           <Route path="/print/escorts" element={<EscortsScreen port={props.port} me={gate.me} />} />
           <Route path="/print/rota" element={<RotaScreen port={props.port} me={gate.me} />} />
@@ -360,7 +364,8 @@ function GateScreen(props: {
           <Route path="/reader" element={<ReaderScreen port={props.port} me={gate.me} />} />
           <Route path="/kk" element={<KkScreen port={props.port} me={gate.me} />} />
           <Route path="/memorial" element={<MemorialScreen port={props.port} me={gate.me} />} />
-          <Route path="/logistics/:tab?/:view?" element={handlesLogistics(gate.me) ? <LogisticsScreen port={props.port} me={gate.me} /> : <Navigate to="/" replace />} />
+          <Route path="/escorts" element={<EscortsPage port={props.port} me={gate.me} />} />
+          <Route path="/logistics/:area?/:page?" element={handlesLogistics(gate.me) ? <LogisticsScreen port={props.port} me={gate.me} /> : <Navigate to="/" replace />} />
           <Route path="/knowledge" element={<KnowledgeScreen port={props.port} me={gate.me} />} />
           <Route path="/knowledge/summary" element={<SummaryScreen port={props.port} me={gate.me} />} />
           <Route path="/help" element={<HelpScreen persona={props.persona} />} />

@@ -223,7 +223,7 @@ test.describe("demo build — staff", () => {
     await expect(page.getByRole("radiogroup", { name: "עדשה" })).toBeVisible(); // the week that writes, with its lenses
     await expect(nav(page).getByRole("link", { name: "היום שלי" })).toHaveCount(0);
     // the reset, phase 3: «ימים» and «מרצים» after «השבוע»; «המרצים שלי» is gone
-    // phase 5: «מצגות» after «תוצרים», and below 1024px the row's four and «עוד»
+    // phase 5: below 1024px the row's four and «עוד» (the logistics areas: «מצגות» is a page of «תוצרים»)
     await expectSections(page, STAFF_SECTIONS, INLINE_SECTIONS);
     await expect(nav(page).getByRole("link", { name: "השבוע" })).toHaveAttribute("aria-current", "page");
     // «/myday» was a preview of a trainee's day for staff: the staff's own «ימים» (any day, the pair named) replaced it

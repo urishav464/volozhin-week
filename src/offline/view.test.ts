@@ -52,8 +52,10 @@ describe("sectionNeedingConnection", () => {
     expect(sectionNeedingConnection("/day/3")).toBeNull();
     expect(sectionNeedingConnection("/after")).toBe("אחרי השבוע");
     expect(sectionNeedingConnection("/approvals")).toBe("אישורים");
-    // the reset, phase 5: «מצגות», and «אתר האורחים» under «תוצרים»
-    expect(sectionNeedingConnection("/presentations")).toBe("מצגות");
+    // the reset, phase 5: «אתר האורחים» under «תוצרים»; the logistics areas: «מצגות» too, and «מלווים» its own page
+    expect(sectionNeedingConnection("/presentations")).toBe("תוצרים");
+    expect(sectionNeedingConnection("/escorts")).toBe("מלווים");
+    expect(sectionNeedingConnection("/logistics/speakers/transports")).toBe("לוגיסטיקה");
     expect(sectionNeedingConnection("/export/guests")).toBe("תוצרים");
     expect(sectionNeedingConnection("/mine/team")).toBe("המסך הזה"); // gone: its address only redirects
   });

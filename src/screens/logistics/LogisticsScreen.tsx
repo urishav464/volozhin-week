@@ -1,94 +1,90 @@
-// «לוגיסטיקה» (/logistics/<tab>, milestone 5ב-2) — the logistics team's and the
-// admins' four lists, each from the loaded week (src/exports/logistics.ts), and
-// (milestone 7) «תורנויות», the campus duty roster (/logistics/rota/<view>,
-// src/screens/logistics/rota/). The reset, phase 4: `/logistics` with no tab is
-// the HOME (LogisticsHome.tsx — what is left to do, in three groups); an unknown
-// tab goes there; the strip stays on every page, «בית» first:
-// הסעות וצוות (/logistics/transports — the transport board, TransportBoard.tsx: the requests and the approved
-// transports by day on a time axis beside the staff shifts, decided and given a
-// driver there; it prints the approved ones), תשלומים (the approved amounts, «שולם» by the
-// existing command, the totals), ספרים (מכריכה לכריכה's book orders), הדפסות
-// (what is printed ahead or on the day, the files opened through a signed URL).
-// Each prints on A4 and downloads as xlsx or CSV — made in this browser, every
-// cell through the formula guard. The pickup addresses and the drivers' phones
-// are personal data: on screen, on paper and in a file only behind «כולל כתובות
+// «לוגיסטיקה» (/logistics/<area>/<page>, milestone 5ב-2; the logistics areas) — the logistics team's and the admins'
+// pages, ONE tree (areas.ts): five areas, each its pages, and the component that draws each page here (PAGES). Both
+// strips are drawn from it: the areas (with «בית» first — `/logistics` itself, the HOME: LogisticsHome.tsx, a card per
+// area), then the area's pages as smaller pills (none for an area of one page). The areas: «מרצים» — «בקשות» (the
+// requests waiting for a decision, as «אישורים» shows them), «הסעות» (the transport board, TransportBoard.tsx: the
+// requests and the approved transports by day on a time axis beside the staff shifts, decided and given a driver there;
+// it prints the approved ones), «תשלומים» (the approved amounts, «שולם» by the existing command, the totals); «מכינות
+// ותורנויות» and «צוות» — the campus duty roster (rota/RotaTab.tsx, one read for all its pages); «חניכים» — «מלווים» (the
+// escorts' page, also /escorts) and «מכריכה לכריכה» (the sign-up and the book orders, KkLogistics.tsx); «הדפסות» —
+// «הדפסות» (what is printed ahead or on the day, the files opened through a signed URL) and «מקראה» (the reader, without
+// its own title). An old address of the flat strip, or an area alone, is sent to its page; an unknown one home. Each list
+// prints on A4 and downloads as xlsx or CSV — made in this browser, every cell through the formula guard. The pickup
+// addresses and the drivers' phones are personal data: on screen, on paper and in a file only behind «כולל כתובות
 // וטלפונים», off by default and off again in another edition.
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
-import { Link, Navigate, useParams } from "react-router";
+import { lazy, type ReactNode, Suspense, useId, useMemo, useState } from "react";
+import { Link, Navigate, useLocation, useParams } from "react-router";
 import { CommandError } from "../../data/commands";
-import type { KkData } from "../../data/kk";
 import type { DataPort } from "../../data/port";
 import type { Me } from "../../data/types";
-import { israelMoment } from "../../domain/israelTime";
+import { mayDecide } from "../../domain/approvals";
 import { shekels } from "../../domain/stages";
 import { DAY_NAMES, DAYS, type Day } from "../../domain/time";
 import type { SourceFile, Week } from "../../domain/types";
 import { errorMessage } from "../../errors";
-import { bookRows, bookTable, pagesText, paymentRows, paymentTable, paymentTotals, printGroups, printRows, printTable } from "../../exports/logistics";
+import { pagesText, paymentRows, paymentTable, paymentTotals, printGroups, printRows, printTable } from "../../exports/logistics";
 import { israelDate } from "../../exports/tracking";
 import { PRINT_WHEN_LABEL } from "../../domain/stages";
 import { Chip } from "../../grid/bits";
-import { BookOrder } from "../kk/BookOrder";
+import { Requests } from "../approvals/Requests";
+import { EscortsPage } from "../escorts/EscortsPage";
+import { KkLogistics } from "../kk/KkLogistics";
 import { Button, useRunner } from "../settings/kit";
 import { EditionSelect, type Notify, useToast } from "../speakers/parts";
 import { fileKind } from "../stages/SourceFiles";
 import { archivedEdition } from "../stages/parts";
 import { type Actor, actorIn, useWeekStore } from "../weekStore";
+import { areaDef, areaPath, LOGISTICS_AREAS, type LogisticsArea, logisticsPath, type PageKey, resolveLogistics, splitPage } from "./areas";
 import { LogisticsHome } from "./LogisticsHome";
-import { Bar, type LogisticsTab, PaperTable, type TabProps } from "./parts";
-import { RotaTab } from "./rota/RotaTab";
+import { Bar, PaperTable, type TabProps } from "./parts";
+import { type RotaPage, RotaTab } from "./rota/RotaTab";
 import { TransportBoard } from "./TransportBoard";
 
 export type { LogisticsTab } from "./parts";
 
-/** The strip's pages: the home, then the lists. */
-export type LogisticsPage = "home" | LogisticsTab;
-
-/** «בית» is `/logistics` itself; every other tab its own segment. */
-export const LOGISTICS_TABS: readonly [LogisticsPage, string][] = [
-  ["home", "בית"],
-  ["transports", "הסעות וצוות"],
-  ["payments", "תשלומים"],
-  ["books", "ספרים"],
-  ["prints", "הדפסות"],
-  ["rota", "תורנויות"],
-];
-
-export const logisticsPath = (page: LogisticsPage): string => (page === "home" ? "/logistics" : `/logistics/${page}`);
-
-/** The page an address asks for: no tab = the home; a tab the strip does not have = null (sent to the home). */
-export function logisticsPageOf(tab: string | undefined): LogisticsPage | null {
-  if (tab === undefined) return "home";
-  return LOGISTICS_TABS.some(([k]) => k === tab && k !== "home") ? (tab as LogisticsPage) : null;
-}
+// the reader is big (the manifest, the build, its panels): loaded when its page is first opened
+const ReaderScreen = lazy(() => import("../reader/ReaderScreen").then((m) => ({ default: m.ReaderScreen })));
 
 /** The lists' own names on paper and in a file's title (v20: the board prints «הסעות וצוות» — the staff and the transports). */
-const PRINT_LABEL: Record<LogisticsTab, string> = { transports: "הסעות וצוות", payments: "תשלומים", books: "ספרים", prints: "הדפסות", rota: "תורנויות" };
+const PRINT_LABEL: Partial<Record<PageKey, string>> = { "speakers/transports": "הסעות וצוות", "speakers/payments": "תשלומים", "trainees/kk": "ספרים", "prints/day": "הדפסות" };
+
+/** The areas whose pages take a computer's width — the rota's (its board: five days side by side) and the staff's schedule; and the transport board (a day's time axis). */
+const WIDE: ReadonlySet<LogisticsArea> = new Set(["rota", "staff"]);
 
 /** May this member open «לוגיסטיקה» in this edition: its logistics team and its admins. */
 export function mayLogistics(actor: Actor): boolean {
   return actor.isAdmin || actor.role === "logistics";
 }
 
+/** A pill of the strips: the areas' (navy when it is the area here) and, smaller, an area's pages (as the rota's were). */
+const AREA_PILL = "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-bold transition-colors duration-150";
+const AREA_ON = "border-navy bg-navy text-white shadow-sm";
+const AREA_OFF = "border-line bg-card text-navy hover:border-navy/50 hover:bg-accent-soft";
+const PAGE_PILL = "inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-bold transition-colors duration-150";
+const PAGE_ON = "border-navy bg-accent-soft text-navy";
+const PAGE_OFF = "border-line bg-card text-ink-soft hover:border-navy/50 hover:text-navy";
+
 export function LogisticsScreen({ port, me }: { port: DataPort; me: Me }) {
   const store = useWeekStore();
   const { week } = store;
   const params = useParams();
-  const page = logisticsPageOf(params.tab);
+  const { search } = useLocation();
+  const at = resolveLogistics(params.area, params.page);
   const { notify, clear, node } = useToast();
 
-  // a tab the strip does not have: the home (before anything loads — the address is wrong whatever the week)
-  if (page == null) return <Navigate replace to="/logistics" />;
+  // an old address, an area alone, an unknown one: sent on (before anything loads — the address is wrong whatever the week)
+  if (at.kind === "redirect") return <Navigate replace to={`${at.to}${search}`} />;
   if (store.problem === "none") return <p className="mt-10 text-center text-ink-soft">עוד לא נפתח מחזור.</p>;
   if (store.problem === "error") return <p className="mt-10 text-center text-bad">לא הצלחנו לטעון. כדאי לרענן את הדף.</p>;
   if (!week) return <p className="mt-10 text-center text-ink-soft">טוען…</p>;
   const actor = actorIn(me, week.edition);
-  const tab = page === "home" ? null : page;
-  const label = tab ? PRINT_LABEL[tab] : "";
+  const key = at.kind === "page" ? at.key : null;
+  const here = key ? splitPage(key) : null;
+  const area = here ? areaDef(here.area) : null;
+  const tabProps: TabProps = { port, week, actor, notify, clear, label: (key && PRINT_LABEL[key]) ?? "" };
 
   return (
-    // the rota's board (five days side by side) and the transport board (a day's time axis) take a computer's width
-    <div className={`mx-auto ${tab === "rota" || tab === "transports" ? "max-w-7xl" : "max-w-5xl"} space-y-4 pb-20`}>
+    <div className={`mx-auto ${here && (WIDE.has(here.area) || key === "speakers/transports") ? "max-w-7xl" : "max-w-5xl"} space-y-4 pb-20`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 print:hidden">
         <h2 className="font-display text-2xl font-extrabold text-navy">לוגיסטיקה</h2>
         <EditionSelect />
@@ -97,31 +93,69 @@ export function LogisticsScreen({ port, me }: { port: DataPort; me: Me }) {
         <p className="rounded-xl border border-line bg-card p-4 text-ink-soft shadow-sm">המסך הזה לצוות הלוגיסטי ולמדריך/ה של המחזור. אפשר לבחור מחזור אחר למעלה.</p>
       ) : (
         <>
-          {/* Link with its own aria-current, not NavLink: «בית» (/logistics) would be «current» on every tab below it */}
+          {/* Link with its own aria-current, not NavLink: «בית» (/logistics) would be «current» on every page below it */}
           <nav aria-label="לוגיסטיקה" className="flex flex-wrap gap-1.5 print:hidden">
-            {LOGISTICS_TABS.map(([k, text]) => (
-              <Link
-                key={k}
-                to={logisticsPath(k)}
-                data-logistics-tab={k}
-                aria-current={k === page ? "page" : undefined}
-                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-bold transition-colors duration-150 ${k === page ? "border-navy bg-navy text-white shadow-sm" : "border-line bg-card text-navy hover:border-navy/50 hover:bg-accent-soft"}`}
-              >
-                {text}
-              </Link>
-            ))}
+            <Link to="/logistics" data-logistics-area="home" aria-current={key == null ? "page" : undefined} className={`${AREA_PILL} ${key == null ? AREA_ON : AREA_OFF}`}>
+              בית
+            </Link>
+            {LOGISTICS_AREAS.map((a) => {
+              const on = here?.area === a.key;
+              return (
+                // the area of one page is that page; an area of several is where the page is («true»), its page the «page»
+                <Link key={a.key} to={areaPath(a.key)} data-logistics-area={a.key} aria-current={on ? (a.pages.length === 1 ? "page" : "true") : undefined} className={`${AREA_PILL} ${on ? AREA_ON : AREA_OFF}`}>
+                  {a.label}
+                </Link>
+              );
+            })}
           </nav>
-          {page === "home" && <LogisticsHome key={week.edition.id} port={port} week={week} actor={actor} />}
-          {tab === "transports" && <TransportBoard key={week.edition.id} port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} label={label} />}
-          {tab === "payments" && <Payments port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} label={label} />}
-          {tab === "books" && <Books port={port} week={week} actor={actor} notify={notify} clear={clear} label={label} />}
-          {tab === "prints" && <Prints port={port} week={week} notify={notify} label={label} />}
-          {tab === "rota" && <RotaTab key={week.edition.id} port={port} week={week} actor={actor} notify={notify} clear={clear} reloadWeek={store.reload} />}
+          {here && area && (area.pages.length > 1 || area.aside) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 print:hidden">
+              {area.pages.length > 1 && (
+                <nav aria-label={area.label} className="flex flex-wrap gap-1.5">
+                  {area.pages.map((p) => {
+                    const k = `${area.key}/${p.key}` as PageKey;
+                    return (
+                      <Link key={p.key} to={logisticsPath(k)} data-logistics-page={k} aria-current={k === key ? "page" : undefined} className={`${PAGE_PILL} ${k === key ? PAGE_ON : PAGE_OFF}`}>
+                        {p.label}
+                      </Link>
+                    );
+                  })}
+                </nav>
+              )}
+              {area.aside && (
+                <Link to={area.aside.to} className="inline-flex min-h-11 items-center text-sm font-bold text-navy underline underline-offset-2 sm:ms-auto">
+                  {area.aside.label}
+                </Link>
+              )}
+            </div>
+          )}
+          {key == null && <LogisticsHome key={week.edition.id} port={port} week={week} actor={actor} />}
+          {key === "speakers/requests" && <SpeakerRequests port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} />}
+          {key === "speakers/transports" && <TransportBoard key={week.edition.id} port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} label={tabProps.label} />}
+          {key === "speakers/payments" && <Payments {...tabProps} reload={store.reload} />}
+          {/* one RotaTab for the rota's pages and the staff's: moving between them keeps its one read */}
+          {(here?.area === "rota" || here?.area === "staff") && (
+            <RotaTab key={week.edition.id} port={port} week={week} actor={actor} notify={notify} clear={clear} reloadWeek={store.reload} page={here.area === "staff" ? "staff" : (here.page as RotaPage)} />
+          )}
+          {key === "trainees/escorts" && <EscortsPage port={port} me={me} embedded />}
+          {key === "trainees/kk" && <KkLogistics {...tabProps} />}
+          {key === "prints/day" && <Prints {...tabProps} />}
+          {key === "prints/reader" && (
+            <Suspense fallback={<p className="text-ink-soft">טוען…</p>}>
+              <ReaderScreen port={port} me={me} embedded />
+            </Suspense>
+          )}
         </>
       )}
       {node}
     </div>
   );
+}
+
+/** «מרצים ← בקשות»: the requests waiting for a decision, as «אישורים» draws them (no vetting — a global admin's, at /approvals). */
+function SpeakerRequests({ port, week, actor, notify, clear, reload }: Pick<TabProps, "port" | "week" | "actor" | "notify" | "clear"> & { reload: () => Promise<void> }) {
+  const { busy, run } = useRunner(notify, clear);
+  return <Requests port={port} week={week} decides={mayDecide(actor, week.edition)} busy={busy} run={run} reload={reload} />;
 }
 
 /** A day's heading over its cards. */
@@ -202,61 +236,6 @@ function Payments({ port, week, actor, notify, clear, reload, label }: TabProps 
           </DayList>
         );
       })}
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ ספרים
-
-function Books({ port, week, actor, notify, clear, label }: TabProps) {
-  const editionId = week.edition.id;
-  const [kk, setKk] = useState<KkData | null>(null);
-  const [failed, setFailed] = useState(false);
-  const { busy, run } = useRunner(notify, clear);
-  const load = useCallback(async () => {
-    try {
-      setKk(await port.kk.load(editionId));
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, [port, editionId]);
-  useEffect(() => void load(), [load]);
-  const rows = useMemo(() => (kk ? bookRows(week, kk) : []), [week, kk]);
-  const table = () => bookTable(rows, week.edition.label, israelMoment);
-  const act = async (key: string, fn: () => Promise<unknown>, ok: string | null, onRefused?: (code: string | null) => boolean) => {
-    const done = await run(key, fn, ok, onRefused);
-    await load();
-    return done;
-  };
-  const ordered = rows.filter((r) => r.orderedAt).length;
-  return (
-    <>
-      <PaperTable table={table()} title={`${label} · מכריכה לכריכה · שבוע וולוז'ין ${week.edition.label}`} landscape />
-      <Bar week={week} tab="books" table={table} notify={notify} summary={kk == null ? "טוען…" : rows.length === 0 ? "עוד אין ספרים במכריכה לכריכה." : `${rows.length === 1 ? "קבוצה אחת" : `${rows.length} קבוצות`} · הוזמנו ${ordered}`} />
-      {failed && (
-        <div role="alert" className="rounded-lg border border-bad/30 bg-bad/5 p-3 text-sm print:hidden">
-          <p className="mb-2">לא הצלחנו לטעון את הקבוצות.</p>
-          <Button onClick={() => void load()}>לנסות שוב</Button>
-        </div>
-      )}
-      <p className="text-sm text-ink-soft print:hidden">ספר אחד לכל קבוצה, לכל השבוע. כמה עותקים להזמין כותבים כאן.</p>
-      {kk && rows.length > 0 && (
-        <ul aria-label="הספרים" className="grid items-start gap-2 md:grid-cols-2 print:hidden">
-          {rows.map((r) => (
-            <li key={r.group.id} data-book-row={r.group.id} className="space-y-1 rounded-xl border border-line bg-card p-3 shadow-sm">
-              <p className="font-bold text-navy">
-                {r.title}
-                {r.author && <span className="font-normal text-ink-soft"> · {r.author}</span>}
-              </p>
-              <p className="text-sm text-ink-soft">
-                {r.place || "עוד אין מרחב"} · {r.leaders ? `מעבירים: ${r.leaders}` : "בלי מעבירים"}
-              </p>
-              <BookOrder g={r.group} kk={kk} signed={r.signups} leaders={r.leaderCount} editable={mayLogistics(actor) && (actor.isAdmin || !archivedEdition(week))} busy={busy} act={act} port={port} />
-            </li>
-          ))}
-        </ul>
-      )}
     </>
   );
 }

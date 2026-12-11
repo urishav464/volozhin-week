@@ -3,8 +3,8 @@
 // escort opens the file, told by their page where it is), what this device downloaded last and what came since, the
 // week's deck, «חסרות» (the lessons whose presentation is expected and not uploaded, each a link to its lesson page — a
 // lesson's presentation is uploaded there), and — for an admin — the presentations left without a lesson. Every member of
-// the edition opens it (may_read_source: the whole team reads the files); the header names it for the staff and
-// logistics, a trainee comes by address or from the lesson page. An old address with `?day=` or `?room=` opens it as it
+// the edition opens it (may_read_source: the whole team reads the files); since the logistics areas it is a page of
+// «תוצרים» (the outputs' strip at its top) for the staff and logistics, a trainee comes by address or from the lesson page. An old address with `?day=` or `?room=` opens it as it
 // is. Its one read is the week store's: read again every two minutes while the tab is visible and on «רענון»
 // (source_files is not in Realtime, so another member's upload arrives only with the next load_week).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import {
 import { lessonPath } from "../../domain/routes";
 import { DAY_NAMES, fmtRange, nightLabel } from "../../domain/time";
 import type { Week } from "../../domain/types";
+import { OutputsTabs } from "../outputs/parts";
 import { weekProblem } from "../speakerPages/page";
 import { Badge, Button, Fold, useFocusRescue } from "../settings/kit";
 import { EditionSelect, type Notify, useToast } from "../speakers/parts";
@@ -89,6 +90,8 @@ function PresentationsPage({ port, week, actor, reload }: { port: DataPort; week
           מצגות
         </h2>
         <EditionSelect />
+        {/* a page of «תוצרים» since the logistics areas: the outputs' strip under its title, as on the others */}
+        <OutputsTabs admin={actor.isAdmin} />
         <Button data-refresh kind="quiet" className="ms-auto" busy={refreshing} busyLabel="מרענן…" onClick={() => void refresh()}>
           רענון
         </Button>
