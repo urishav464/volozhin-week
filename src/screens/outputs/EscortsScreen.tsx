@@ -73,7 +73,7 @@ export function EscortsScreen({ port, me }: { port: DataPort; me: Me }) {
         </p>
       )}
 
-      {escorts.length === 0 && <p className="rounded-xl border border-line bg-card p-4 text-ink-soft shadow-sm">עוד לא שובצו מלווים לשיעורים במחזור הזה. משבצים מלווה בלוח של שיעור סגור, בשלב «מלווה».</p>}
+      {escorts.length === 0 && <p className="rounded-xl border border-line bg-card p-4 text-ink-soft shadow-sm">עוד לא שובצו מלווים לשיעורים במחזור הזה. משבצים בדף <Link to="/escorts" className="font-bold text-navy underline underline-offset-2">«מלווים»</Link>.</p>}
 
       {groups.map((g, i) => (
         <section

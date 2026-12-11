@@ -551,3 +551,18 @@ the heading the paragraph names.
 - `tests/e2e/links.spec.ts` — the public pages at three widths (the token out of the address bar, the one refusal),
   issuing and opening a link, the sign-up and the staff's /kk, the schedule in print; on the mock wire, the public
   pages send the publishable key alone to the six anon functions, even with a member's session in the browser.
+- **The logistics areas (no schema change; 11.12):** «לוגיסטיקה» is one tree, `src/screens/logistics/areas.ts`
+  (`LOGISTICS_AREAS`: speakers · rota · staff · trainees · prints, each its pages; `logisticsPath`, `resolveLogistics`,
+  `OLD_LOGISTICS_ADDRESSES` — every old address redirects, query kept; tested in `areas.test.ts`). `LogisticsScreen.tsx`
+  draws both strips from it at `/logistics/:area?/:page?`; the rota's old Setup is `rota/CohortsPage.tsx`,
+  `GroupsPage.tsx`, `DutiesPage.tsx` (shared bits in `rota/parts.tsx`), one `RotaTab` read for the rota pages and «צוות».
+  The home (`tasks.ts` `logisticsTasks` → `{ line, areas }`, `LogisticsHome.tsx`) is a card per area, every page, its tasks
+  under it. Logistics' «אישורים» is `/logistics/speakers/requests` (`Requests`; `approvalsRedirect` in `nav.ts`, a
+  `NavItem.except` so «בית» is not lit there). `ReaderScreen` and `Requests` render `embedded`. «מצגות» is a tab of
+  `OutputsTabs`, no header item. **Escorts:** `src/screens/escorts/` (`EscortsPage` at `/escorts` and in «חניכים»;
+  `Suggestion.tsx`, `ByLesson.tsx`), the pure `src/domain/escortSuggest.ts` (closed, no escort, not self-intro; never
+  overwrites; `escortClashes`' overlap; fewest first, ties by name; applied through `set_escort` one lesson at a time at
+  the suggestion's version), the list `src/screens/settings/RosterList.tsx` (shared with RosterTab). The lesson page's
+  escort stage reads only (`LessonStages.tsx` `EscortStage`). **kk for logistics:** `src/screens/kk/KkLogistics.tsx` —
+  `SignupPanel` and the books (the old «ספרים» tab), one `port.kk.load`. Writers as before until schema v21 (DECISIONS
+  «הלוגיסטיקה מחדש»). e2e: `tests/e2e/escorts.spec.ts`, `logistics-home.spec.ts`, `rota.spec.ts`.

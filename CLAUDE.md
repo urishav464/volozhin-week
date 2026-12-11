@@ -115,7 +115,7 @@ folders). CI installs its own browser and runs the whole suite.
 
 - `docs/CODEMAP.md` — one paragraph per area (the speakers, the stages, outputs, links and kk,
   sources and the reader, memorial, offline, the import, after the week, the rota, the reset's
-  phases, v20's cohorts / staff / presentations): files, rules, twins, tests. **Read the paragraph
+  phases, v20's cohorts / staff / presentations, the logistics areas and the escorts' page): files, rules, twins, tests. **Read the paragraph
   for the area you touch, not the whole file.**
 - `docs/DESIGN.md` — the approved plan; `docs/DECISIONS.md` — what changed from it and why;
   `docs/CONTRACT.md` — every command's behaviour; `docs/SETUP.he.md` — the owner's setup steps;

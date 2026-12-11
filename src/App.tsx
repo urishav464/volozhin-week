@@ -30,7 +30,6 @@ const KnowledgeScreen = lazy(() => import("./screens/knowledge/KnowledgeScreen")
 const SummaryScreen = lazy(() => import("./screens/knowledge/SummaryScreen").then((m) => ({ default: m.SummaryScreen })));
 const HelpScreen = lazy(() => import("./screens/HelpScreen").then((m) => ({ default: m.HelpScreen })));
 const KkScreen = lazy(() => import("./screens/kk/KkScreen").then((m) => ({ default: m.KkScreen })));
-const EscortsPage = lazy(() => import("./screens/escorts/EscortsPage").then((m) => ({ default: m.EscortsPage })));
 const ReaderScreen = lazy(() => import("./screens/reader/ReaderScreen").then((m) => ({ default: m.ReaderScreen })));
 const MemorialScreen = lazy(() => import("./screens/memorial/MemorialScreen").then((m) => ({ default: m.MemorialScreen })));
 const LogisticsScreen = lazy(() => import("./screens/logistics/LogisticsScreen").then((m) => ({ default: m.LogisticsScreen })));
@@ -364,7 +363,6 @@ function GateScreen(props: {
           <Route path={PRESENTATIONS} element={<PresentationsScreen port={props.port} me={gate.me} />} />
           <Route path="/reader" element={<ReaderScreen port={props.port} me={gate.me} />} />
           <Route path="/kk" element={<KkScreen port={props.port} me={gate.me} />} />
-          <Route path="/escorts" element={<EscortsPage port={props.port} me={gate.me} />} />
           <Route path="/memorial" element={<MemorialScreen port={props.port} me={gate.me} />} />
           <Route path="/escorts" element={<EscortsPage port={props.port} me={gate.me} />} />
           <Route path="/logistics/:area?/:page?" element={handlesLogistics(gate.me) ? <LogisticsScreen port={props.port} me={gate.me} /> : <Navigate to="/" replace />} />
