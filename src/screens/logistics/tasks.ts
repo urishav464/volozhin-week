@@ -1,19 +1,22 @@
-// The logistics home's tasks (the reset, phase 4: `/logistics` with no tab — LogisticsHome.tsx) — pure, from the loaded
-// Week and the three reads the home makes once each: the rota (public.load_rota), מכריכה לכריכה (public.load_kk) and the
-// transports (public.get_transports_for — asked only by whoever may decide, mayDecide: outside a real live edition it
-// answers [] by rule, which says nothing of who has a driver). Three groups, always all three, with no date thresholds:
-// «בהתחלה», «כשהתוכן מוכן» and «קרוב לשבוע» (its line: how far the week is, weekLine(daysToWeek)). A task is
+// The logistics home's tasks (the reset, phase 4; the logistics areas: `/logistics` with no page — LogisticsHome.tsx) —
+// pure, from the loaded Week and the three reads the home makes once each: the rota (public.load_rota), מכריכה לכריכה
+// (public.load_kk) and the transports (public.get_transports_for — asked only by whoever may decide, mayDecide: outside a
+// real live edition it answers [] by rule, which says nothing of who has a driver). Above them how far the week is
+// (weekLine(daysToWeek)); then one card per area of the tree (areas.ts), always all five, each listing ALL its pages —
+// a page's tasks under it, a page with none just its link — with no date thresholds. A task is
 //   done     what it asks is there («כל הספרים הוזמנו»);
 //   open     something is left, said in numbers («2 ספרים עוד לא הוזמנו»);
 //   empty    nothing to do yet — no cohorts, no books, no transport approved: never a false «done»;
 //   unknown  its read failed («לא נטען»), or the transports for a viewer who may not decide here («לא זמין במחזור הזה»).
 // A failed read turns only its own tasks unknown. Each task links to the page that does it. Every count is one of the
 // rules the pages themselves use (rotaWarnings, pendingPayments, printRows, paymentRows, boardCounts, the reader's
-// manifest) — nothing here decides anything of its own.
+// manifest, escortable, kkStatus) — nothing here decides anything of its own.
 import type { LessonTransport } from "../../data/commands";
 import type { KkData } from "../../data/kk";
 import type { RotaData } from "../../data/rota";
+import { escortable } from "../../domain/escorts";
 import { daysToWeek, israelMoment } from "../../domain/israelTime";
+import { kkStatus } from "../../domain/kk";
 import { kkWindowState } from "../../domain/kkWindow";
 import { pendingPayments } from "../../domain/mine";
 import { byCohortOrder, canDrive, cohortHelps, presenceMarked } from "../../domain/rota";
@@ -22,29 +25,38 @@ import type { Week } from "../../domain/types";
 import { paymentRows, printRows } from "../../exports/logistics";
 import { prepCounts } from "../../exports/rota";
 import { filesAfterSent, readerManifest, readerRows } from "../../reader/model";
+import { LOGISTICS_AREAS, type LogisticsArea, logisticsPath, type PageKey } from "./areas";
 import { boardCounts } from "./lanes";
 
 export type TaskState = "done" | "open" | "empty" | "unknown";
-export type TaskKey = "presence" | "assign" | "requests" | "books" | "prints" | "drivers" | "payments" | "reader" | "prep";
-export type TaskGroupKey = "start" | "content" | "near";
+export type TaskKey = "requests" | "drivers" | "payments" | "presence" | "assign" | "prep" | "escorts" | "signups" | "books" | "prints" | "reader";
 
 export interface Task {
   key: TaskKey;
-  /** The task's name — the link to its page. */
+  /** The task's name — said before its line where its page has more than one task. */
   title: string;
   state: TaskState;
   /** What stands, in a line («2 ספרים עוד לא הוזמנו»). */
   line: string;
-  /** The page that does it. */
+  /** The page that does it (areas.ts). */
+  page: PageKey;
+  /** That page's address. */
   to: string;
 }
 
-export interface TaskGroup {
-  key: TaskGroupKey;
-  title: string;
-  /** «קרוב לשבוע»: how far the week is («בעוד 21 ימים», «תאריך השבוע עוד לא נקבע»). */
-  line?: string;
+/** A page of an area on the home: its name — the link — and its tasks (none: the link alone). */
+export interface HomePage {
+  key: PageKey;
+  label: string;
+  to: string;
   tasks: Task[];
+}
+
+/** An area's card on the home: every page of the area, in the tree's order. */
+export interface HomeArea {
+  key: LogisticsArea;
+  title: string;
+  pages: HomePage[];
 }
 
 export interface TasksInput {
@@ -67,8 +79,6 @@ export const NOT_LOADED = "לא נטען";
 /** The transports outside a real live edition (or for a viewer who may not decide there): the read answers nothing by rule. */
 export const NOT_HERE = "לא זמין במחזור הזה";
 
-export const GROUP_TITLE: Record<TaskGroupKey, string> = { start: "בהתחלה", content: "כשהתוכן מוכן", near: "קרוב לשבוע" };
-
 /** «בעוד 21 ימים» · «בעוד יומיים» · «מחר» · «היום» · «השבוע כבר התחיל» · «תאריך השבוע עוד לא נקבע» (daysToWeek's answer). */
 export function weekLine(days: number | null): string {
   if (days == null) return "תאריך השבוע עוד לא נקבע";
@@ -85,10 +95,8 @@ const count = (n: number, one: string, many: (n: number) => string) => (n === 1 
 /** «20.2.2027» — an instant's date in Israel (israelMoment's date). */
 const dmy = (iso: string): string => israelMoment(iso).split(" ")[0];
 
-type Base = Pick<Task, "key" | "title" | "to">;
-const task = (base: Base, state: TaskState, line: string): Task => ({ ...base, state, line });
-
-// ------------------------------------------------------------------ בהתחלה
+type Base = Pick<Task, "key" | "title" | "page">;
+const task = (base: Base, state: TaskState, line: string): Task => ({ ...base, state, line, to: logisticsPath(base.page) });
 
 /**
  * «נוכחות המכינות»: the cohorts entered, each marked on campus somewhere (rotaWarnings' presence_unknown) and (v20) with
@@ -97,7 +105,7 @@ const task = (base: Base, state: TaskState, line: string): Task => ({ ...base, s
  * duty) and can drive counted.
  */
 function presenceTask(rota: RotaData | null): Task {
-  const base: Base = { key: "presence", title: "נוכחות המכינות", to: "/logistics/rota/setup" };
+  const base: Base = { key: "presence", title: "נוכחות המכינות", page: "rota/cohorts" };
   if (!rota) return task(base, "unknown", NOT_LOADED);
   const cohorts = [...rota.cohorts].sort(byCohortOrder);
   if (cohorts.length === 0) return task(base, "empty", "עוד לא הוזנו מכינות");
@@ -123,7 +131,7 @@ function presenceTask(rota: RotaData | null): Task {
  * does not help in (v20: the `not_eligible` warning's rule). None of these: every shift is placed.
  */
 function assignTask(rota: RotaData | null, week: Week): Task {
-  const base: Base = { key: "assign", title: "שיבוץ התורנויות", to: "/logistics/rota" };
+  const base: Base = { key: "assign", title: "שיבוץ התורנויות", page: "rota/board" };
   if (!rota) return task(base, "unknown", NOT_LOADED);
   if (rota.groups.length === 0) return task(base, "empty", "עוד אין קבוצות");
   if (rota.duties.length === 0) return task(base, "empty", "עוד אין תורנויות");
@@ -148,11 +156,9 @@ function assignTask(rota: RotaData | null, week: Week): Task {
   return parts.length > 0 ? task(base, "open", parts.join(" · ")) : task(base, "done", "כל המשמרות שובצו");
 }
 
-// ------------------------------------------------------------------ כשהתוכן מוכן
-
 /** «בקשות שממתינות»: the payment and transport requests waiting for a decision (pendingPayments) — for whoever decides here. */
 function requestsTask(week: Week, mayDecide: boolean): Task {
-  const base: Base = { key: "requests", title: "בקשות שממתינות", to: "/approvals" };
+  const base: Base = { key: "requests", title: "בקשות שממתינות", page: "speakers/requests" };
   if (!mayDecide) return task(base, "unknown", NOT_HERE);
   if (!week.lessons.some((l) => l.state === "closed" && l.approval !== "none")) return task(base, "empty", "עוד לא התבקשו תשלומים או הסעות");
   const n = pendingPayments(week).length;
@@ -161,7 +167,7 @@ function requestsTask(week: Week, mayDecide: boolean): Task {
 
 /** «ספרים»: the groups with a book, each with its order marked «הוזמן» (a line with no «הוזמן», or none at all, waits). */
 function booksTask(week: Week, kk: KkData | null, nowMs: number): Task {
-  const base: Base = { key: "books", title: "ספרים", to: "/logistics/books" };
+  const base: Base = { key: "books", title: "ספרים", page: "trainees/kk" };
   if (!kk) return task(base, "unknown", NOT_LOADED);
   const books = kk.groups.filter((g) => g.title != null);
   if (books.length === 0) return task(base, "empty", "עוד אין ספרים");
@@ -174,18 +180,16 @@ function booksTask(week: Week, kk: KkData | null, nowMs: number): Task {
 
 /** «הדפסות»: the lessons printed ahead or on the day (printRows), each with its files. */
 function printsTask(week: Week): Task {
-  const base: Base = { key: "prints", title: "הדפסות", to: "/logistics/prints" };
+  const base: Base = { key: "prints", title: "הדפסות", page: "prints/day" };
   const rows = printRows(week);
   if (rows.length === 0) return task(base, "empty", "אין שיעורים להדפסה");
   const none = rows.filter((r) => r.files.length === 0).length;
   return none > 0 ? task(base, "open", count(none, "שיעור אחד עוד בלי קבצים", (n) => `${n} שיעורים עוד בלי קבצים`)) : task(base, "done", "לכל השיעורים להדפסה יש קבצים");
 }
 
-// ------------------------------------------------------------------ קרוב לשבוע
-
 /** «נהגים»: the approved transports, each «סודר» (the board's counts, boardCounts — the read alone says who is arranged). */
 function driversTask(week: Week, transports: readonly LessonTransport[] | null, mayDecide: boolean): Task {
-  const base: Base = { key: "drivers", title: "נהגים", to: "/logistics/transports" };
+  const base: Base = { key: "drivers", title: "נהגים", page: "speakers/transports" };
   if (!mayDecide) return task(base, "unknown", NOT_HERE);
   if (!transports) return task(base, "unknown", NOT_LOADED);
   const c = boardCounts(week, transports);
@@ -196,7 +200,7 @@ function driversTask(week: Week, transports: readonly LessonTransport[] | null, 
 
 /** «תשלומים»: the approved amounts (paymentRows), each marked «שולם». */
 function paymentsTask(week: Week): Task {
-  const base: Base = { key: "payments", title: "תשלומים", to: "/logistics/payments" };
+  const base: Base = { key: "payments", title: "תשלומים", page: "speakers/payments" };
   const rows = paymentRows(week);
   if (rows.length === 0) return task(base, "empty", "אין תשלומים שאושרו");
   const unpaid = rows.filter((r) => r.paidAt == null).length;
@@ -208,7 +212,7 @@ function paymentsTask(week: Week): Task {
  * the reader has something to print (a readable file of a lesson in it) is open; nothing in it yet is empty.
  */
 function readerTask(week: Week): Task {
-  const base: Base = { key: "reader", title: "המקראה לדפוס", to: "/reader" };
+  const base: Base = { key: "reader", title: "המקראה לדפוס", page: "prints/reader" };
   const at = week.edition.settings?.reader_sent?.at;
   if (at && Number.isFinite(Date.parse(at))) {
     const after = filesAfterSent(week);
@@ -221,7 +225,7 @@ function readerTask(week: Week): Task {
 
 /** «מוצ״ש»: Saturday night's tasks done and its shopping list bought — each list's part only when it has rows. */
 function prepTask(rota: RotaData | null): Task {
-  const base: Base = { key: "prep", title: "מוצ״ש", to: "/logistics/rota/prep" };
+  const base: Base = { key: "prep", title: "מוצ״ש", page: "rota/prep" };
   if (!rota) return task(base, "unknown", NOT_LOADED);
   const c = prepCounts(rota);
   if (c.tasks === 0 && c.items === 0) return task(base, "empty", "עוד אין משימות או קניות");
@@ -232,20 +236,61 @@ function prepTask(rota: RotaData | null): Task {
   return task(base, c.tasksDone === c.tasks && c.itemsBought === c.items ? "done" : "open", parts.join(" · "));
 }
 
-/** The home's three groups, always all three, each task in one of its four states. */
-export function logisticsTasks(input: TasksInput, nowIso: string): { groups: TaskGroup[] } {
+/**
+ * «מלווים»: the closed lessons that need an escort (escortable) and have none (escort_roster_id) — the escorts' page
+ * fills them. No closed lesson yet: nothing to do.
+ */
+function escortsTask(week: Week): Task {
+  const base: Base = { key: "escorts", title: "מלווים", page: "trainees/escorts" };
+  const closed = week.lessons.filter((l) => l.state === "closed" && escortable(l));
+  if (closed.length === 0) return task(base, "empty", "עוד אין שיעורים סגורים");
+  // a lesson whose speaker introduces themself needs none (its stage, the escorts' page and the suggestion say so too)
+  const none = closed.filter((l) => l.escort_roster_id == null && !l.self_intro).length;
+  return none > 0 ? task(base, "open", count(none, "שיעור אחד בלי מלווה", (n) => `${n} שיעורים בלי מלווה`)) : task(base, "done", "לכל השיעורים הסגורים יש מלווה");
+}
+
+/**
+ * «ההרשמה» to מכריכה לכריכה: the trainees signed up of those who may sign up (kkStatus — the roster without the
+ * trainee leaders, «נרשמו N מתוך M» as /kk says it). No roster, or no group offered and nobody signed up: nothing yet.
+ */
+function signupsTask(week: Week, kk: KkData | null): Task {
+  const base: Base = { key: "signups", title: "ההרשמה", page: "trainees/kk" };
+  if (!kk) return task(base, "unknown", NOT_LOADED);
+  const s = kkStatus(kk, week.roster);
+  if (s.eligible === 0) return task(base, "empty", "עוד אין רשימת חניכים");
+  if (s.signedUp === 0 && s.offered === 0) return task(base, "empty", "עוד אין קבוצות פתוחות להרשמה");
+  return task(base, s.signedUp >= s.eligible ? "done" : "open", `נרשמו ${s.signedUp} מתוך ${s.eligible}`);
+}
+
+/**
+ * The home: how far the week is, then one card per area — always all five, every page of each (areas.ts), each task in
+ * one of its four states under its page.
+ */
+export function logisticsTasks(input: TasksInput, nowIso: string): { line: string; areas: HomeArea[] } {
   const { week, rota, kk, transports, mayDecide } = input;
   const nowMs = Date.parse(nowIso);
+  const tasks: Task[] = [
+    requestsTask(week, mayDecide),
+    driversTask(week, transports, mayDecide),
+    paymentsTask(week),
+    presenceTask(rota),
+    assignTask(rota, week),
+    prepTask(rota),
+    escortsTask(week),
+    signupsTask(week, kk),
+    booksTask(week, kk, nowMs),
+    printsTask(week),
+    readerTask(week),
+  ];
   return {
-    groups: [
-      { key: "start", title: GROUP_TITLE.start, tasks: [presenceTask(rota), assignTask(rota, week)] },
-      { key: "content", title: GROUP_TITLE.content, tasks: [requestsTask(week, mayDecide), booksTask(week, kk, nowMs), printsTask(week)] },
-      {
-        key: "near",
-        title: GROUP_TITLE.near,
-        line: weekLine(daysToWeek(week.edition.start_date, nowIso)),
-        tasks: [driversTask(week, transports, mayDecide), paymentsTask(week), readerTask(week), prepTask(rota)],
-      },
-    ],
+    line: weekLine(daysToWeek(week.edition.start_date, nowIso)),
+    areas: LOGISTICS_AREAS.map((a) => ({
+      key: a.key,
+      title: a.label,
+      pages: a.pages.map((p): HomePage => {
+        const key = `${a.key}/${p.key}` as PageKey;
+        return { key, label: p.label, to: logisticsPath(key), tasks: tasks.filter((t) => t.page === key) };
+      }),
+    })),
   };
 }

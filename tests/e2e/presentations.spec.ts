@@ -9,7 +9,9 @@
 // day before with «ליל ראשון–שני» on its line; this device's one marker per week («ההורדה האחרונה במכשיר הזה», «עלו מאז
 // ההורדה: N» with each file's folder, name and «הורדה» under that name, «שיעור זז מאז ההורדה — מורידים שוב» — ids and
 // fingerprints, never a name); a PowerPoint file uploaded from the lesson page, its place on the hall's computer there
-// the zip's own path; logistics download and read only; a trainee uploads from the lesson page alone. Mock build: an upload
+// the zip's own path; logistics download and read only; a trainee uploads from the lesson page alone. Since the logistics
+// areas the page is one of «תוצרים» (the outputs' strip at its top, «תוצרים» lit in the header) — no header item of its
+// own; staff and logistics come through «תוצרים ← מצגות». Mock build: an upload
 // goes to Storage first, with the member's token, then register_source_file with p_kind «presentation» and no page count
 // (the week's deck on the cover path, p_lesson null); a download and the zip go through ONE batch sign and a GET per file,
 // the bytes as stored; above 250MB the week comes in parts under the same paths; logistics never register; the week is
@@ -104,14 +106,23 @@ const marker = (page: Page, edition = 1) => page.evaluate((k) => localStorage.ge
 const markerKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("volozhin-presentations-zip:")).sort());
 /** The paths a list shows (data-hall-path), in its order. */
 const hallPaths = (list: Locator) => list.locator("[data-hall-path]").evaluateAll((els) => els.map((e) => e.getAttribute("data-hall-path")));
+/** «תוצרים ← מצגות» (the logistics areas): the header's «תוצרים», then «מצגות» in the outputs' strip. */
+async function openPresentations(page: Page) {
+  await goSection(page, "תוצרים");
+  await page.getByRole("navigation", { name: "תוצרים" }).getByRole("link", { name: "מצגות" }).click();
+}
 
 test.describe("demo build — the staff", () => {
   test("the week's page: no day tabs, rooms or day list any more; the download card, the week's deck in «0-השבוע», «חסרות» folded — each a link to its lesson page; a PDF in a new tab, Word refused for the week's deck; an old address with ?day= and ?room= opens it", async ({ page }) => {
     await page.goto(demoUrl());
-    await goSection(page, "מצגות");
+    await expect(sectionLink(page, "מצגות")).toHaveCount(0); // the logistics areas: a page of «תוצרים», not a header item
+    await openPresentations(page);
     await expect(page).toHaveURL(/\/presentations$/);
     await expect(page.locator("[data-presentations]")).toBeVisible();
     await expect(page.getByRole("heading", { name: "מצגות", level: 2 })).toBeVisible();
+    // the outputs' strip at its top, «מצגות» lit there and «תוצרים» in the header
+    await expect(page.getByRole("navigation", { name: "תוצרים" }).getByRole("link", { name: "מצגות" })).toHaveAttribute("aria-current", "page");
+    await expect(sectionLink(page, "תוצרים")).toHaveAttribute("aria-current", "page");
     // v20 (plan §ז «מה יוצא»): the day tabs, the room chips and the day's list are gone — and with them the uploads of
     // a lesson here (a lesson's presentation is uploaded on its lesson page)
     await expect(page.getByRole("navigation", { name: "ימי השבוע" })).toHaveCount(0);
@@ -445,7 +456,7 @@ test.describe("demo build — logistics and a trainee", () => {
   test("logistics: download and read — the week's zip, the week's deck, «חסרות»; no input, no «הסרה», no «מצגות בלי שיעור»", async ({ page }) => {
     await page.goto(`${demoUrl()}/?as=logistics`);
     await expect(page).toHaveURL(/\/logistics$/);
-    await goSection(page, "מצגות");
+    await openPresentations(page);
     await expect(page).toHaveURL(/\/presentations$/);
     await expect(page.locator("[data-presentations]")).toBeVisible();
     await expect(page.locator("[data-week-presentation]")).toContainText(WEEK_DECK_NAME);
@@ -793,7 +804,7 @@ test.describe("demo build — the review", () => {
     const draft = page.getByRole("dialog", { name: "משבצת בתהליך" });
     await expect(draft).toBeVisible();
     await draft.getByRole("button", { name: "סגירה", exact: true }).click();
-    await goSection(page, "מצגות");
+    await openPresentations(page);
     // no longer in the zip: the card counts the two others
     await expect(zipCard(page)).toContainText("2 מצגות");
     const fold = page.locator("[data-orphan-presentations]");

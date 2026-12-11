@@ -342,7 +342,7 @@ test.describe("mock build", () => {
     await noSidewaysScroll(page);
     await sheet.getByRole("button", { name: "סגירה" }).click();
 
-    await page.goto(`${mockUrl()}/logistics/transports`);
+    await page.goto(`${mockUrl()}/logistics/speakers/transports`);
     await expect(offlineBanner(page)).toContainText("«לוגיסטיקה» צריך חיבור לאינטרנט");
     // the reset, phase 3: «ימים» is a week's address — the copy at its own day; «אחרי השבוע» and «אישורים» need a connection
     await page.goto(`${mockUrl()}/day/2`);

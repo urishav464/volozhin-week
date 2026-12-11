@@ -145,11 +145,11 @@ export function RotaScreen({ port, me }: { port: DataPort; me: Me }) {
         <p className="rounded-xl border border-line bg-card p-4 text-ink-soft shadow-sm print:hidden">
           עוד אין תורנויות במחזור הזה.{" "}
           {actor.isAdmin || actor.role === "logistics" ? (
-            <Link to="/logistics/rota" className="font-bold text-navy underline">
-              מגדירים אותן ב«לוגיסטיקה ← תורנויות»
+            <Link to="/logistics/rota/cohorts" className="font-bold text-navy underline">
+              מגדירים אותן ב«לוגיסטיקה ← מכינות ותורנויות»
             </Link>
           ) : (
-            "הצוות הלוגיסטי מגדיר/ה אותן ב«לוגיסטיקה ← תורנויות»."
+            "הצוות הלוגיסטי מגדיר/ה אותן ב«לוגיסטיקה ← מכינות ותורנויות»."
           )}
         </p>
       ) : (

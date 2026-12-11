@@ -218,7 +218,8 @@ test.describe("demo build", () => {
 
     // the week's zip, downloaded now: that lesson's file starts so — the only entry that does
     await page.goBack();
-    await goSection(page, "מצגות");
+    await goSection(page, "תוצרים");
+    await page.getByRole("navigation", { name: "תוצרים" }).getByRole("link", { name: "מצגות" }).click();
     const [d] = await Promise.all([page.waitForEvent("download"), page.locator("[data-week-zip]").getByRole("button", { name: "הורדת כל המצגות של השבוע" }).click()]);
     const zipped = Object.keys(unzipSync(new Uint8Array(await readFile((await d.path())!))));
     expect(zipped.filter((n) => n.startsWith(`${folder}/${start}`))).toEqual(["3-שלישי/1600_בית מדרש_מצגת לדוגמה למלווה.pdf"]);

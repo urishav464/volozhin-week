@@ -1,6 +1,7 @@
-// The logistics home and its strip as markup (no browser): the groups and the tasks with their hooks (each task's title a
-// link to its page, its state, its line), «קרוב לשבוע»'s line; the strip's addresses (no tab = the home, an unknown one
-// = back home); the transport board's cohorts that can drive (names only, those on campus first).
+// The logistics home as markup (no browser): the week's line, the five areas' cards with every page of each — its name
+// the link to it, its tasks under it with their hooks (state, line; a page of two tasks says whose each line is), a page
+// with no task its link alone; the transport board's cohorts that can drive (names only, those on campus first). The
+// tree's addresses: areas.test.ts.
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -8,8 +9,7 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_ROTA } from "../../data/rota";
 import { emptyWeek } from "../../testing/week";
 import { driveCohorts } from "./lanes";
-import { TaskGroups } from "./LogisticsHome";
-import { LOGISTICS_TABS, logisticsPageOf, logisticsPath } from "./LogisticsScreen";
+import { TaskAreas } from "./LogisticsHome";
 import { logisticsTasks } from "./tasks";
 import { DriveCohorts } from "./TransportBoard";
 
@@ -18,52 +18,52 @@ function html<P extends object>(el: FunctionComponent<P>, props: P): string {
 }
 
 describe("the home's markup", () => {
-  it("three groups, nine tasks, each title a link to its page with its state and line", () => {
-    const { groups } = logisticsTasks({ week: emptyWeek(), rota: null, kk: { groups: [], leaders: [], signups: [], orders: [] }, transports: null, mayDecide: false }, "2027-01-24T10:00:00Z");
-    const out = html(TaskGroups, { groups });
-    expect([...out.matchAll(/data-task-group="(\w+)"/g)].map((m) => m[1])).toEqual(["start", "content", "near"]);
+  it("five areas, every page of each its link, each task with its state and line under its page", () => {
+    const { line, areas } = logisticsTasks({ week: emptyWeek(), rota: null, kk: { groups: [], leaders: [], signups: [], orders: [] }, transports: null, mayDecide: false }, "2027-01-24T10:00:00Z");
+    expect(line).toBe("בעוד 21 ימים");
+    const out = html(TaskAreas, { areas });
+    expect([...out.matchAll(/data-home-area="(\w+)"/g)].map((m) => m[1])).toEqual(["speakers", "rota", "staff", "trainees", "prints"]);
+    expect([...out.matchAll(/data-home-page="([\w/]+)"/g)].map((m) => m[1])).toEqual([
+      "speakers/requests", "speakers/transports", "speakers/payments",
+      "rota/cohorts", "rota/groups", "rota/duties", "rota/board", "rota/prep",
+      "staff/shifts",
+      "trainees/escorts", "trainees/kk",
+      "prints/day", "prints/reader",
+    ]);
     expect([...out.matchAll(/data-task="(\w+)" data-state="(\w+)"/g)].map((m) => [m[1], m[2]])).toEqual([
-      ["presence", "unknown"],
-      ["assign", "unknown"],
       ["requests", "unknown"],
-      ["books", "empty"],
-      ["prints", "empty"],
       ["drivers", "unknown"],
       ["payments", "empty"],
-      ["reader", "empty"],
+      ["presence", "unknown"],
+      ["assign", "unknown"],
       ["prep", "unknown"],
+      ["escorts", "empty"],
+      ["signups", "empty"],
+      ["books", "empty"],
+      ["prints", "empty"],
+      ["reader", "empty"],
     ]);
-    expect(out).toContain('href="/logistics/rota/setup"');
-    expect(out).toContain('href="/approvals"');
-    expect(out).toContain('href="/reader"');
-    expect(out).toMatch(/<a[^>]*class="[^"]*min-h-11[^"]*"[^>]*href="\/logistics\/books"[^>]*>ספרים<\/a>/);
-    expect(out).toMatch(/data-week-line="true"[^>]*>בעוד 21 ימים</);
+    // every page's name is a 44px link to its page; a page with no task is its link alone
+    expect(out).toMatch(/<a[^>]*class="[^"]*min-h-11[^"]*"[^>]*href="\/logistics\/rota\/cohorts"[^>]*>מכינות<\/a>/);
+    expect(out).toContain('href="/logistics/speakers/requests"');
+    expect(out).toContain('href="/logistics/prints/reader"');
+    expect(out).toMatch(/data-home-page="staff\/shifts"[^>]*><a class="[^"]*" href="\/logistics\/staff"[^>]*>משמרות הצוות<\/a><\/li>/);
+    expect(out).toMatch(/data-home-page="rota\/groups"[^>]*><a class="[^"]*" href="\/logistics\/rota\/groups"[^>]*>קבוצות<\/a><\/li>/);
     expect(out).toContain("לא נטען");
     expect(out).toContain("לא זמין במחזור הזה");
     expect(out).toContain("לא ידוע");
-    // the link reads its state and its line after its name
-    const link = /<a[^>]*aria-describedby="([^"]+)"[^>]*>נוכחות המכינות<\/a>/.exec(out);
+    // the link reads its tasks' states and lines after its name
+    const link = /<a[^>]*aria-describedby="([^"]+)"[^>]*>מכינות<\/a>/.exec(out);
     expect(link).not.toBeNull();
+    expect(link![1].split(" ")).toHaveLength(2);
     for (const id of link![1].split(" ")) expect(out).toContain(`id="${id}"`);
-  });
-});
-
-describe("the strip's addresses", () => {
-  it("«בית» first and at /logistics itself; «הסעות וצוות» at /logistics/transports", () => {
-    expect(LOGISTICS_TABS.map(([k, t]) => [logisticsPath(k), t])).toEqual([
-      ["/logistics", "בית"],
-      ["/logistics/transports", "הסעות וצוות"],
-      ["/logistics/payments", "תשלומים"],
-      ["/logistics/books", "ספרים"],
-      ["/logistics/prints", "הדפסות"],
-      ["/logistics/rota", "תורנויות"],
-    ]);
-  });
-
-  it("no tab = the home; a tab of the strip = itself; anything else (even «home») = null, sent back home", () => {
-    expect(logisticsPageOf(undefined)).toBe("home");
-    expect(["transports", "payments", "books", "prints", "rota"].map(logisticsPageOf)).toEqual(["transports", "payments", "books", "prints", "rota"]);
-    expect(["home", "nowhere", "", "Transports"].map(logisticsPageOf)).toEqual([null, null, null, null]);
+    // «מכריכה לכריכה» has two tasks: each line says whose it is, and the link reads all six parts
+    const kk = /<a[^>]*aria-describedby="([^"]+)"[^>]*>מכריכה לכריכה<\/a>/.exec(out);
+    expect(kk![1].split(" ")).toHaveLength(6);
+    for (const id of kk![1].split(" ")) expect(out).toContain(`id="${id}"`);
+    expect(out).toContain("ההרשמה:</span>");
+    expect(out).toContain("ספרים:</span>");
+    expect(out).not.toContain("נוכחות המכינות:"); // one task: the page's name is enough
   });
 });
 

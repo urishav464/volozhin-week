@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { personaOf } from "../data/gate";
 import type { Me } from "../data/types";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
-import { afterRedirect, dayRedirect, gridRedirect, homeRedirect, LOGISTICS_HOME, mineRedirect, MORE_LABEL, moreLabel, myDayRedirect, navFor, PRESENTATIONS, splitNav } from "./nav";
+import { afterRedirect, approvalsRedirect, dayRedirect, gridRedirect, homeRedirect, LOGISTICS_HOME, LOGISTICS_REQUESTS, mineRedirect, MORE_LABEL, moreLabel, myDayRedirect, navFor, PRESENTATIONS, splitNav } from "./nav";
 import { backLink } from "./ReadOnlyWeek";
 import { sectionActive } from "./Shell";
 
@@ -29,7 +29,7 @@ function waiting(kind: "real" | "demo" = "real") {
   return w;
 }
 
-const badgeOf = (m: Me, w: ReturnType<typeof emptyWeek>) => navFor(m, personaOf(m, w.edition.id), w).find((i) => i.to === "/approvals");
+const badgeOf = (m: Me, w: ReturnType<typeof emptyWeek>) => navFor(m, personaOf(m, w.edition.id), w).find((i) => i.label === "אישורים");
 
 describe("navFor (the reset, phases 2–3)", () => {
   it("a trainee: «היום שלי», «מרצים», «השבוע», «עזרה» — nothing else before the reviews open", () => {
@@ -51,43 +51,45 @@ describe("navFor (the reset, phases 2–3)", () => {
     expect(paths(trainee, 1, w, "2030-01-01T10:00:00Z")).not.toContain("/after");
   });
 
-  it("a global admin: the grid, «ימים», «מרצים», «אישורים», then the sections they had («מצגות» after «תוצרים», phase 5) — no «המרצים שלי»", () => {
-    expect(paths(globalAdmin)).toEqual(["/", "/day", "/speakers", "/approvals", "/logistics", "/tracking", "/presentations", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
+  it("a global admin: the grid, «ימים», «מרצים», «אישורים», then the sections they had — no «המרצים שלי», no «מצגות» (a page of «תוצרים» since the logistics areas)", () => {
+    expect(paths(globalAdmin)).toEqual(["/", "/day", "/speakers", "/approvals", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
     const items = navFor(globalAdmin, "staff", null);
     expect(items[0]).toEqual({ to: "/", label: "השבוע" });
-    expect(items.map((i) => i.label)).toEqual(["השבוע", "ימים", "מרצים", "אישורים", "לוגיסטיקה", "תוצרים", "מצגות", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"]);
+    expect(items.map((i) => i.label)).toEqual(["השבוע", "ימים", "מרצים", "אישורים", "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"]);
     expect(items.map((i) => i.to)).not.toContain("/mine");
   });
 
   it("an edition's admin: the same staff sections; logistics: no «ימים», «מרצים» or «הגדרות», but «אישורים»", () => {
-    expect(paths(editionAdmin)).toEqual(["/", "/day", "/speakers", "/approvals", "/logistics", "/tracking", "/presentations", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
-    expect(paths(logistics)).toEqual(["/logistics", "/approvals", "/week", "/tracking", "/presentations", "/memorial", "/kk", "/knowledge", "/help"]);
+    expect(paths(editionAdmin)).toEqual(["/", "/day", "/speakers", "/approvals", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
+    expect(paths(logistics)).toEqual(["/logistics", "/logistics/speakers/requests", "/week", "/tracking", "/knowledge", "/help"]);
     // «אחרי השבוע» is never logistics'
     expect(paths(logistics, 1, waiting(), "2030-01-01T10:00:00Z")).not.toContain("/after");
   });
 
-  it("logistics (phase 4): «בית» their home, «אישורים», «השבוע» to read, then the sections every member reads — no grid, no «לוגיסטיקה»", () => {
+  it("logistics (the logistics areas): «בית», «אישורים» (the requests' page), «השבוע», «תוצרים», «ידע», «עזרה» — no grid, «לוגיסטיקה», «מצגות», «זמני זיכרון» or «מכריכה לכריכה»", () => {
     const items = navFor(logistics, "logistics", null);
     expect(items.map((i) => [i.to, i.label])).toEqual([
       ["/logistics", "בית"],
-      ["/approvals", "אישורים"],
+      ["/logistics/speakers/requests", "אישורים"],
       ["/week", "השבוע"],
       ["/tracking", "תוצרים"],
-      ["/presentations", "מצגות"],
-      ["/memorial", "זמני זיכרון"],
-      ["/kk", "מכריכה לכריכה"],
       ["/knowledge", "ידע"],
       ["/help", "עזרה"],
     ]);
+    expect(LOGISTICS_REQUESTS).toBe("/logistics/speakers/requests");
     expect(items.map((i) => i.to)).not.toContain("/");
-    expect(items.map((i) => i.label)).not.toContain("לוגיסטיקה");
+    for (const gone of ["לוגיסטיקה", "מצגות", "זמני זיכרון", "מכריכה לכריכה"]) expect(items.map((i) => i.label)).not.toContain(gone);
     expect(items.map((i) => i.to)).not.toContain("/settings");
-    // «בית» stays lit on every tab of the home, and on nothing else
-    const home = items[0];
-    for (const p of ["/logistics", "/logistics/transports", "/logistics/rota/prep", "/logistics/books"]) expect(sectionActive(home, p)).toBe(true);
-    for (const p of ["/", "/week", "/approvals", "/logisticsx", "/reader"]) expect(sectionActive(home, p)).toBe(false);
+    // «בית» stays lit on every page of «לוגיסטיקה» but the requests' — «אישורים» is lit there (and at /approvals, which sends them on)
+    const [home, approvals] = items;
+    for (const p of ["/logistics", "/logistics/speakers/transports", "/logistics/rota/prep", "/logistics/trainees/kk", "/logistics/staff", "/logistics/prints/reader"]) {
+      expect(sectionActive(home, p), p).toBe(true);
+      expect(sectionActive(approvals, p), p).toBe(false);
+    }
+    for (const p of ["/", "/week", "/approvals", "/logisticsx", "/reader", "/logistics/speakers/requests"]) expect(sectionActive(home, p), p).toBe(false);
+    for (const p of ["/logistics/speakers/requests", "/approvals"]) expect(sectionActive(approvals, p), p).toBe(true);
     // the badge counts what logistics may decide here
-    expect(navFor(logistics, "logistics", waiting())[1]).toMatchObject({ to: "/approvals", badge: 1, badgeLabel: "ממתין" });
+    expect(navFor(logistics, "logistics", waiting())[1]).toMatchObject({ to: "/logistics/speakers/requests", badge: 1, badgeLabel: "ממתין" });
   });
 
   it("staff keep phase 3's header, «לוגיסטיקה» leading to the same home", () => {
@@ -125,13 +127,13 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
     for (const m of [globalAdmin, editionAdmin]) {
       expect(split(m)).toEqual({
         inline: ["השבוע", "ימים", "מרצים", "אישורים"],
-        more: ["לוגיסטיקה", "תוצרים", "מצגות", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"],
+        more: ["לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"],
       });
     }
   });
 
-  it("logistics: «בית · אישורים · השבוע · תוצרים» in the row; «מצגות» and the rest behind «עוד»", () => {
-    expect(split(logistics)).toEqual({ inline: ["בית", "אישורים", "השבוע", "תוצרים"], more: ["מצגות", "זמני זיכרון", "מכריכה לכריכה", "ידע", "עזרה"] });
+  it("logistics: «בית · אישורים · השבוע · תוצרים» in the row; «ידע» and «עזרה» behind «עוד»", () => {
+    expect(split(logistics)).toEqual({ inline: ["בית", "אישורים", "השבוע", "תוצרים"], more: ["ידע", "עזרה"] });
   });
 
   it("a trainee: everything in the row, nothing behind «עוד» — «אחרי השבוע» included, and never «מצגות»", () => {
@@ -140,7 +142,7 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
     expect(paths(trainee, 1, w, "2027-02-16T10:00:00Z")).not.toContain(PRESENTATIONS);
   });
 
-  it("no section with a badge is ever behind «עוד»; «מצגות» is `/presentations`, «תוצרים» still lights for /export/guests", () => {
+  it("no section with a badge is ever behind «עוד»; «מצגות» is `/presentations`, a page of «תוצרים» — which lights there and for /export/guests", () => {
     for (const m of [globalAdmin, editionAdmin, logistics]) {
       const { more } = splitNav(navFor(m, personaOf(m, 1), waiting()));
       expect(more.filter((i) => i.badge != null)).toEqual([]);
@@ -148,7 +150,9 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
     expect(PRESENTATIONS).toBe("/presentations");
     const outputs = navFor(globalAdmin, "staff", null).find((i) => i.label === "תוצרים")!;
     expect(sectionActive(outputs, "/export/guests")).toBe(true);
-    expect(sectionActive(outputs, "/presentations")).toBe(false);
+    expect(sectionActive(outputs, "/presentations")).toBe(true);
+    expect(navFor(globalAdmin, "staff", null).filter((i) => sectionActive(i, "/presentations")).map((i) => i.label)).toEqual(["תוצרים"]);
+    expect(navFor(logistics, "logistics", null).filter((i) => sectionActive(i, "/presentations")).map((i) => i.label)).toEqual(["תוצרים"]);
   });
 
   it("what «עוד» holds is always the header's tail — Shell draws its list once, the row's end from 1024px, so the order never changes", () => {
@@ -172,7 +176,7 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
     expect(moreLabel(here)).toBe("עוד, כאן: ידע");
     // the outputs' many paths are one section, and the logistics tabs are «לוגיסטיקה»'s
     expect(moreLabel(more.find((i) => sectionActive(i, "/print/escorts")) ?? null)).toBe("עוד, כאן: תוצרים");
-    expect(moreLabel(more.find((i) => sectionActive(i, "/logistics/transports")) ?? null)).toBe("עוד, כאן: לוגיסטיקה");
+    expect(moreLabel(more.find((i) => sectionActive(i, "/logistics/speakers/transports")) ?? null)).toBe("עוד, כאן: לוגיסטיקה");
     // a page in the row itself: «עוד» is not «here»
     expect(more.find((i) => sectionActive(i, "/speakers/7"))).toBeUndefined();
   });
@@ -233,7 +237,15 @@ describe("the addresses that are another persona's (App.tsx's routes)", () => {
   });
 
   it("«אישורים» is listed exactly for whom its route opens (handlesLogistics): never a trainee", () => {
-    for (const m of [globalAdmin, editionAdmin, logistics]) expect(paths(m)).toContain("/approvals");
+    for (const m of [globalAdmin, editionAdmin]) expect(paths(m)).toContain("/approvals");
+    expect(paths(logistics)).toContain(LOGISTICS_REQUESTS);
     expect(paths(trainee)).not.toContain("/approvals");
+  });
+
+  it("/approvals (the logistics areas): logistics go to «לוגיסטיקה ← מרצים ← בקשות»; staff keep the page", () => {
+    expect(approvalsRedirect("logistics")).toBe("/logistics/speakers/requests");
+    expect(approvalsRedirect("staff")).toBeNull();
+    expect(approvalsRedirect("trainee")).toBeNull();
+    expect(approvalsRedirect(null)).toBeNull();
   });
 });

@@ -1,13 +1,15 @@
-// What the «לוגיסטיקה ← תורנויות» views share (milestone 7, schema v16): the loaded rota and who may do what in it, one
+// What the «לוגיסטיקה ← מכינות ותורנויות» pages (and «צוות») share (milestone 7, schema v16): the loaded rota and who may do what in it, one
 // way to run a write (its toast, then the rota read again — it is never in Realtime), the problems a form says itself,
 // and the small parts every view draws with. The rota is direct writes under RLS (CONTRACT «תורנויות»): the port cleans
 // every value first (src/data/rota.ts), so a refusal comes back as a code, said in Hebrew beside the form.
-import { type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
+import { CommandError } from "../../../data/commands";
 import type { DataPort } from "../../../data/port";
 import type { RotaData } from "../../../data/rota";
 import { codeOf } from "../../../domain/rota";
 import type { Week } from "../../../domain/types";
 import { errorMessage } from "../../../errors";
+import { Button, type useFocusBack } from "../../settings/kit";
 import type { Notify } from "../../speakers/parts";
 
 /** Runs a write: progress on its button (`key`), a toast, the rota read again — after a refusal too. */
@@ -71,3 +73,64 @@ export function intOrNull(s: string): number | null {
 
 /** A card of the rota views: a line of the list, the brand's card. */
 export const CARD = "rounded-xl border border-line bg-card p-3 shadow-sm";
+
+// ------------------------------------------------------------------ the setup pages' parts (מכינות, קבוצות, תורנויות)
+
+/** A part of the setup: its heading and a muted aside, a region by its name. */
+export function Part({ title, aside, children, ...rest }: { title: string; aside?: ReactNode; children: ReactNode } & Record<`data-${string}`, string>) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className={`${CARD} space-y-3 sm:p-4`} {...rest}>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 id={id} className="font-display text-lg font-bold text-navy">
+          {title}
+        </h3>
+        {aside != null && <span className="text-sm text-ink-soft">{aside}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * «עריכה» / «מחיקה» of a line (and, before them, `extra` — the duties' «למעלה» / «למטה»), the delete behind a Confirm
+ * whose «ביטול» gives the button the focus back; the edit form stands in for the line, so its save and its «ביטול» give
+ * «עריכה» the focus back (`editKey`).
+ */
+export function LineActions({ name, deleting, onEdit, onDelete, confirm, focusKey, editKey, focus, extra }: {
+  name: string;
+  deleting: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  confirm: ReactNode;
+  focusKey: string;
+  editKey: string;
+  focus: ReturnType<typeof useFocusBack>;
+  extra?: ReactNode;
+}) {
+  if (deleting) return <div className="basis-full">{confirm}</div>;
+  return (
+    <div className="flex shrink-0 flex-wrap gap-1 sm:ms-auto">
+      {extra}
+      <Button kind="quiet" ref={focus.ref(editKey)} onClick={onEdit} aria-label={`עריכה: ${name}`}>
+        עריכה
+      </Button>
+      <Button kind="danger" ref={focus.ref(focusKey)} onClick={onDelete} aria-label={`מחיקה: ${name}`}>
+        מחיקה
+      </Button>
+    </div>
+  );
+}
+
+export type Refused = (code: string | null) => boolean;
+
+/** A refusal a form says before anything is sent — the port's own cleaners, so the words are the guard's (null: none). */
+export function refusalOf(check: () => unknown): string | null {
+  try {
+    check();
+    return null;
+  } catch (e) {
+    if (e instanceof CommandError) return e.code;
+    throw e;
+  }
+}

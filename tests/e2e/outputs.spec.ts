@@ -52,7 +52,7 @@ test.describe("demo build", () => {
     await expect(page.getByRole("heading", { name: "טבלת מעקב" })).toBeVisible();
     await expect(sectionLink(page, "תוצרים")).toHaveAttribute("aria-current", "page");
     // an edition admin's tabs end with the designer's export and, since the reset's phase 5, «אתר האורחים»
-    await expect(outputsNav(page).getByRole("link")).toHaveText(["טבלת מעקב", "רשימת מלווים", "תורנויות", "מקראה", "ייצוא למעצבת", "אתר האורחים"]);
+    await expect(outputsNav(page).getByRole("link")).toHaveText(["טבלת מעקב", "רשימת מלווים", "תורנויות", "מקראה", "מצגות", "ייצוא למעצבת", "אתר האורחים"]); // «מצגות» since the logistics areas
     await expect(rows(page)).toHaveCount(all.length);
     await expect(rows(page).first()).toHaveAttribute("data-tone", "received"); // Sunday 08:30: sources received — light blue
     await expect(page.locator(`[data-lesson-row="${all.find((r) => r.tone === "memorial")!.lesson.id}"]:visible`)).toHaveAttribute("data-tone", "memorial");
@@ -328,7 +328,7 @@ test.describe("demo build", () => {
 
   test("«עזרה»: the team's one-page guide, from the header", async ({ page }) => {
     await page.goto(demoUrl());
-    // the instructor's twelve sections (the reset, phase 3; «מצגות» since phase 5): below 1024px the row's four and «עוד»,
+    // the instructor's eleven sections (the reset, phase 3; «מצגות» in «תוצרים» since the logistics areas): below 1024px the row's four and «עוד»,
     // every one in view inside the screen — none cut off or behind a sideways scroll
     await expectSections(page, STAFF_SECTIONS, INLINE_SECTIONS);
     const width = page.viewportSize()!.width;
@@ -380,13 +380,13 @@ test.describe("mock build", () => {
     sb.token = session.access_token;
     return { sb, week, session };
   };
-  test("the header of an admin of every edition: all twelve sections inside the nav from 1024px, a long name giving way", async ({ page }, info) => {
+  test("the header of an admin of every edition: all eleven sections inside the nav from 1024px, a long name giving way", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the widths are set here");
     await signedIn(page, { role: "admin", global: true, member: 1, name: "שם ארוך מאוד של מדריך/ה לדוגמה" });
     await page.goto(mockUrl());
     await expect(page.getByRole("button", { name: "התנתקות" })).toBeVisible();
     const links = nav(page).getByRole("link");
-    await expect(links).toHaveCount(12); // «מצגות» since the reset's phase 5
+    await expect(links).toHaveCount(11); // «מצגות» is a page of «תוצרים» since the logistics areas
     await expectSections(page, STAFF_SECTIONS, INLINE_SECTIONS);
     for (const width of [1024, 1100, 1150, 1180, 1280]) {
       await page.setViewportSize({ width, height: 800 });
@@ -489,7 +489,7 @@ test.describe("mock build", () => {
     await page.getByRole("checkbox", { name: "כולל טלפונים" }).check();
     await expect(page.getByText("רק הטלפונים של המרצים שבטיפולך.")).toBeVisible();
     await expect.poll(() => sb.rpc.get("get_contacts_for")?.length ?? 0).toBe(1);
-    await expect(outputsNav(page).getByRole("link")).toHaveText(["טבלת מעקב", "רשימת מלווים", "תורנויות", "מקראה"]); // the reader is content's too (5ב-1); the designer's export is not
+    await expect(outputsNav(page).getByRole("link")).toHaveText(["טבלת מעקב", "רשימת מלווים", "תורנויות", "מקראה", "מצגות"]); // the reader is content's too (5ב-1); the designer's export is not
     await page.goto(`${mockUrl()}/export/designer`);
     await expect(page).toHaveURL(/\/tracking$/);
   });
@@ -503,7 +503,7 @@ test.describe("mock build", () => {
     await expect(page.getByRole("checkbox", { name: "כולל טלפונים" })).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "שלי" })).toHaveCount(0);
     // v19: the reader is every member's (logistics build it, download it and mark «נשלח לדפוס»)
-    await expect(outputsNav(page).getByRole("link")).toHaveText(["טבלת מעקב", "רשימת מלווים", "תורנויות", "מקראה"]);
+    await expect(outputsNav(page).getByRole("link")).toHaveText(["טבלת מעקב", "רשימת מלווים", "תורנויות", "מקראה", "מצגות"]);
     await outputsNav(page).getByRole("link", { name: "רשימת מלווים" }).click();
     await expect(page.getByRole("region", { name: "מלווה לדוגמה ב׳" })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "כולל טלפונים" })).toHaveCount(0);

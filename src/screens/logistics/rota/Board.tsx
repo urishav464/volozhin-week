@@ -16,6 +16,7 @@ import { dutiesInOrder, groupsInOrder } from "../../../exports/rota";
 import { SeverityMark } from "../../../grid/bits";
 import { GroupChip, ShiftLabel } from "../../rota/shared";
 import { Button, Fold, TABLE_HEAD, TABLE_KEY, TABLE_ROW, TABLE_TH } from "../../settings/kit";
+import { logisticsPath, type PageKey, pageLabel } from "../areas";
 import { CellPicker, GROUP_MARKS, type RotaCell, cellTitle } from "./CellPicker";
 import { Loads } from "./Loads";
 import { CARD, codeById, type RotaCtx } from "./parts";
@@ -24,8 +25,8 @@ import { loadRange, SuggestBar } from "./Suggest";
 /** A row on the board: stored, or the suggestion's (not stored yet: a negative id). */
 type Shown = RotaAssignment & { preview?: boolean };
 
-/** The kinds a warning list sends elsewhere: the setup, the staff's shifts. */
-const SETUP_KINDS = new Set(["presence_unknown", "no_head", "no_target"]);
+/** The kinds a warning list sends elsewhere: the page of the area that fixes it (areas.ts), and its name. */
+const SETUP_PAGES: Partial<Record<RotaWarning["kind"], PageKey>> = { presence_unknown: "rota/cohorts", no_head: "rota/groups", no_target: "rota/duties" };
 
 const cellId = (where: "d" | "p", day: number, shift: number, duty: number) => `rota-${where}-${day}-${shift}-${duty}`;
 const buttonId = (where: "d" | "p", day: number, shift: number, duty: number) => `rota-btn-${where}-${day}-${shift}-${duty}`;
@@ -80,11 +81,13 @@ export function Board({ ctx }: { ctx: RotaCtx }) {
   };
 
   if (data.groups.length === 0 || data.duties.length === 0) {
+    // the duties first: a cohort has groups only once it helps in one (v20)
+    const setup: PageKey = data.duties.length === 0 ? "rota/duties" : "rota/groups";
     return (
       <p className={`${CARD} text-ink-soft`}>
         {data.duties.length === 0 && data.groups.length === 0 ? "עוד אין תורנויות וקבוצות." : data.duties.length === 0 ? "עוד אין תורנויות." : "עוד אין קבוצות."}{" "}
-        <Link to="/logistics/rota/setup" className="font-bold text-navy underline">
-          מגדירים אותן ב«קבוצות ומכינות»
+        <Link to={logisticsPath(setup)} className="font-bold text-navy underline">
+          מגדירים אותן ב«{pageLabel(setup)}»
         </Link>
       </p>
     );
@@ -259,9 +262,9 @@ function WarningItems({ warnings, onJump }: { warnings: RotaWarning[]; onJump: (
     <ul aria-label="אזהרות" className="max-h-96 space-y-1.5 overflow-y-auto pb-1">
       {warnings.map((w) => (
         <li key={w.key} data-warning={w.kind} className={`rounded-lg text-sm leading-snug ring-1 ring-inset ${tone(w)}`}>
-          {SETUP_KINDS.has(w.kind) ? (
-            <Link to="/logistics/rota/setup" className="flex min-h-11 items-start gap-2 px-3 py-2 hover:underline">
-              {line(w, <span className="text-xs"> · לקבוצות ומכינות</span>)}
+          {SETUP_PAGES[w.kind] ? (
+            <Link to={logisticsPath(SETUP_PAGES[w.kind]!)} className="flex min-h-11 items-start gap-2 px-3 py-2 hover:underline">
+              {line(w, <span className="text-xs"> · ל{pageLabel(SETUP_PAGES[w.kind]!)}</span>)}
             </Link>
           ) : w.day != null ? (
             <button type="button" onClick={() => onJump(w)} className="flex min-h-11 w-full items-start gap-2 px-3 py-2 text-start hover:underline">

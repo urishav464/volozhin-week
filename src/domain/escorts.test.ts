@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addLesson, addTrainee, emptyWeek } from "../testing/week";
-import { DUTY_WHEN_LABEL, dutyNotes, escortCount, escortLoad, liaisonLine, SELF_INTRO_FROM, suggestSelfIntro, ticksApply } from "./escorts";
+import { DUTY_WHEN_LABEL, dutyNotes, escortCount, escortLoad, escortLoadText, liaisonLine, SELF_INTRO_FROM, suggestSelfIntro, ticksApply } from "./escorts";
 import type { DutyPhrase } from "./types";
 
 describe("escorts", () => {
@@ -36,6 +36,7 @@ describe("escorts", () => {
     addLesson(w, 2, 510, 600, { state: "cancelled", escort_roster_id: b.id });
     addLesson(w, 3, 510, 600, { state: "closed" });
     expect([...escortLoad(w)]).toEqual([[a.id, 2]]);
+    expect([0, 1, 2].map(escortLoadText)).toEqual(["עוד לא מלווה", "שיעור אחד", "2 שיעורים"]);
   });
 
   it("composes «משהו שחשוב לדעת» from the instructor's phrases that apply — in their order, nothing of ours", () => {

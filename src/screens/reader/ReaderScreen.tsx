@@ -1,4 +1,4 @@
-// «מקראה» (/reader — every member of the edition; desktop first): the manifest
+// «מקראה» (/reader — every member of the edition; desktop first; also «לוגיסטיקה ← הדפסות ← מקראה», embedded): the manifest
 // «התקבל / חסר», always on screen, lesson by lesson in schedule order;
 // «בניית המקראה (PDF)» — the PDF assembled in a worker from the files,
 // downloaded and never uploaded; on a computer (a mouse, or a wide screen) —
@@ -56,7 +56,8 @@ const STEP_LABEL: Record<BuildProgress["step"], string> = { fetch: "מוריד �
 
 const pagesText = (n: number) => (n === 1 ? "עמוד אחד" : `${n} עמודים`);
 
-export function ReaderScreen({ port, me }: { port: DataPort; me: Me }) {
+/** `embedded`: inside «לוגיסטיקה ← הדפסות ← מקראה» — no title of its own, no outputs' strip, no column of its own. */
+export function ReaderScreen({ port, me, embedded = false }: { port: DataPort; me: Me; embedded?: boolean }) {
   const store = useWeekStore();
   const { week } = store;
   const { notify, clear, node } = useToast();
@@ -67,7 +68,7 @@ export function ReaderScreen({ port, me }: { port: DataPort; me: Me }) {
   if (store.problem === "error") return <p className="mt-10 text-center text-bad">לא הצלחנו לטעון. כדאי לרענן את הדף.</p>;
   if (!week || !manifest) return <p className="mt-10 text-center text-ink-soft">טוען…</p>;
 
-  const header = (
+  const header = embedded ? null : (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <h2 className="font-display text-2xl font-extrabold text-navy">מקראה</h2>
       <EditionSelect />
@@ -78,7 +79,7 @@ export function ReaderScreen({ port, me }: { port: DataPort; me: Me }) {
   const logistics = actor.role === "logistics";
   const reload = store.reload;
   return (
-    <div className="mx-auto max-w-5xl space-y-4 pb-20">
+    <div className={embedded ? "space-y-4" : "mx-auto max-w-5xl space-y-4 pb-20"}>
       {header}
       <Fold title="מה נכנס למקראה" className="rounded-xl border border-line bg-card px-4 py-1 shadow-sm sm:px-5">
         <p className="text-sm text-ink-soft">

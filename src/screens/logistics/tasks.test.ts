@@ -1,6 +1,7 @@
-// The logistics home's tasks (the reset, phase 4): every task in each of its states — done, open, empty, unknown (or the
-// states it has), the words exact; a read that failed turns only its own tasks «לא נטען»; the transports while the viewer
-// may not decide here «לא זמין במחזור הזה»; the three groups always there, in order; «קרוב לשבוע»'s line.
+// The logistics home's tasks (the reset, phase 4; the logistics areas): every task in each of its states — done, open,
+// empty, unknown (or the states it has), the words exact; a read that failed turns only its own tasks «לא נטען»; the
+// transports while the viewer may not decide here «לא זמין במחזור הזה»; the five areas always there, every page of each
+// in the tree's order, each task under the page that does it; the week's line.
 import { describe, expect, it } from "vitest";
 import type { LessonTransport } from "../../data/commands";
 import type { KkData, KkGroup } from "../../data/kk";
@@ -9,7 +10,8 @@ import {
 } from "../../data/rota";
 import type { Day } from "../../domain/time";
 import type { SourceFile, Week } from "../../domain/types";
-import { addLesson, addSpeaker, closeWith, emptyWeek } from "../../testing/week";
+import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../../testing/week";
+import { LOGISTICS_PAGES, logisticsPath } from "./areas";
 import { logisticsTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, TASK_STATE_LABEL, type TasksInput, weekLine } from "./tasks";
 
 const NOW = "2027-01-24T10:00:00Z"; // three weeks before the week (Sunday 14.2.2027)
@@ -37,7 +39,8 @@ function readyRota(): RotaData {
 }
 
 const kkGroup = (id: number, title: string | null): KkGroup => ({ id, title, author: null, place: null, capacity: null, open: false });
-const kkOf = (groups: KkGroup[], orders: KkData["orders"] = []): KkData => ({ groups, leaders: [], signups: [], orders });
+const kkOf = (groups: KkGroup[], orders: KkData["orders"] = [], signups: KkData["signups"] = [], leaders: KkData["leaders"] = []): KkData => ({ groups, leaders, signups, orders });
+const signup = (id: number, group_id: number, roster_id: number): KkData["signups"][number] => ({ id, group_id, roster_id, via: "link", created_at: "2027-01-20T10:00:00Z" });
 
 const transport = (lesson_id: number, arranged: boolean): LessonTransport => ({
   lesson_id, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged, approval: "approved", pickup_min: null,
@@ -58,54 +61,70 @@ function input(patch: Partial<TasksInput> = {}): TasksInput {
 }
 
 function tasksOf(i: TasksInput, now = NOW): Map<TaskKey, Task> {
-  return new Map(logisticsTasks(i, now).groups.flatMap((g) => g.tasks.map((t) => [t.key, t] as const)));
+  return new Map(logisticsTasks(i, now).areas.flatMap((a) => a.pages.flatMap((p) => p.tasks.map((t) => [t.key, t] as const))));
 }
 const one = (key: TaskKey, i: TasksInput, now = NOW) => tasksOf(i, now).get(key)!;
 const stateLine = (t: Task) => [t.state, t.line];
 
-describe("the three groups", () => {
-  it("always all three, in order, each with its tasks, titles and pages — whatever was read", () => {
+describe("the five areas", () => {
+  it("always all five, every page of each in the tree's order, each task under the page that does it — whatever was read", () => {
     for (const i of [input(), input({ rota: null, kk: null, transports: null }), input({ mayDecide: false, transports: null })]) {
-      const { groups } = logisticsTasks(i, NOW);
-      expect(groups.map((g) => [g.key, g.title])).toEqual([
-        ["start", "בהתחלה"],
-        ["content", "כשהתוכן מוכן"],
-        ["near", "קרוב לשבוע"],
+      const { areas } = logisticsTasks(i, NOW);
+      expect(areas.map((a) => [a.key, a.title])).toEqual([
+        ["speakers", "מרצים"],
+        ["rota", "מכינות ותורנויות"],
+        ["staff", "צוות"],
+        ["trainees", "חניכים"],
+        ["prints", "הדפסות"],
       ]);
-      expect(groups.map((g) => g.tasks.map((t) => [t.key, t.title, t.to]))).toEqual([
+      // every page of the tree, once, with its own address; a page with no task is still there
+      expect(areas.flatMap((a) => a.pages.map((p) => p.key))).toEqual(LOGISTICS_PAGES);
+      for (const p of areas.flatMap((a) => a.pages)) expect(p.to, p.key).toBe(logisticsPath(p.key));
+      expect(areas.map((a) => a.pages.map((p) => [p.label, p.tasks.map((t) => [t.key, t.title])]))).toEqual([
         [
-          ["presence", "נוכחות המכינות", "/logistics/rota/setup"],
-          ["assign", "שיבוץ התורנויות", "/logistics/rota"],
+          ["בקשות", [["requests", "בקשות שממתינות"]]],
+          ["הסעות", [["drivers", "נהגים"]]],
+          ["תשלומים", [["payments", "תשלומים"]]],
         ],
         [
-          ["requests", "בקשות שממתינות", "/approvals"],
-          ["books", "ספרים", "/logistics/books"],
-          ["prints", "הדפסות", "/logistics/prints"],
+          ["מכינות", [["presence", "נוכחות המכינות"]]],
+          ["קבוצות", []],
+          ["תורנויות", []],
+          ["לוח השיבוץ", [["assign", "שיבוץ התורנויות"]]],
+          ["מוצ״ש", [["prep", "מוצ״ש"]]],
+        ],
+        [["משמרות הצוות", []]],
+        [
+          ["מלווים", [["escorts", "מלווים"]]],
+          ["מכריכה לכריכה", [["signups", "ההרשמה"], ["books", "ספרים"]]],
         ],
         [
-          ["drivers", "נהגים", "/logistics/transports"],
-          ["payments", "תשלומים", "/logistics/payments"],
-          ["reader", "המקראה לדפוס", "/reader"],
-          ["prep", "מוצ״ש", "/logistics/rota/prep"],
+          ["הדפסות", [["prints", "הדפסות"]]],
+          ["מקראה", [["reader", "המקראה לדפוס"]]],
         ],
       ]);
-      // only «קרוב לשבוע» has a line
-      expect(groups.map((g) => g.line !== undefined)).toEqual([false, false, true]);
+      // each task links to its exact page — one that exists in the tree
+      for (const a of areas) for (const p of a.pages) for (const t of p.tasks) {
+        expect(LOGISTICS_PAGES, t.key).toContain(t.page);
+        expect([t.page, t.to], t.key).toEqual([p.key, p.to]);
+      }
     }
   });
 
   it("an edition with nothing yet: every task «empty» but the transports' (none approved) — never a false «done»", () => {
     const states = [...tasksOf(input()).values()].map((t) => [t.key, t.state]);
     expect(states).toEqual([
-      ["presence", "empty"],
-      ["assign", "empty"],
       ["requests", "empty"],
-      ["books", "empty"],
-      ["prints", "empty"],
       ["drivers", "empty"],
       ["payments", "empty"],
-      ["reader", "empty"],
+      ["presence", "empty"],
+      ["assign", "empty"],
       ["prep", "empty"],
+      ["escorts", "empty"],
+      ["signups", "empty"],
+      ["books", "empty"],
+      ["prints", "empty"],
+      ["reader", "empty"],
     ]);
   });
 
@@ -114,7 +133,7 @@ describe("the three groups", () => {
   });
 });
 
-describe("«קרוב לשבוע»'s line (daysToWeek, Israel's calendar days)", () => {
+describe("the week's line (daysToWeek, Israel's calendar days)", () => {
   it("in words", () => {
     expect([null, -3, -1, 0, 1, 2, 3, 21].map(weekLine)).toEqual([
       "תאריך השבוע עוד לא נקבע",
@@ -132,7 +151,7 @@ describe("«קרוב לשבוע»'s line (daysToWeek, Israel's calendar days)", 
     const line = (start: string | null, now: string) => {
       const w = emptyWeek();
       w.edition.start_date = start;
-      return logisticsTasks(input({ week: w }), now).groups[2].line;
+      return logisticsTasks(input({ week: w }), now).line;
     };
     expect(line(null, NOW)).toBe("תאריך השבוע עוד לא נקבע");
     expect(line("2027-02-14", NOW)).toBe("בעוד 21 ימים");
@@ -151,10 +170,11 @@ describe("a read that failed (null) turns only its own tasks «לא נטען»",
     expect(NOT_LOADED).toBe("לא נטען");
   });
 
-  it("מכריכה לכריכה: «ספרים» alone", () => {
+  it("מכריכה לכריכה: «ההרשמה» and «ספרים» alone", () => {
     const t = tasksOf(input({ kk: null }));
+    expect(stateLine(t.get("signups")!)).toEqual(["unknown", "לא נטען"]);
     expect(stateLine(t.get("books")!)).toEqual(["unknown", "לא נטען"]);
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["books"]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["signups", "books"]);
   });
 
   it("the transports: «נהגים» alone — the requests come from the Week", () => {
@@ -165,8 +185,8 @@ describe("a read that failed (null) turns only its own tasks «לא נטען»",
 
   it("all three at once: the Week's own tasks still say what stands", () => {
     const t = tasksOf(input({ rota: null, kk: null, transports: null }));
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "books", "drivers", "prep"]);
-    expect(["requests", "prints", "payments", "reader"].map((k) => t.get(k as TaskKey)!.state)).toEqual(["empty", "empty", "empty", "empty"]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["drivers", "presence", "assign", "prep", "signups", "books"]);
+    expect(["requests", "prints", "payments", "reader", "escorts"].map((k) => t.get(k as TaskKey)!.state)).toEqual(["empty", "empty", "empty", "empty", "empty"]);
   });
 });
 
@@ -500,28 +520,89 @@ describe("«מוצ״ש»", () => {
   });
 });
 
+describe("«מלווים» (escortable, escort_roster_id)", () => {
+  it("empty: no closed lesson yet — a draft, a cancelled lesson and a memorial slot are not counted", () => {
+    const w = emptyWeek();
+    addLesson(w, 0, 510, 600);
+    addLesson(w, 1, 510, 600, { state: "cancelled" });
+    addLesson(w, 2, 510, 600, { kind: "memorial" });
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["empty", "עוד אין שיעורים סגורים"]);
+  });
+
+  it("open: the closed lessons without an escort, in words; done: each has one", () => {
+    const w = emptyWeek();
+    const s = addSpeaker(w, "f");
+    const t = addTrainee(w);
+    const a = closeWith(w, addLesson(w, 0, 510, 600), s);
+    const b = closeWith(w, addLesson(w, 1, 510, 600), s);
+    closeWith(w, addLesson(w, 2, 510, 600, { escort_roster_id: t.id }), s);
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["open", "2 שיעורים בלי מלווה"]);
+    a.escort_roster_id = t.id;
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["open", "שיעור אחד בלי מלווה"]);
+    b.escort_roster_id = t.id;
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["done", "לכל השיעורים הסגורים יש מלווה"]);
+  });
+
+  it("a lesson whose speaker introduces themself needs no escort (as its stage, the escorts' page and the suggestion say)", () => {
+    const w = emptyWeek();
+    const s = addSpeaker(w, "f");
+    const t = addTrainee(w);
+    closeWith(w, addLesson(w, 0, 510, 600, { escort_roster_id: t.id }), s);
+    const self = closeWith(w, addLesson(w, 0, 1470, 1530, { self_intro: true }), s);
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["done", "לכל השיעורים הסגורים יש מלווה"]);
+    self.self_intro = false;
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["open", "שיעור אחד בלי מלווה"]);
+  });
+});
+
+describe("«ההרשמה» to מכריכה לכריכה (kkStatus)", () => {
+  it("empty: no roster; a roster but nothing offered and nobody signed up", () => {
+    expect(stateLine(one("signups", input()))).toEqual(["empty", "עוד אין רשימת חניכים"]);
+    const w = emptyWeek();
+    addTrainee(w);
+    expect(stateLine(one("signups", input({ week: w, kk: kkOf([kkGroup(1, "ספר לדוגמה")]) })))).toEqual(["empty", "עוד אין קבוצות פתוחות להרשמה"]);
+  });
+
+  it("open: «נרשמו N מתוך M» — M the roster without the trainee leaders; done: all of them signed up", () => {
+    const w = emptyWeek();
+    const [a, b, c, leader] = [addTrainee(w), addTrainee(w), addTrainee(w), addTrainee(w)];
+    const offered = { ...kkGroup(1, "ספר לדוגמה"), capacity: 10, open: true };
+    const leaders: KkData["leaders"] = [{ id: 1, group_id: 1, kind: "trainee", roster_id: leader.id, label: null }];
+    expect(stateLine(one("signups", input({ week: w, kk: kkOf([offered], [], [], leaders) })))).toEqual(["open", "נרשמו 0 מתוך 3"]);
+    expect(stateLine(one("signups", input({ week: w, kk: kkOf([offered], [], [signup(1, 1, a.id)], leaders) })))).toEqual(["open", "נרשמו 1 מתוך 3"]);
+    const all = [signup(1, 1, a.id), signup(2, 1, b.id), signup(3, 1, c.id)];
+    expect(stateLine(one("signups", input({ week: w, kk: kkOf([offered], [], all, leaders) })))).toEqual(["done", "נרשמו 3 מתוך 3"]);
+    // the window closed and nothing offered any more: what was signed up still counts
+    expect(stateLine(one("signups", input({ week: w, kk: kkOf([kkGroup(1, "ספר לדוגמה")], [], [signup(1, 1, a.id)], leaders) })))).toEqual(["open", "נרשמו 1 מתוך 3"]);
+  });
+});
+
 describe("one week with every task done", () => {
-  it("nine «done»s", () => {
+  it("eleven «done»s", () => {
     const w = emptyWeek();
     w.edition.kind = "real";
     w.edition.settings = { reader_sent: { at: "2027-02-10T10:00:00.000Z", by: 5 } };
     const s = addSpeaker(w, "f");
-    const l = closeWith(w, addLesson(w, 0, 510, 600, { approval: "approved", pay_amount: 300, transport: "one_way", paid_at: "2027-02-09T10:00:00Z", print_when: "before", in_reader: true, sources_kind: "sheet" }), s);
-    closeWith(w, addLesson(w, 1, 510, 600, { approval: "rejected", pay_amount: 900 }), s);
+    const escort = addTrainee(w);
+    const l = closeWith(w, addLesson(w, 0, 510, 600, { approval: "approved", pay_amount: 300, transport: "one_way", paid_at: "2027-02-09T10:00:00Z", print_when: "before", in_reader: true, sources_kind: "sheet", escort_roster_id: escort.id }), s);
+    closeWith(w, addLesson(w, 1, 510, 600, { approval: "rejected", pay_amount: 900, escort_roster_id: escort.id }), s);
     addFile(w, l.id, s.id);
     const rota = readyRota();
     rota.prep = [prep(1, true)];
-    const t = tasksOf({ week: w, rota, kk: kkOf([kkGroup(1, "ספר לדוגמה")], [{ group_id: 1, copies: 3, ordered_at: "2027-02-01T10:00:00Z" }]), transports: [transport(l.id, true)], mayDecide: true });
+    const kk = kkOf([kkGroup(1, "ספר לדוגמה")], [{ group_id: 1, copies: 3, ordered_at: "2027-02-01T10:00:00Z" }], [signup(1, 1, escort.id)]);
+    const t = tasksOf({ week: w, rota, kk, transports: [transport(l.id, true)], mayDecide: true });
     expect([...t.values()].map((x) => [x.key, x.state])).toEqual([
-      ["presence", "done"],
-      ["assign", "done"],
       ["requests", "done"],
-      ["books", "done"],
-      ["prints", "done"],
       ["drivers", "done"],
       ["payments", "done"],
-      ["reader", "done"],
+      ["presence", "done"],
+      ["assign", "done"],
       ["prep", "done"],
+      ["escorts", "done"],
+      ["signups", "done"],
+      ["books", "done"],
+      ["prints", "done"],
+      ["reader", "done"],
     ]);
   });
 });

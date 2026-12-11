@@ -371,9 +371,9 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
   // The progress lens (the reset, phase 3): a lesson × step table in the grid's place — its own filters and legend.
   const progressBody = lens === "progress" && <ProgressTable model={model} wide={wide} />;
 
-  // The duties' lens (8.11): where its shifts lead — «לוגיסטיקה ← תורנויות» for the edition's logistics and admins, the
-  // printout for everyone else — and what a dashed code is.
-  const rotaHref = handlesLogistics(me) && (actor.isAdmin || actor.role === "logistics") ? "/logistics/rota" : "/print/rota";
+  // The duties' lens (8.11): where its shifts lead — «לוגיסטיקה ← מכינות ותורנויות ← לוח השיבוץ» for the edition's
+  // logistics and admins, the printout for everyone else — and what a dashed code is.
+  const rotaHref = handlesLogistics(me) && (actor.isAdmin || actor.role === "logistics") ? "/logistics/rota/board" : "/print/rota";
   const rotaData = lens === "rota" ? rota.data : null;
   const rotaLegend = lens === "rota" && rotaData && rotaData.duties.length > 0 && (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">

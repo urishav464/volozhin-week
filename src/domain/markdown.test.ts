@@ -113,11 +113,12 @@ describe("markdown-lite", () => {
     const line = (start: string) => lines.find((l) => l.startsWith(start)) ?? "";
     // the header as logistics sees it (nav.ts navFor): «בית» first, the week to read — in their intro since phase 5
     const header = intro(guide, "לצוות הלוגיסטי").find((l) => l.startsWith("- **בראש המסך:**"));
-    expect(header).toContain("בית · אישורים · השבוע · תוצרים · מצגות · זמני זיכרון · מכריכה לכריכה · ידע · עזרה.");
-    // the strip (LogisticsScreen.tsx LOGISTICS_TABS) and the home's three groups (tasks.ts GROUP_TITLE), always all there
-    expect(line("- **«לוגיסטיקה»**")).toContain("בית · הסעות וצוות · תשלומים · ספרים · הדפסות · תורנויות");
+    expect(header).toContain("בית · אישורים · השבוע · תוצרים · ידע · עזרה.");
+    // the five areas and their pages (areas.ts LOGISTICS_AREAS), and the home's five cards, always all there
+    const strip = line("- **«לוגיסטיקה»**");
+    for (const a of ["**מרצים** (בקשות · הסעות · תשלומים)", "**מכינות ותורנויות** (מכינות · קבוצות · תורנויות · לוח השיבוץ · מוצ״ש", "**צוות** (משמרות הצוות)", "**חניכים** (מלווים · מכריכה לכריכה)", "**הדפסות** (הדפסות · מקראה)"]) expect(strip).toContain(a);
     const home = line("- **«בית» — מה נשאר לעשות:**");
-    for (const g of ["**בהתחלה:**", "**כשהתוכן מוכן:**", "**קרוב לשבוע:**", "תמיד שלושתן", "«תאריך השבוע עוד לא נקבע»"]) expect(home).toContain(g);
+    for (const g of ["**מרצים:**", "**מכינות ותורנויות:**", "**חניכים:**", "**הדפסות:**", "תמיד כולם", "«תאריך השבוע עוד לא נקבע»", "«N שיעורים בלי מלווה»", "«נרשמו N מתוך M»"]) expect(home).toContain(g);
     // the four chips (TASK_STATE_LABEL), and the two «לא ידוע» lines (NOT_LOADED, NOT_HERE)
     const states = line("- **כל משימה**");
     for (const w of ["«הושלם»", "«לטיפול»", "«עוד לא התחיל»", "«לא ידוע»", "«לא נטען»", "«לא זמין במחזור הזה»"]) expect(states).toContain(w);
@@ -139,7 +140,7 @@ describe("markdown-lite", () => {
     for (const w of ["«סימון שנשלחה לדפוס»", "«שליחה מחדש»", "«ביטול הסימון»", "«נוספו N קבצים אחרי השליחה — אולי צריך לשלוח שוב»"]) expect(sent).toContain(w);
     // the books' suggestion fills the field only (BookOrder.tsx): no line says any more that nothing is suggested
     expect(guide).not.toContain("והמערכת לא ממלאת מספר");
-    for (const l of [line("- **ספרים:** כמה עותקים להזמין"), line("- **ספרים:** שורה לכל ספר")]) {
+    for (const l of [line("- **ספרים:** כמה עותקים להזמין"), line("- **חניכים ← מכריכה לכריכה:**")]) {
       expect(l).toContain("«הצעה: N»");
       expect(l).toContain("«שמירה»");
     }
@@ -149,7 +150,7 @@ describe("markdown-lite", () => {
     const guide = readFileSync(new URL("../../docs/GUIDE.he.md", import.meta.url), "utf8");
     const head = (who: string) => intro(guide, who).find((l) => l.startsWith("- **בראש המסך:**")) ?? "";
     // the whole header from 1024px, and the row below it — «עוד» for the staff and logistics, none for a trainee
-    expect(head("לצוות המחזור")).toContain("השבוע · ימים · מרצים · אישורים · לוגיסטיקה · תוצרים · מצגות · זמני זיכרון · מכריכה לכריכה · ידע · הגדרות · עזרה.");
+    expect(head("לצוות המחזור")).toContain("השבוע · ימים · מרצים · אישורים · לוגיסטיקה · תוצרים · זמני זיכרון · מכריכה לכריכה · ידע · הגדרות · עזרה.");
     expect(head("לצוות המחזור")).toContain("בשורה רק «השבוע · ימים · מרצים · אישורים», וכל השאר מאחורי «עוד»");
     expect(head("לצוות הלוגיסטי")).toContain("בשורה רק «בית · אישורים · השבוע · תוצרים», וכל השאר מאחורי «עוד»");
     expect(head("לחניכים")).toContain("«היום שלי» · «מרצים» · «השבוע» · «עזרה»");
