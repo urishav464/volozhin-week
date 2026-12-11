@@ -233,7 +233,13 @@ function EscortLinks({ data, week, links, archived, issued, reload }: RowProps) 
   return (
     <Panel title="קישורים למלווים" aside={escorts.length === 1 ? "מלווה אחד/ת" : `${escorts.length} מלווים`}>
       {escorts.length === 0 ? (
-        <p className="text-ink-soft">עוד אין חניכים שמלווים שיעור סגור. משבצים מלווה בלוח של שיעור סגור, בשלב «מלווה».</p>
+        <p className="text-ink-soft">
+          עוד אין חניכים שמלווים שיעור סגור. משבצים מלווים בעמוד{" "}
+          <Link to="/escorts" className="font-bold text-navy underline underline-offset-4 hover:text-navy-800">
+            «מלווים»
+          </Link>
+          .
+        </p>
       ) : (
         <Rows label="קישורים למלווים" head={["מלווה", "שיעורים", "הקישור"]}>
           {escorts.map((r) => (

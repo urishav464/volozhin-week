@@ -7,19 +7,16 @@
 //
 // Who may do what (the database decides; the screen only offers it):
 //   the handler or an admin — «סומן כנשלח»;
-//   any content member or admin — the escort, the sources.
+//   any content member or admin — the sources. The escort is read here only: it is assigned on the escorts' page
+//   (/escorts, src/screens/escorts/).
 import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { DataPort } from "../../data/port";
 import { PRINT_WHENS, readerKind, SOURCES_KINDS, STAGE_LIMITS } from "../../data/stageRules";
-import { dutyNotes, escortLoad, SELF_INTRO_FROM, suggestSelfIntro, ticksOf } from "../../domain/escorts";
+import { dutyNotes, ticksOf } from "../../domain/escorts";
 import { PRINT_WHEN_LABEL, SOURCES_LABEL } from "../../domain/stages";
-import { DAY_NAMES, fmt, fmtRange } from "../../domain/time";
-import { byGender } from "../../domain/names";
-import { type Gender, type PrintWhen, type SourcesKind, type SpeakerContacts, TICK_ITEMS } from "../../domain/types";
+import { type PrintWhen, type SourcesKind, type SpeakerContacts, TICK_ITEMS } from "../../domain/types";
 import { errorMessage } from "../../errors";
-import { SeverityMark } from "../../grid/bits";
-import { escortClashes, ESCORT_MIN_GAP } from "../../rules/warnings";
 import { Button, Field, INPUT } from "../settings/kit";
 import type { Notify } from "../speakers/parts";
 import { MessageComposer } from "./MessageComposer";
@@ -91,62 +88,31 @@ export function MessageStage({ port, speakerId, notify, ...ctx }: StageCtx & { p
 
 // ------------------------------------------------------------------ the escort
 
-/** «2 שיעורים», «שיעור אחד», «עוד לא מלווה». */
-const loadText = (n: number) => (n === 0 ? "עוד לא מלווה" : n === 1 ? "שיעור אחד" : `${n} שיעורים`);
-
-function gapText(gap: number): string {
-  if (gap < 0) return "באותה שעה";
-  if (gap === 0) return "צמוד, בלי הפסקה";
-  return `${gap} דקות ביניהם`;
-}
-
 /**
- * The escort from the edition's roster (with each trainee's load), self-introduction, a note, and the duty notes they
- * will read. Once something is saved it is read first; «עריכה» opens the form, and a save (a new version, a new key)
- * closes it again.
+ * The lesson page's «מלווה» step, read only (the logistics areas, PR A): who escorts, «הצגה עצמית», the note, what the
+ * escorts' list will say and what the escort ticked through their link. The escort is assigned on the escorts' page
+ * (/escorts: the trainees' list, the suggestion, every lesson's escort) — «לשיבוץ המלווים». The step's dot is the
+ * stage's, as before (src/domain/stages.ts).
  */
-export function EscortStage({ week, lesson: l, actor, cmds, busy, act, speakerGender }: StageCtx & { speakerGender: Gender | null }) {
-  const id = useId();
-  const load = useMemo(() => escortLoad(week), [week]);
-  const roster = useMemo(() => [...week.roster].sort((a, b) => a.full_name.localeCompare(b.full_name, "he") || a.id - b.id), [week.roster]);
-  // Nothing saved yet, and the lesson is at night: «הצגה עצמית» is pre-filled as a suggestion — stored only on «שמירה».
-  const fresh = l.escort_roster_id == null && !l.self_intro && l.escort_note == null;
-  const suggested = fresh && suggestSelfIntro(l);
-  const [editing, setEditing] = useState(fresh);
-  const [rosterId, setRosterId] = useState<number | null>(l.escort_roster_id);
-  const [selfIntro, setSelfIntro] = useState(l.self_intro || suggested);
-  const [note, setNote] = useState(l.escort_note ?? "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const nameOf = (rid: number | null) => (rid == null ? null : (week.roster.find((r) => r.id === rid)?.full_name ?? "חניך/ה שנמחק/ה"));
-  const clashes = rosterId != null ? escortClashes(week, l, rosterId) : [];
-  const noteValue = note.trim() || null;
-  const dirty = rosterId !== l.escort_roster_id || selfIntro !== l.self_intro || noteValue !== l.escort_note;
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setProblem(null);
-    await act("escort", () => cmds.setEscort(l.id, l.version, { roster_id: rosterId, self_intro: selfIntro, escort_note: noteValue }), "המלווה נשמר/ה", (code) => {
-      if (code !== "bad_escort" && code !== "bad_value") return false;
-      setProblem(errorMessage(code));
-      return true;
-    });
-  };
-
-  const cancel = () => {
-    setRosterId(l.escort_roster_id);
-    setSelfIntro(l.self_intro);
-    setNote(l.escort_note ?? "");
-    setProblem(null);
-    setEditing(false);
-  };
-
-  // what the escorts' list will say: as saved in the read view, as the form stands in it
-  const dutyList = (intro: boolean, extra: string | null) => {
-    const notes = dutyNotes({ kind: l.kind, self_intro: intro, transport: l.transport, approval: l.approval }, week.edition.settings.duty_phrases);
-    return (
+export function EscortStage({ week, lesson: l }: Pick<StageCtx, "week" | "lesson">) {
+  const name = l.escort_roster_id == null ? null : (week.roster.find((r) => r.id === l.escort_roster_id)?.full_name ?? "חניך/ה שנמחק/ה");
+  // what the escorts' list says beside the note: the instructor's phrases that apply
+  const notes = dutyNotes({ kind: l.kind, self_intro: l.self_intro, transport: l.transport, approval: l.approval }, week.edition.settings.duty_phrases);
+  const tickTimes = ticksOf(week.escortTicks ?? [], l.id);
+  return (
+    <>
+      {name == null && <p data-no-escort className="text-sm font-bold text-ink">עוד לא שובץ/ה מלווה.</p>}
+      <dl aria-label="המלווה" className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <dt className="text-ink-soft">מלווה</dt>
+        <dd data-escort-name>{name ?? "עוד לא שובץ/ה"}</dd>
+        <dt className="text-ink-soft">הצגה עצמית</dt>
+        <dd>{l.self_intro ? "כן" : "לא"}</dd>
+        <dt className="text-ink-soft">הערה למלווה</dt>
+        <dd className="break-words whitespace-pre-line">{l.escort_note ?? "אין"}</dd>
+      </dl>
       <div className="space-y-1">
         <p className="text-sm font-bold">ברשימת המלווים יופיע</p>
-        {notes.length === 0 && !extra ? (
+        {notes.length === 0 && !l.escort_note ? (
           <p className="text-sm text-ink-soft">
             {(week.edition.settings.duty_phrases ?? []).length === 0 ? "עוד אין ניסוחים — בהגדרות ← «תבניות»." : "אין ניסוח שחל על השיעור הזה."}
           </p>
@@ -155,103 +121,23 @@ export function EscortStage({ week, lesson: l, actor, cmds, busy, act, speakerGe
             {notes.map((t, i) => (
               <li key={i}>{t}</li>
             ))}
-            {extra && <li>{extra}</li>}
+            {l.escort_note && <li>{l.escort_note}</li>}
           </ul>
         )}
       </div>
-    );
-  };
-
-  // what the escort ticked through their link (the team only reads it); before the first tick, one quiet line
-  const tickTimes = ticksOf(week.escortTicks ?? [], l.id);
-  const ticks =
-    l.escort_roster_id != null &&
-    (TICK_ITEMS.some((item) => tickTimes[item] != null) ? (
-      <div className="space-y-1">
-        <p className="text-sm font-bold">מה המלווה סימן/ה בקישור</p>
-        <EscortTicksLine week={week} lessonId={l.id} />
-      </div>
-    ) : (
-      <p className="text-sm text-ink-soft">המלווה עוד לא סימן/ה דבר בקישור.</p>
-    ));
-
-  if (!actor.canEdit || !editing) {
-    return (
-      <>
-        <SavedView onEdit={actor.canEdit ? () => setEditing(true) : undefined}>
-          <dt className="text-ink-soft">מלווה</dt>
-          <dd>{nameOf(l.escort_roster_id) ?? "אין"}</dd>
-          <dt className="text-ink-soft">הצגה עצמית</dt>
-          <dd>{l.self_intro ? "כן" : "לא"}</dd>
-        </SavedView>
-        {dutyList(l.self_intro, l.escort_note)}
-        {ticks}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <form onSubmit={(e) => void submit(e)} aria-label="שיבוץ מלווה" className="space-y-3" noValidate>
-        {roster.length === 0 ? (
-          <p className="text-sm text-ink-soft">רשימת החניכים של המחזור ריקה. מוסיפים אותה בהגדרות, בלשונית «חניכים».</p>
+      {/* what the escort ticked through their link (the team only reads it); before the first tick, one quiet line */}
+      {l.escort_roster_id != null &&
+        (TICK_ITEMS.some((item) => tickTimes[item] != null) ? (
+          <div className="space-y-1">
+            <p className="text-sm font-bold">מה המלווה סימן/ה בקישור</p>
+            <EscortTicksLine week={week} lessonId={l.id} />
+          </div>
         ) : (
-          <Field id={`${id}-who`} label="מלווה מרשימת החניכים">
-            <select id={`${id}-who`} value={rosterId ?? ""} onChange={(e) => setRosterId(e.target.value ? Number(e.target.value) : null)} className={INPUT}>
-              <option value="">בלי מלווה</option>
-              {/* an escort deleted from the roster meanwhile stays visible until changed */}
-              {rosterId != null && !roster.some((r) => r.id === rosterId) && <option value={rosterId}>{nameOf(rosterId)}</option>}
-              {roster.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.full_name} · {loadText(load.get(r.id) ?? 0)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        {clashes.length > 0 && (
-          <ul aria-label="שיעורים קרובים של המלווה" className="space-y-1">
-            {clashes.map(({ lesson: o, gap }) => (
-              <li key={o.id} className="flex gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-950 ring-1 ring-amber-200 ring-inset">
-                <SeverityMark severity="warn" className="mt-0.5" />
-                <span>
-                  {nameOf(rosterId)} כבר מלווה ב{DAY_NAMES[o.day]} <bdi>{fmtRange(o.start_min, o.end_min)}</bdi>: {gapText(gap)} (הצעה: לפחות {ESCORT_MIN_GAP} דקות)
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div>
-          <label className="flex min-h-11 cursor-pointer items-center gap-2">
-            <input type="checkbox" checked={selfIntro} onChange={(e) => setSelfIntro(e.target.checked)} className="size-5 accent-navy" />
-            הצגה עצמית: {byGender(speakerGender, "המרצה מציג את עצמו", "המרצה מציגה את עצמה", "המרצה מציג/ה את עצמו/ה")}
-          </label>
-          {suggested && selfIntro && !l.self_intro && (
-            <p className="text-xs text-ink-soft">
-              <b>הצעה:</b> השיעור מ-<bdi>{fmt(SELF_INTRO_FROM)}</bdi> ועד הבוקר, ולכן הסימון מוצע מראש. הוא נשמר רק ב«שמירה».
-            </p>
-          )}
-        </div>
-        <Field id={`${id}-note`} label="הערה למלווה (לא חובה)" hint="בלי מספרי טלפון.">
-          <textarea id={`${id}-note`} rows={2} value={note} maxLength={STAGE_LIMITS.escort_note} onChange={(e) => setNote(e.target.value)} className={`${INPUT} py-2`} aria-describedby={`${id}-note-hint`} />
-        </Field>
-        {problem && <Problem>{problem}</Problem>}
-        <div className="flex flex-wrap gap-2">
-          <Button kind="primary" type="submit" disabled={!dirty} busy={busy === "escort"} busyLabel="שומר…">
-            שמירה
-          </Button>
-          {!fresh && (
-            <Button kind="quiet" onClick={cancel}>
-              ביטול
-            </Button>
-          )}
-        </div>
-      </form>
-      {/* what the form leads to, read only: the escorts' list, and the link's ticks */}
-      <div className="space-y-3 border-t border-line pt-3">
-        {dutyList(selfIntro, noteValue)}
-        {ticks}
-      </div>
+          <p className="text-sm text-ink-soft">המלווה עוד לא סימן/ה דבר בקישור.</p>
+        ))}
+      <Link to="/escorts" className={LINK_BUTTON}>
+        לשיבוץ המלווים ‹
+      </Link>
     </>
   );
 }

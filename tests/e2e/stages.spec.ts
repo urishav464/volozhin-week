@@ -2,8 +2,8 @@
 // the writing grid's panel shows a closed lesson's summary: its five dots, «לדף השיעור», «פעולות נוספות»). Demo build,
 // every width: a payment request saved on the lesson page and approved (and another refused) from «אישורים», the badge
 // counting requests; the summary message (blocked without a template and while the date is TBD, then sent; a change
-// after it raises «לעדכן את המרצה», sending again clears it), an escort with the gap warning (the panel lists it once
-// saved), sources and their dot, a trainee's delete listing the lessons they escort; on «ימים» a closed lesson's next
+// after it raises «לעדכן את המרצה», sending again clears it), an escort with the gap warning — on the escorts' page,
+// the lesson page's step reading it (the panel lists the warning once saved) —, sources and their dot, a trainee's delete listing the lessons they escort; on «ימים» a closed lesson's next
 // step — in the words «המרצים שלי» had — opens its lesson page at that step. Mock build: every stage RPC goes out by the
 // contract's parameter names (tests/sql/stages.test.ts pins them in the database) with the member's own token — the
 // transport as the request's pickup (set_transport_request) and the driver's half (set_transport_driver), never the old
@@ -229,17 +229,24 @@ test.describe("demo build", () => {
 
   test("escorts and sources: each trainee's load, the gap warning before and after saving, the dots; deleting a trainee lists their lessons", async ({ page }, info) => {
     await page.goto(demoUrl());
+    // the lesson page's «מלווה» step reads; the escort is assigned on the escorts' page (the logistics areas, PR A)
     const escort = await lessonPage(page, info, "רביעי", "מרצה 19", "escort");
-    const who = escort.getByLabel("מלווה מרשימת החניכים");
-    await expect(who.locator("option").filter({ hasText: "מלווה לדוגמה ב׳" })).toHaveText("מלווה לדוגמה ב׳ · 2 שיעורים");
-    await who.selectOption({ label: "מלווה לדוגמה ד׳ · 2 שיעורים" }); // a lesson, and Sunday's memorial time as the family's liaison (5ב-2)
-    await expect(escort.getByRole("list", { name: "שיעורים קרובים של המלווה" })).toContainText("צמוד, בלי הפסקה (הצעה: לפחות 30 דקות)");
+    await expect(escort.locator("[data-no-escort]")).toHaveText("עוד לא שובץ/ה מלווה.");
     await expect(escort.getByRole("list", { name: "משהו שחשוב לדעת" })).toHaveCount(0); // no phrases pasted yet
     await expect(escort).toContainText("עוד אין ניסוחים");
-    await escort.getByRole("button", { name: "שמירה", exact: true }).click();
+    await escort.getByRole("link", { name: "לשיבוץ המלווים ‹" }).click();
+    await expect(page).toHaveURL(/\/escorts$/);
+    const row = page.locator("[data-escort-lesson]").filter({ hasText: "פרופ׳ מרצה 19" });
+    const who = row.getByLabel("מלווה", { exact: true });
+    await expect(who.locator("option").filter({ hasText: "מלווה לדוגמה ב׳" })).toHaveText("מלווה לדוגמה ב׳ · 2 שיעורים");
+    await who.selectOption({ label: "מלווה לדוגמה ד׳ · 2 שיעורים" }); // a lesson, and Sunday's memorial time as the family's liaison (5ב-2)
+    await expect(row.getByRole("list", { name: "שיעורים קרובים של המלווה" })).toContainText("צמוד, בלי הפסקה (הצעה: לפחות 30 דקות)");
+    await row.getByRole("button", { name: "שמירה", exact: true }).click();
     await expect(toast(page, "המלווה נשמר/ה")).toBeVisible();
-    await expect(escort).toHaveAttribute("data-state", "done");
     await noSidewaysScroll(page);
+    await row.getByRole("link", { name: /^לדף השיעור/ }).click();
+    await expect(step(page, "escort")).toHaveAttribute("data-state", "done");
+    await expect(step(page, "escort").locator("[data-escort-name]")).toHaveText("מלווה לדוגמה ד׳");
 
     const sources = (await openStep(page, "sources")).getByRole("form", { name: "מקורות", exact: true });
     await sources.getByRole("radio", { name: "מצגת", exact: true }).check();
@@ -327,7 +334,8 @@ test.describe("demo build", () => {
     await expect(slot("מרצה 24")).toContainText("חסר מלווה");
     await slot("מרצה 24").getByRole("link", { name: "לשיעור" }).click();
     await expect(page).toHaveURL(/\/lesson\/\d+\?step=escort$/);
-    await expect(page.locator('[data-page-step="escort"]').getByLabel("מלווה מרשימת החניכים")).toBeVisible();
+    await expect(page.locator('[data-page-step="escort"] [data-no-escort]')).toHaveText("עוד לא שובץ/ה מלווה.");
+    await expect(page.locator('[data-page-step="escort"]').getByRole("link", { name: "לשיבוץ המלווים ‹" })).toBeVisible();
   });
 });
 
@@ -373,12 +381,6 @@ test.describe("mock build", () => {
     ]);
     expect(sb.rpc.get("set_payment")).toEqual([{ p_lesson: seven, p_version: 1, p_pay_amount: 1500, p_transport: "one_way" }]);
 
-    const escort = await openStep(page, "escort");
-    await escort.getByLabel("מלווה מרשימת החניכים").selectOption({ label: "מלווה לדוגמה א׳ · שיעור אחד" });
-    await escort.getByLabel("הערה למלווה (לא חובה)").fill("נתון לדוגמה");
-    await escort.getByRole("button", { name: "שמירה", exact: true }).click();
-    await expect.poll(() => sb.rpc.get("set_escort")).toEqual([{ p_lesson: seven, p_version: 1, p_roster: 1, p_self_intro: false, p_note: "נתון לדוגמה" }]);
-
     const sources = (await openStep(page, "sources")).getByRole("form", { name: "מקורות", exact: true });
     await sources.getByRole("radio", { name: "דף מקורות ומצגת" }).check();
     await sources.getByLabel("קישור למצגת").fill("https://slides.example/demo");
@@ -387,6 +389,14 @@ test.describe("mock build", () => {
     await expect.poll(() => sb.rpc.get("set_sources")).toEqual([
       { p_lesson: seven, p_version: 1, p_kind: "sheet_presentation", p_print_when: "same_day", p_note: null, p_url: "https://slides.example/demo", p_in_reader: false },
     ]);
+
+    // the escort: on the escorts' page now (the lesson page only reads it) — the same set_escort
+    await page.goto(`${mockUrl()}/escorts`);
+    const escort = page.locator(`[data-escort-lesson="${seven}"]`);
+    await escort.getByLabel("מלווה", { exact: true }).selectOption({ label: "מלווה לדוגמה א׳ · שיעור אחד" });
+    await escort.getByLabel("הערה למלווה (לא חובה)").fill("נתון לדוגמה");
+    await escort.getByRole("button", { name: "שמירה", exact: true }).click();
+    await expect.poll(() => sb.rpc.get("set_escort")).toEqual([{ p_lesson: seven, p_version: 1, p_roster: 1, p_self_intro: false, p_note: "נתון לדוגמה" }]);
 
     // an approved transport: the details read one lesson at a time; the staff set the driver's half only
     const one = lessonOf(0, 510);
@@ -524,8 +534,8 @@ test.describe("mock build", () => {
     await expect(msg.getByRole("button", { name: "סומן כנשלח" })).toHaveCount(0);
     await expect(msg.getByRole("link", { name: "WhatsApp" })).toHaveCount(0);
     const escort = await openStep(page, "escort");
-    await expect(escort.getByRole("form", { name: "שיבוץ מלווה" })).toHaveCount(0);
-    await expect(escort).toContainText("אין");
+    await expect(escort.getByRole("form")).toHaveCount(0);
+    await expect(escort.locator("[data-no-escort]")).toHaveText("עוד לא שובץ/ה מלווה.");
     const sources = await openStep(page, "sources");
     await expect(sources.getByRole("form", { name: "מקורות", exact: true })).toHaveCount(0);
     const close = await openStep(page, "close");

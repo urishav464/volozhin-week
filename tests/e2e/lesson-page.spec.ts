@@ -2,8 +2,8 @@
 // סגירה → תשלום והסעה → הודעת סיכום → מקורות ומצגת → מלווה — each step with where it stands and only its own action.
 // Demo build `?as=trainee`, every width: a speaker proposed from their page, the call's «הסכימה», closing — and the page
 // moves on to the payment and the transport, asked for approval with the pickup's address and time, then only where it
-// stands; the sources and the escort; never «איך עבר». A lesson someone else handles reads only; a refused request is
-// asked again. Mock build: «שליחה לאישור» is set_payment, then set_transport_request with the pickup's minute on the
+// stands; the sources and the escort (the step reads it: assigned on /escorts, read back); never «איך עבר». A lesson
+// someone else handles reads only; a refused request is asked again. Mock build: «שליחה לאישור» is set_payment, then set_transport_request with the pickup's minute on the
 // lesson's day, by the contract's parameter names, with the member's token. The reset, phase 5: a closed lesson's
 // «לאתר האורחים» (#guest) under the stepper — never a seventh step —, and «מקורות ומצגת» with its «מצגות» apart (a
 // second file input; a PowerPoint file on the sources' input is refused for what it is); an archive's lesson, at every
@@ -119,12 +119,21 @@ test.describe("demo build — a trainee", () => {
     await sources.getByRole("button", { name: "שמירה", exact: true }).click();
     await expect(toast(page, "המקורות נשמרו")).toBeVisible();
 
-    // the escort, from the trainees' list
+    // the escort: the step reads it; it is assigned on the escorts' page, from the trainees' list — and back here
     const escort = await open(page, "escort");
-    await escort.getByLabel("מלווה מרשימת החניכים").selectOption({ index: 1 });
-    await escort.getByRole("button", { name: "שמירה", exact: true }).click();
+    await expect(escort.locator("[data-no-escort]")).toHaveText("עוד לא שובץ/ה מלווה.");
+    await expect(escort.getByRole("combobox")).toHaveCount(0);
+    const lessonId = /\/lesson\/(\d+)/.exec(page.url())![1];
+    await escort.getByRole("link", { name: "לשיבוץ המלווים ‹" }).click();
+    await expect(page).toHaveURL(/\/escorts$/);
+    const mine = page.locator(`[data-escort-lesson="${lessonId}"]`);
+    await mine.getByLabel("מלווה", { exact: true }).selectOption({ index: 1 });
+    await mine.getByRole("button", { name: "שמירה", exact: true }).click();
     await expect(toast(page, "המלווה נשמר/ה")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/lesson/${lessonId}`));
     await expect(step(page, "escort")).toHaveAttribute("data-state", "done");
+    await expect((await open(page, "escort")).locator("[data-escort-name]")).not.toHaveText("עוד לא שובץ/ה");
 
     // «איך עבר» is after the week, never on this page
     await expect(page.getByText("איך עבר")).toHaveCount(0);
