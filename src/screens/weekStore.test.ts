@@ -62,3 +62,19 @@ describe("v21: the logistics areas' writers — each rule the database's own", (
     }
   });
 });
+
+describe("the review: a logistics delete never undoes what only the admins write", () => {
+  const as = (role: "admin" | "content" | "logistics") => actorIn(me({ memberships: [{ edition_id: 3, role, member_id: 7 }] }), edition());
+  const live = edition();
+
+  it("logistics: not a memorial time's liaison, not a מכריכה לכריכה leader — an admin: any trainee", () => {
+    const none = { memorialLiaison: false, kkLeader: false };
+    expect(mayDeleteRoster(as("logistics"), live, none)).toBe(true);
+    expect(mayDeleteRoster(as("logistics"), live, { memorialLiaison: true, kkLeader: false })).toBe(false);
+    expect(mayDeleteRoster(as("logistics"), live, { memorialLiaison: false, kkLeader: true })).toBe(false);
+    expect(mayDeleteRoster(as("admin"), live, { memorialLiaison: true, kkLeader: true })).toBe(true);
+    expect(mayDeleteRoster(as("content"), live, none)).toBe(false);
+    // without the ties: whether the role may delete at all (the button)
+    expect(mayDeleteRoster(as("logistics"), live)).toBe(true);
+  });
+});

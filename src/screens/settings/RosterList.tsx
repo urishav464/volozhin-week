@@ -4,9 +4,13 @@
 // trainee who escorts lessons leaves those lessons without an escort (the foreign key sets it null), so the
 // confirmation lists them first. It reads and writes through port.settings (the roster's RLS, v21: the edition's admins,
 // content and logistics add and rename, its admins and logistics delete, every member reads) — `canEdit` and
-// `canDelete` only hide what the database would refuse (src/screens/weekStore.tsx mayWriteRoster, mayDeleteRoster).
+// `canDelete` only hide what the database would refuse (src/screens/weekStore.tsx mayWriteRoster, mayDeleteRoster). A
+// trainee who is a memorial time's liaison or a מכריכה לכריכה leader is the admins' alone to delete (`deleteRule`): the
+// confirmation reads both first and, for anyone else, says so in place of «מחיקה». A name never carries a phone or an
+// e-mail (cleanTraineeName ≡ app.roster_guard: `contact_in_text`).
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { EscortedLesson, RosterEntry, SettingsPort } from "../../data/settings";
+import type { RosterTies } from "../weekStore";
 import { escortLoadText } from "../../domain/escorts";
 import { nameKey } from "../../domain/nameKey";
 import { byGender } from "../../domain/names";
@@ -29,6 +33,8 @@ export interface RosterListProps {
   canEdit: boolean;
   /** May delete (mayDeleteRoster): the edition's admins and logistics, «הצעה». Absent: as `canEdit` («הגדרות», the admins'). */
   canDelete?: boolean;
+  /** May delete THIS trainee, given their ties (mayDeleteRoster with them). Absent: yes («הגדרות», the admins'). */
+  deleteRule?: (ties: RosterTies) => boolean;
   /** The panel's title: «רשימת החניכים» in «הגדרות». */
   title?: string;
   /** Beside each name, how many lessons they escort (escortLoad) — the escorts' page. */
@@ -43,7 +49,7 @@ const STATUS: Record<PasteStatus, { label: string; tone: "ok" | "muted" }> = {
   repeat: { label: "כפול בהדבקה", tone: "muted" },
 };
 
-export function RosterList({ port, editionId, notify, clear, wide, canEdit, canDelete = canEdit, title = "רשימת החניכים", loads, onChanged }: RosterListProps) {
+export function RosterList({ port, editionId, notify, clear, wide, canEdit, canDelete = canEdit, deleteRule, title = "רשימת החניכים", loads, onChanged }: RosterListProps) {
   const id = useId();
   const [list, setList] = useState<RosterEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -69,7 +75,7 @@ export function RosterList({ port, editionId, notify, clear, wide, canEdit, canD
   if (failed) return <LoadError onRetry={() => void load()} />;
   if (!list) return <Loading />;
   const shown = list.filter((r) => !filter.trim() || r.name_key.includes(nameKey(filter)));
-  const item = { port, editionId, notify, clear, wide, canEdit, canDelete, loads, onChanged: changed };
+  const item = { port, editionId, notify, clear, wide, canEdit, canDelete, deleteRule, loads, onChanged: changed };
   return (
     <Panel title={title} aside={<span aria-live="polite">{list.length === 1 ? "חניך/ה אחד/ת" : `${list.length} חניכים`}</span>}>
       {list.length === 0 ? (
@@ -210,26 +216,35 @@ function PasteNames({ port, editionId, existing, notify, clear, onAdded }: { por
   );
 }
 
-function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, canDelete, loads, onChanged }: Omit<RosterListProps, "title"> & { r: RosterEntry; onChanged: () => Promise<void> }) {
+function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, canDelete, deleteRule, loads, onChanged }: Omit<RosterListProps, "title"> & { r: RosterEntry; onChanged: () => Promise<void> }) {
   const { busy, run } = useRunner(notify, clear);
   const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
   // «ביטול» takes the confirm (and its focus) away: the row's «מחיקה» takes it back — on a phone, where «מחיקה» is in the
   // edit form the cancel closes, «עריכה», which holds it
   const focusBack = useFocusBack();
-  /** The lessons this trainee escorts — read when the delete is asked for, shown before it is confirmed. */
-  const [escorted, setEscorted] = useState<EscortedLesson[] | null>(null);
+  /**
+   * The lessons this trainee escorts and whether they lead a מכריכה לכריכה group — read when the delete is asked for, shown
+   * before it is confirmed (a read that fails says nothing: the database still refuses what it must).
+   */
+  const [ties, setTies] = useState<{ escorted: EscortedLesson[]; kkLeader: boolean } | null>(null);
   useEffect(() => {
     if (mode !== "delete") return;
     let live = true;
-    setEscorted(null);
-    port.rosterEscorts(editionId, r.id).then(
-      (list) => live && setEscorted(list),
-      () => live && setEscorted([]),
+    setTies(null);
+    void Promise.all([port.rosterEscorts(editionId, r.id).catch(() => []), port.rosterLeadsKk(editionId, r.id).catch(() => false)]).then(
+      ([escorted, kkLeader]) => live && setTies({ escorted, kkLeader }),
     );
     return () => {
       live = false;
     };
   }, [mode, port, editionId, r.id]);
+  const escorted = ties?.escorted ?? null;
+  const liaison = !!escorted?.some((l) => l.kind === "memorial");
+  const blocked = ties != null && !!deleteRule && !deleteRule({ memorialLiaison: liaison, kkLeader: ties.kkLeader });
+  const backFromDelete = () => {
+    setMode("view");
+    focusBack.back(wide || !canEdit ? "delete" : "edit");
+  };
   const [name, setName] = useState(r.full_name);
   const [gender, setGender] = useState<Gender | null>(r.gender);
   const [problem, setProblem] = useState<string | null>(null);
@@ -241,7 +256,7 @@ function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, canDelet
     e.preventDefault();
     setProblem(null);
     const ok = await run("save", () => port.updateRoster(r.id, { full_name: name, gender }), "נשמר", (code) => {
-      if (code !== "roster_exists" && code !== "name_required") return false;
+      if (code !== "roster_exists" && code !== "name_required" && code !== "contact_in_text") return false;
       setProblem(errorMessage(code));
       return true;
     });
@@ -297,6 +312,27 @@ function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, canDelet
       />
     );
   }
+  if (canDelete && mode === "delete" && blocked) {
+    // a memorial time's liaison or a מכריכה לכריכה leader: the admins' to set, so the admins' to delete — said, not offered
+    const why = [liaison && "מלווה של זמן זיכרון", ties.kkLeader && "מעביר/ה במכריכה לכריכה"].filter(Boolean).join(" ו");
+    return (
+      <Row
+        wide={wide}
+        cells={cells}
+        labelled={!!loads}
+        editing={
+          <div role="group" aria-label="אישור" data-roster-delete-blocked className="rounded-xl border border-sand bg-sand-soft p-3">
+            <p className="mb-2 text-sm text-ink">
+              את <b>{r.full_name}</b> מוחק/ת רק המדריך/ה: {why}.
+            </p>
+            <Button onClick={backFromDelete} autoFocus>
+              חזרה
+            </Button>
+          </div>
+        }
+      />
+    );
+  }
   if (canDelete && mode === "delete") {
     return (
       <Row
@@ -324,15 +360,17 @@ function RosterItem({ r, port, editionId, notify, clear, wide, canEdit, canDelet
                     </span>
                   </span>
                 ) : null}
+                {ties?.kkLeader && (
+                  <span className="mt-1 block">
+                    {byGender(r.gender, "הוא מעביר", "היא מעבירה", "הוא/היא מעביר/ה")} קבוצה במכריכה לכריכה, {byGender(r.gender, "ויוסר", "ותוסר", "ויוסר/תוסר")} ממנה.
+                  </span>
+                )}
               </>
             }
             confirm="מחיקה"
-            busy={busy === "delete" || escorted == null}
+            busy={busy === "delete" || ties == null}
             onConfirm={() => void remove()}
-            onCancel={() => {
-              setMode("view");
-              focusBack.back(wide || !canEdit ? "delete" : "edit");
-            }}
+            onCancel={backFromDelete}
           />
         }
       />

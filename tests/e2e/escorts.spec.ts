@@ -3,7 +3,8 @@
 // «שיעור → מלווה» and «אישור» (set_escort lesson by lesson; nothing left to suggest after), one lesson's escort changed
 // by hand — a clashing choice said before it is saved —, and the lesson page's «מלווה» step reading it, with its link
 // back here; a lesson with none says so. Who writes (schema v21): the instructor everything; a trainee (content) the
-// escorts and the list's names but never a delete; logistics the escorts and the list, its deletes too («הצעה»).
+// escorts and the list's names but never a delete; logistics the escorts and the list, its deletes too («הצעה») — but
+// never a memorial time's liaison or a מכריכה לכריכה leader (the permissions review: said in place of «מחיקה»).
 // Synthetic names only («חניך/ה לדוגמה», «מלווה לדוגמה»).
 import { expect, type Page, test } from "@playwright/test";
 import { demoWeek } from "../../src/data/demoWeek";
@@ -136,6 +137,18 @@ test.describe("demo build — who writes (v21)", () => {
     const suggestion = page.getByRole("region", { name: "הצעת שיבוץ" });
     await suggestion.getByRole("button", { name: "אישור ההצעה" }).click();
     await expect(toast(page, /^(נשמרו \d+ שיבוצים|נשמר שיבוץ אחד)/)).toBeVisible();
+
+    // a memorial time's liaison (ד׳, Sunday's) and a מכריכה לכריכה leader (ה׳): the instructor's alone to delete — said,
+    // never offered (the permissions review: the database refuses logistics both)
+    for (const [who, why] of [["מלווה לדוגמה ד׳", "מלווה של זמן זיכרון"], ["מלווה לדוגמה ה׳", "מעביר/ה במכריכה לכריכה"]] as const) {
+      if (!wide) await names(page, wide).getByRole("button", { name: `עריכת ${who}` }).click();
+      await names(page, wide).getByRole("button", { name: `מחיקת ${who}` }).click();
+      const blocked = names(page, wide).locator("[data-roster-delete-blocked]");
+      await expect(blocked).toContainText(`את ${who} מוחק/ת רק המדריך/ה: ${why}.`);
+      await expect(names(page, wide).getByRole("button", { name: "מחיקה", exact: true })).toHaveCount(0);
+      await blocked.getByRole("button", { name: "חזרה" }).click();
+      await expect(blocked).toHaveCount(0);
+    }
 
     // the list: pasted, renamed, deleted
     await page.getByText("+ הדבקת שמות").click();

@@ -574,6 +574,9 @@ the heading the paragraph names.
   sign-up link's rows. The twins: `Engine.requireEscortWriter` / `requireKkRegistrar` / `links()`, `DemoSettings`
   `mayWriteRoster` / `mayDeleteRoster`. The browser: `mayAssignEscorts`, `mayWriteRoster`, `mayDeleteRoster`,
   `mayRegisterKk` beside `actorIn` (`src/screens/weekStore.tsx`), used by the escorts' page, `RosterList` (`canEdit`,
-  `canDelete`), `SignupPanel` (`registrar`; `SignupLink.tsx` issues, replaces and revokes the sign-up link in the panel,
-  `settings/linkParts.tsx` shared with LinksTab) and `GroupCard`'s sign-ups. Tests: `tests/sql/v21.test.ts`,
+  `canDelete`, `deleteRule` — a memorial time's liaison or a kk leader is the admins' to delete: `rosterEscorts`' `kind`,
+  `rosterLeadsKk`), `SignupPanel` (`registrar`; `SignupLink.tsx` issues, replaces and revokes the sign-up link in the panel,
+  `settings/linkParts.tsx` shared with LinksTab) and `GroupCard`'s sign-ups. After the purge (`purged_at`) no window, no
+  placing, no link of any scope (`archived`). A name never carries a contact: `app.roster_guard` ≡ `cleanTraineeName`
+  (`src/settings/validate.ts`). Tests: `tests/sql/v21.test.ts`,
   `tests/parity/scenariosV21.ts`, `src/data/demoV21.test.ts`; CONTRACT «v21».

@@ -162,9 +162,21 @@ export function mayWriteRoster(actor: Actor, edition: Edition): boolean {
   return actor.memberId !== -1 && (actor.isAdmin || liveEdition(edition));
 }
 
-/** Deletes a trainee — roster_delete («הצעה»): an admin, or logistics while live; never content. */
-export function mayDeleteRoster(actor: Actor, edition: Edition): boolean {
-  return actor.memberId !== -1 && (actor.isAdmin || (actor.role === "logistics" && liveEdition(edition)));
+/** What deleting a trainee would undo that only an admin writes: a memorial time's liaison, a מכריכה לכריכה leader. */
+export interface RosterTies {
+  memorialLiaison: boolean;
+  kkLeader: boolean;
+}
+
+/**
+ * Deletes a trainee — roster_delete («הצעה»): an admin; or logistics while live, of a trainee who is neither a memorial
+ * time's liaison nor a מכריכה לכריכה leader (both the admins' to set, which the delete would undo); never content.
+ * Without `ties`: whether the role may delete at all (the button; the confirmation asks the ties).
+ */
+export function mayDeleteRoster(actor: Actor, edition: Edition, ties?: RosterTies): boolean {
+  if (actor.memberId === -1) return false;
+  if (actor.isAdmin) return true;
+  return actor.role === "logistics" && liveEdition(edition) && !ties?.memorialLiaison && !ties?.kkLeader;
 }
 
 /**

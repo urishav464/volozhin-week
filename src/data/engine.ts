@@ -1700,14 +1700,16 @@ export class Engine {
 
   /**
    * public.issue_link: an admin of the edition — the sign-up link (v21) a kk registrar too, decided before anything about
-   * the scope; the live link of the same subject is revoked (replace); the token comes back once.
+   * the scope; an archive, archived or purged edition none (`archived`); the live link of the same subject is revoked
+   * (replace); the token comes back once.
    */
   issueLink(scope: LinkScope, subjectId: number | null = null): IssuedLink {
     return this.tx(() => {
       if (scope === "kk_signup") this.requireKkRegistrar();
       else this.requireEditionAdmin();
       const e = this.week.edition;
-      if (e.kind === "archive" || e.status === "archived") fail("archived");
+      // purged (v21, the review): the purge revoked every link — none issued again, to anyone
+      if (e.kind === "archive" || e.status === "archived" || e.purged_at != null) fail("archived");
       if (!LINK_SCOPES.includes(scope)) fail("bad_value");
       if (scope === "escort") {
         if (subjectId == null || !this.week.roster.some((r) => r.id === subjectId)) fail("bad_escort");
@@ -2514,10 +2516,14 @@ export class Engine {
     if (this.archivedEdition() && !this.isAdmin()) fail("archived");
   }
 
-  /** app.require_kk_registrar (v21): the window, placing, the sign-up link — an admin, or logistics while live; content `forbidden`. */
+  /**
+   * app.require_kk_registrar (v21): the window, placing, the sign-up link — an admin, or logistics while live; content
+   * `forbidden`; an edition purged of its private data `archived` for everyone (the review).
+   */
   private requireKkRegistrar() {
     if (this.actor.role !== "admin" && this.actor.role !== "logistics") fail("forbidden");
     if (this.archivedEdition() && !this.isAdmin()) fail("archived");
+    if (this.week.edition.purged_at != null) fail("archived");
   }
 
   private transportKey(lessonId: number): string {

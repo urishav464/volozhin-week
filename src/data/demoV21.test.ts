@@ -121,4 +121,43 @@ describe("v21 in the demo", () => {
     const kkLink = (await old.links.list(1)).find((l) => l.scope === "kk_signup")!;
     expect(await code(old.links.revoke(kkLink.id))).toBe("archived");
   });
+
+  it("the review: after the purge no window and no link — logistics, the edition's admin, a global admin", async () => {
+    const l = logistics();
+    l.engine(1).week.edition.purged_at = new Date().toISOString();
+    expect(await code(l.kk.setWindow(1, new Date(Date.now() - 3_600_000).toISOString(), new Date(Date.now() + 400 * 86_400_000).toISOString()))).toBe("archived");
+    expect(await code(l.links.issue(1, "kk_signup"))).toBe("archived");
+    const group = (await l.kk.load(1)).groups[0];
+    const free = (await l.loadWeek(1)).roster[0];
+    expect(await code(l.kk.place(group.id, free.id))).toBe("archived");
+    const admin = new DemoPort();
+    admin.engine(1).week.edition.purged_at = new Date().toISOString();
+    for (const scope of ["kk_signup", "schedule"] as const) expect(await code(admin.links.issue(1, scope)), scope).toBe("archived");
+    expect(await code(admin.links.issue(1, "escort", free.id))).toBe("archived");
+    expect(await code(admin.kk.setWindow(1, null, null))).toBe("archived");
+  });
+
+  it("the review: logistics never delete a memorial time's liaison or a מכריכה לכריכה leader — the instructor does", async () => {
+    for (const make of [logistics, () => new DemoPort()]) {
+      const port = make();
+      const week = await port.loadWeek(1);
+      const kk = await port.kk.load(1);
+      const leader = kk.leaders.find((x) => x.roster_id != null)!.roster_id!;
+      const memorial = port.engine(1).week.lessons.find((l) => l.kind === "memorial")!;
+      const liaison = week.roster.find((r) => r.id !== leader && !kk.signups.some((x) => x.roster_id === r.id))!.id;
+      memorial.escort_roster_id = liaison;
+      const want = make === logistics ? "forbidden" : "ok";
+      expect(await code(port.settings.deleteRoster(leader)), "leader").toBe(want);
+      expect(await code(port.settings.deleteRoster(liaison)), "liaison").toBe(want);
+    }
+  });
+
+  it("the review: a name never carries a phone or an e-mail (contact_in_text) — added or renamed", async () => {
+    for (const port of [logistics(), trainee(), new DemoPort()]) {
+      const s = port.settings;
+      expect(await code(s.addRoster(1, [{ full_name: "חניך/ה לבדיקה 000-000-0071", gender: null }]))).toBe("contact_in_text");
+      const any = (await s.roster(1))[0];
+      expect(await code(s.updateRoster(any.id, { full_name: "someone＠example.org" }))).toBe("contact_in_text");
+    }
+  });
 });

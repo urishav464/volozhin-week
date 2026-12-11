@@ -9,6 +9,9 @@
 //     (app.require_kk_registrar); building the groups stays the admins';
 //   * the sign-up link — issue_link / revoke_link with scope kk_signup — the registrars too, and they read that link's
 //     row (never its hash); an escort's and the schedule's links stay the admins'.
+// The permissions review (the second commit): after the purge no window and no link, for anyone; logistics never delete
+// a memorial time's liaison or a מכריכה לכריכה leader (both the admins' to set); a trainee's name never carries a phone
+// or an e-mail (app.roster_guard, contact_in_text — whoever writes it).
 // Synthetic only.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
@@ -55,6 +58,9 @@ describe("v21", () => {
   let db: pg.Client;
   const ed = {} as Record<Kind, number>;
   const fx = {} as Record<Kind, Fixture>;
+  /** A real edition whose week is over and whose private data was purged (the global admin's purge_edition_private). */
+  const purged = { ed: 0, group: 0, trainee: 0, kkToken: "a-kk-token-of-the-purged-week" };
+  const P = (role: Role) => `${role}.purged@example.org`;
 
   /** One transaction, always rolled back: each statement as the owner or a Google member, under its own savepoint. */
   async function inTx<T>(fn: (run: Run) => Promise<T>): Promise<T> {
@@ -127,6 +133,17 @@ describe("v21", () => {
         escortLink: await link("escort", t1, "an-escort-token-for-the-test"),
       };
     }
+    // the purged week: over ten days ago, its sign-up link live until the purge revoked it
+    purged.ed = await id("insert into public.editions (label, start_date, first_day_from) values ('שבוע שעבר', (now() at time zone 'Asia/Jerusalem')::date - 10, 510) returning id");
+    for (const role of ROLES) await db.query("insert into public.members (email, display_name, role, edition_id) values ($1, $1, $2, $3)", [P(role), role, purged.ed]);
+    purged.trainee = await id("insert into public.roster (edition_id, full_name) values ($1, 'חניך/ה לבדיקה 9') returning id", [purged.ed]);
+    purged.group = await id("insert into public.kk_groups (edition_id, title, place, capacity) values ($1, 'ספר לבדיקה', 'מקום לבדיקה', 5) returning id", [purged.ed]);
+    await db.query("insert into public.share_links (edition_id, scope, token_hash, expires_at) values ($1, 'kk_signup', extensions.digest($2, 'sha256'), now() + interval '30 days')", [purged.ed, purged.kkToken]);
+    await db.query("begin");
+    await db.query("set local role authenticated");
+    await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(google(ADMIN))]);
+    await db.query("select public.purge_edition_private($1, 'שבוע שעבר')", [purged.ed]);
+    await db.query("commit");
   });
 
   afterAll(async () => {
@@ -333,6 +350,91 @@ describe("v21", () => {
     });
   });
 
+  describe("the review: after the purge, no window and no link — for anyone", () => {
+    it("is purged and not archived: the purge revoked its sign-up link", async () => {
+      expect((await db.query("select status, purged_at is not null as purged from public.editions where id = $1", [purged.ed])).rows).toEqual([{ status: "planning", purged: true }]);
+      expect((await db.query("select count(*)::int as n from public.share_links where edition_id = $1 and revoked_at is null", [purged.ed])).rows[0].n).toBe(0);
+    });
+
+    it("the registration — the window, placing, unplacing, the sign-up link — `archived` for logistics, the edition's admin and a global admin", async () => {
+      for (const who of [P("logistics"), P("admin"), ADMIN]) {
+        expect(await once(who, "select public.kk_set_window($1, now() - interval '1 hour', now() + interval '400 days')", [purged.ed]), who).toBe("archived");
+        expect(await once(who, "select public.issue_link($1, 'kk_signup')", [purged.ed]), who).toBe("archived");
+        expect(await once(who, "select public.kk_place($1, $2)", [purged.group, purged.trainee]), who).toBe("archived");
+        expect(await once(who, "select public.kk_unplace($1, $2)", [purged.ed, purged.trainee]), who).toBe("archived");
+      }
+      // content: never theirs — told so first
+      expect(await once(P("content"), "select public.issue_link($1, 'kk_signup')", [purged.ed])).toBe("forbidden");
+    });
+
+    it("issue_link of every scope: `archived` for the edition's admin and a global admin — the escort's and the schedule's links too", async () => {
+      for (const who of [P("admin"), ADMIN]) {
+        expect(await once(who, "select public.issue_link($1, 'schedule')", [purged.ed]), who).toBe("archived");
+        expect(await once(who, "select public.issue_link($1, 'escort', $2)", [purged.ed, purged.trainee]), who).toBe("archived");
+      }
+      expect(await once(P("logistics"), "select public.issue_link($1, 'schedule')", [purged.ed])).toBe("forbidden");
+    });
+
+    it("so the sign-up form stays shut: the revoked link opens nothing", async () => {
+      await inTx(async (run) => {
+        await run("owner", "set local role anon");
+        expect(await code(run("owner", "select public.kk_form($1)", [purged.kkToken]))).toBe("link_invalid");
+      });
+    });
+  });
+
+  describe("the review: a logistics delete never undoes what only the admins write", () => {
+    const L = () => member("live", "logistics");
+    const A = () => member("live", "admin");
+    const remove = (run: Run, who: string, trainee: number) => run(who, "delete from public.roster where id = $1 returning id", [trainee]);
+
+    it("a memorial time's liaison: logistics delete nothing (the slot keeps its liaison); the edition's admin deletes", async () => {
+      await inTx(async (run) => {
+        await run("owner", "update public.lessons set escort_roster_id = $2 where id = $1", [fx.live.memorial, fx.live.t2]);
+        expect((await remove(run, L(), fx.live.t2)).rowCount).toBe(0);
+        expect((await run("owner", "select escort_roster_id from public.lessons where id = $1", [fx.live.memorial])).rows.map((r) => Number(r.escort_roster_id))).toEqual([fx.live.t2]);
+        expect((await remove(run, A(), fx.live.t2)).rowCount).toBe(1);
+        expect((await run("owner", "select escort_roster_id from public.lessons where id = $1", [fx.live.memorial])).rows).toEqual([{ escort_roster_id: null }]);
+      });
+    });
+
+    it("a מכריכה לכריכה leader: logistics delete nothing (the group keeps its leader); the edition's admin deletes", async () => {
+      await inTx(async (run) => {
+        await run("owner", "insert into public.kk_leaders (group_id, kind, roster_id) values ($1, 'trainee', $2)", [fx.live.group, fx.live.t2]);
+        expect((await remove(run, L(), fx.live.t2)).rowCount).toBe(0);
+        expect((await run("owner", "select count(*)::int as n from public.kk_leaders where roster_id = $1", [fx.live.t2])).rows[0].n).toBe(1);
+        expect((await remove(run, A(), fx.live.t2)).rowCount).toBe(1);
+        expect((await run("owner", "select count(*)::int as n from public.kk_leaders where roster_id = $1", [fx.live.t2])).rows[0].n).toBe(0);
+      });
+    });
+
+    it("anyone else's ties stay logistics' to take: an escort of a lesson, a sign-up — and a liaison of ANOTHER trainee is no tie", async () => {
+      await inTx(async (run) => {
+        await run("owner", "update public.lessons set escort_roster_id = $2 where id = $1", [fx.live.memorial, fx.live.t2]);
+        // t1 escorts a lesson (not a memorial time) and is signed up for the week
+        expect((await remove(run, L(), fx.live.t1)).rowCount).toBe(1);
+      });
+    });
+  });
+
+  describe("the review: a trainee's name never carries a phone or an e-mail", () => {
+    const bad = ["חניך/ה לבדיקה 000-000-0071", "someone@example.org", "חניך/ה לבדיקה +972-00-000-0073"];
+
+    it("insert and rename refused (contact_in_text) for every role that writes, a global admin and the owner too", async () => {
+      for (const who of [...ROLES.map((r) => member("live", r)), ADMIN, "owner"]) {
+        for (const name of bad) {
+          expect(await once(who, "insert into public.roster (edition_id, full_name) values ($1, $2)", [ed.live, name]), `${who} · ${name}`).toBe("contact_in_text");
+          expect(await once(who, "update public.roster set full_name = $2 where id = $1", [fx.live.t2, name]), `${who} · ${name}`).toBe("contact_in_text");
+        }
+      }
+    });
+
+    it("a name with a number that is no phone is a name", async () => {
+      expect(await once(member("live", "content"), "insert into public.roster (edition_id, full_name) values ($1, 'חניך/ה בן 18')", [ed.live])).toBe("ok");
+      expect(await once(member("live", "logistics"), "update public.roster set full_name = 'חניך/ה לבדיקה 3' where id = $1", [fx.live.t2])).toBe("ok");
+    });
+  });
+
   describe("the catalog", () => {
     it("is v21; no new SECURITY DEFINER function for a browser; the two helpers in app, not executable by any API role, their search_path pinned", async () => {
       expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(21);
@@ -345,6 +447,15 @@ describe("v21", () => {
       expect(helpers).toEqual([
         { proname: "require_escort_writer", prosecdef: true, cfg: "search_path=\"\"", auth: false, anon: false },
         { proname: "require_kk_registrar", prosecdef: true, cfg: "search_path=\"\"", auth: false, anon: false },
+      ]);
+      // the review: the roster's guard — a trigger function in app, definer, its search_path pinned, no API role's to run
+      expect((await db.query(
+        `select p.prosecdef, coalesce(array_to_string(p.proconfig, ','), '') as cfg, has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth,
+                has_function_privilege('anon', p.oid, 'EXECUTE') as anon
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname = 'roster_guard'`,
+      )).rows).toEqual([{ prosecdef: true, cfg: "search_path=\"\"", auth: false, anon: false }]);
+      expect((await db.query("select tgname, pg_get_triggerdef(oid) as d from pg_trigger where tgrelid = 'public.roster'::regclass and not tgisinternal")).rows).toEqual([
+        { tgname: "roster_guard", d: "CREATE TRIGGER roster_guard BEFORE INSERT OR UPDATE ON public.roster FOR EACH ROW EXECUTE FUNCTION app.roster_guard()" },
       ]);
       // kk_locked_group: one signature (the boolean one dropped)
       expect((await db.query("select pg_get_function_identity_arguments(p.oid) as a from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname = 'kk_locked_group'")).rows)

@@ -5,10 +5,12 @@
 // edition its admins' alone. Every step pinned (`is`), so a twin that agrees with the other on a WRONG answer still
 // fails. (The roster's RLS has no engine twin here: DemoSettings ≡ the policies, src/data/demoV21.test.ts and
 // tests/sql/v21.test.ts.) Synthetic only.
+import { addDays, israelDate } from "../../src/domain/israelTime";
 import type { Step } from "./fixture";
 
 const NOW = Date.now();
 const isoIn = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
+const dateIn = (days: number) => addDays(israelDate(new Date(NOW).toISOString()), days);
 
 export const V21: Record<string, Step[]> = {
   "v21 escorts: logistics assign — an archived edition's admins alone": [
@@ -66,5 +68,23 @@ export const V21: Record<string, Step[]> = {
     { as: "E", kkPlace: "א", trainee: "חניך/ה רביעי/ת לדוגמה", is: "ok" },
     { as: "E", revoke: "k3", is: "ok" },
     { as: "E", kkWindow: [null, null], is: "ok" },
+  ],
+
+  // the permissions review: the purge revoked every link — nobody opens a window or issues a link after it (`archived`)
+  "v21 after the purge: no window, no placing, no link — logistics, the edition's admin, a global admin": [
+    { as: "E", kkAdd: "א", fields: { title: "ספר א", place: "הדשא", capacity: 3 }, is: "ok" },
+    { as: "L", issue: "kk_signup", name: "k", is: "ok" },
+    { startDate: dateIn(-6) },
+    { as: "admin", purge: "בדיקת התאמה" },
+    { anon: "kkForm", token: "k" },
+    { as: "L", kkWindow: [isoIn(-1), isoIn(400)], is: "archived" },
+    { as: "L", issue: "kk_signup", name: "x", is: "archived" },
+    { as: "L", kkPlace: "א", trainee: "חניך/ה רביעי/ת לדוגמה", is: "archived" },
+    { as: "E", kkWindow: [null, null], is: "archived" },
+    { as: "E", issue: "kk_signup", name: "x", is: "archived" },
+    { as: "E", issue: "schedule", name: "x", is: "archived" },
+    { as: "admin", issue: "escort", trainee: "חניכה לדוגמה", name: "x", is: "archived" },
+    { as: "A", issue: "kk_signup", name: "x", is: "forbidden" }, // content: never theirs, told so first
+    { anon: "kkForm", token: "k" },
   ],
 };

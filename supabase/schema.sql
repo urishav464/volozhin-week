@@ -1495,10 +1495,14 @@ create table if not exists public.roster (
 -- (neither an imported archive nor archived: app.require_editor's rule);
 -- deleting — an admin, or its logistics members while it is live («הצעה»:
 -- deleting a trainee takes their escorting (on delete set null), their sign-up
--- and their leading of a מכריכה לכריכה group with them). The column grants (at
--- the end) are as they were: edition_id, full_name, gender — never the key, and
--- never a row moved to another edition. Inline, as the browser's role runs a
--- policy: no app.* function of its own for that role to execute.
+-- and their leading of a מכריכה לכריכה group with them) — and logistics never a
+-- trainee who is a memorial time's liaison or a מכריכה לכריכה leader: both are
+-- the admins' to set, and the delete would undo them (the permissions review).
+-- The column grants (at the end) are as they were: edition_id, full_name, gender
+-- — never the key, and never a row moved to another edition. Inline, as the
+-- browser's role runs a policy: no app.* function of its own for that role to
+-- execute (the lessons and the leaders it reads are the edition's team's to
+-- read). A name never carries a phone or an e-mail (app.roster_guard, below).
 alter table public.roster enable row level security;
 drop policy if exists roster_read on public.roster;
 create policy roster_read on public.roster for select to authenticated using (app.can_see_edition(edition_id));
@@ -1517,11 +1521,26 @@ create policy roster_update on public.roster for update to authenticated
     app.my_role(edition_id) = 'admin'
     or (app.my_role(edition_id) in ('content', 'logistics')
         and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
-drop policy if exists roster_delete on public.roster;
-create policy roster_delete on public.roster for delete to authenticated using (
-  app.my_role(edition_id) = 'admin'
-  or (app.my_role(edition_id) = 'logistics'
-      and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
+drop policy if exists roster_delete on public.roster;   -- created again after the kk tables (it reads kk_leaders), below
+
+-- A trainee's name never carries a phone or an e-mail (the permissions review):
+-- since v21 content and logistics write the list over the API too, past the
+-- browser's cleaner (cleanTraineeName — hasContact, app.has_contact's twin), and
+-- anon reads these names (the sign-up form, an escort's page). Whoever writes —
+-- the owner too — `contact_in_text`. A trigger function only: no API role may
+-- execute it. (app.has_contact is defined with the import's helpers, below; a
+-- trigger resolves it when it runs.)
+create or replace function app.roster_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if app.has_contact(new.full_name) then perform app.refuse('contact_in_text'); end if;
+    return new;
+  end
+  $$;
+drop trigger if exists roster_guard on public.roster;
+create trigger roster_guard before insert or update on public.roster
+  for each row execute function app.roster_guard();
 
 -- ------------------------------------------------------------- rooms
 
@@ -3606,6 +3625,16 @@ create index if not exists kk_leaders_group on public.kk_leaders (group_id);
 create unique index if not exists kk_leaders_trainee on public.kk_leaders (roster_id) where roster_id is not null;
 alter table public.kk_leaders enable row level security;
 
+-- The roster's delete policy (v21; the rule is told with the roster's other
+-- policies, above): here, once kk_leaders exists for it to read.
+drop policy if exists roster_delete on public.roster;
+create policy roster_delete on public.roster for delete to authenticated using (
+  app.my_role(edition_id) = 'admin'
+  or (app.my_role(edition_id) = 'logistics'
+      and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')
+      and not exists (select 1 from public.lessons l where l.escort_roster_id = roster.id and l.kind = 'memorial')
+      and not exists (select 1 from public.kk_leaders k where k.roster_id = roster.id)));
+
 -- One book a week: one sign-up per trainee per edition.
 create table if not exists public.kk_signups (
   id         bigint generated always as identity primary key,
@@ -4298,7 +4327,10 @@ create or replace function public.schedule_view(p_token text) returns jsonb
 -- archive nor archived). Not a member → `not_member`; content → `forbidden`;
 -- logistics of an archive or archived edition → `archived`. (The same rule as
 -- app.require_logistics, the book orders' — kept apart, so a change to one is
--- not a change to the other.) Building the groups stays the admins'.
+-- not a change to the other.) Building the groups stays the admins'. An edition
+-- whose private data was purged (purged_at) → `archived` for everyone, its admins
+-- and a global admin too: the purge revoked the sign-up link «so it never opens
+-- again» (public/privacy.html), and a new window or link would open the names.
 create or replace function app.require_kk_registrar(p_edition bigint) returns void
   language plpgsql stable security definer set search_path = ''
   as $$
@@ -4311,6 +4343,7 @@ create or replace function app.require_kk_registrar(p_edition bigint) returns vo
     if v_ed.id is null then perform app.refuse('not_member'); end if;
     if v_role not in ('admin', 'logistics') then perform app.refuse('forbidden'); end if;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
+    if v_ed.purged_at is not null then perform app.refuse('archived'); end if;
   end
   $$;
 
@@ -4320,7 +4353,9 @@ create or replace function app.require_kk_registrar(p_edition bigint) returns vo
 -- a trainee of the edition (`bad_escort`); the others name nobody. A link that
 -- would already be expired (the week is over, the window closed) → `link_past`.
 -- Who: an admin of the edition; the sign-up link (v21) a kk registrar too —
--- decided before anything about the scope is said.
+-- decided before anything about the scope is said. An edition purged of its
+-- private data (purged_at, v21) issues no link of any scope, to anyone (`archived`):
+-- the purge revoked them all.
 create or replace function public.issue_link(p_edition bigint, p_scope text, p_subject bigint default null) returns jsonb
   language plpgsql security definer set search_path = ''
   as $$
@@ -4332,7 +4367,7 @@ create or replace function public.issue_link(p_edition bigint, p_scope text, p_s
   begin
     if p_scope = 'kk_signup' then perform app.require_kk_registrar(p_edition); else perform app.require_edition_admin(p_edition); end if;
     select * into v_ed from public.editions where id = p_edition for update;   -- two admins at once queue up
-    if v_ed.kind = 'archive' or v_ed.status = 'archived' then perform app.refuse('archived'); end if;
+    if v_ed.kind = 'archive' or v_ed.status = 'archived' or v_ed.purged_at is not null then perform app.refuse('archived'); end if;
     if p_scope is null or p_scope not in ('escort', 'kk_signup', 'schedule') then perform app.refuse('bad_value'); end if;
     if p_scope = 'escort' then
       if p_subject is null or not exists (select 1 from public.roster where id = p_subject and edition_id = p_edition) then perform app.refuse('bad_escort'); end if;

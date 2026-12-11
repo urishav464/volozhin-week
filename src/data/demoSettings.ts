@@ -4,7 +4,7 @@
 // room, a used category…). Synthetic people only.
 import type { Category, DutyPhrase, Edition, Room, TeamMember, Week } from "../domain/types";
 import { nameKey } from "../domain/nameKey";
-import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember } from "../settings/validate";
+import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember, cleanTraineeName } from "../settings/validate";
 import { CommandError } from "./commands";
 import type { Engine, PoolShared } from "./engine";
 import type { DemoMilestone } from "./demoOutputs";
@@ -81,10 +81,17 @@ export class DemoSettings implements SettingsPort {
     return role === "admin" || ((role === "content" || role === "logistics") && this.liveEdition(editionId));
   }
 
-  /** roster_delete (v21, «הצעה»): an admin, or logistics while the edition is live. */
-  private mayDeleteRoster(editionId: number): boolean {
-    const role = this.roleIn(editionId);
-    return role === "admin" || (role === "logistics" && this.liveEdition(editionId));
+  /**
+   * roster_delete (v21, «הצעה»): an admin; or logistics while the edition is live, of a trainee who is neither a memorial
+   * time's liaison nor a מכריכה לכריכה leader (both the admins' to set — the delete would undo them; the review).
+   */
+  private mayDeleteRoster(row: { id: number; edition_id: number }): boolean {
+    const role = this.roleIn(row.edition_id);
+    if (role === "admin") return true;
+    const lessons = this.s.engines.get(row.edition_id)?.week.lessons ?? [];
+    const liaison = lessons.some((l) => l.kind === "memorial" && l.escort_roster_id === row.id);
+    const leader = this.s.shared.kk.leaders.some((x) => x.roster_id === row.id);
+    return role === "logistics" && this.liveEdition(row.edition_id) && !liaison && !leader;
   }
 
   /** members_admin_write: an edition's admin manages that edition's non-admin rows only. */
@@ -336,7 +343,7 @@ export class DemoSettings implements SettingsPort {
 
   async addRoster(editionId: number, names: { full_name: string; gender: "m" | "f" | null }[]): Promise<number> {
     if (!this.mayWriteRoster(editionId)) fail("forbidden");
-    const clean = names.map((n) => ({ full_name: cleanName(n.full_name), gender: cleanGender(n.gender) }));
+    const clean = names.map((n) => ({ full_name: cleanTraineeName(n.full_name), gender: cleanGender(n.gender) }));
     let added = 0;
     for (const n of clean) {
       const key = nameKey(n.full_name);
@@ -348,17 +355,17 @@ export class DemoSettings implements SettingsPort {
   }
 
   /** A row the policy lets the caller change (`may`), else `forbidden` — as an UPDATE or DELETE that RLS filtered to nothing. */
-  private rosterRow(id: number, may: (editionId: number) => boolean) {
+  private rosterRow(id: number, may: (row: RosterEntry & { edition_id: number }) => boolean) {
     const r = this.s.roster.find((x) => x.id === id);
-    if (!r || !may(r.edition_id)) fail("forbidden");
+    if (!r || !may(r)) fail("forbidden");
     return r!;
   }
 
   async updateRoster(id: number, patch: { full_name?: string; gender?: "m" | "f" | null }): Promise<void> {
-    const r = this.rosterRow(id, (e) => this.mayWriteRoster(e));
+    const r = this.rosterRow(id, (row) => this.mayWriteRoster(row.edition_id));
     const next = { ...r };
     if ("full_name" in patch) {
-      next.full_name = cleanName(patch.full_name);
+      next.full_name = cleanTraineeName(patch.full_name);
       next.name_key = nameKey(next.full_name);
       if (this.s.roster.some((x) => x.id !== id && x.edition_id === r.edition_id && x.name_key === next.name_key)) fail("roster_exists");
     }
@@ -368,7 +375,7 @@ export class DemoSettings implements SettingsPort {
   }
 
   async deleteRoster(id: number): Promise<void> {
-    const r = this.rosterRow(id, (e) => this.mayDeleteRoster(e));
+    const r = this.rosterRow(id, (row) => this.mayDeleteRoster(row));
     this.s.roster = this.s.roster.filter((x) => x.id !== id);
     // lessons_escort_roster_fk: on delete set null — and their ticks go (app.lessons_escort_ticks)
     const w = this.s.engines.get(r.edition_id)?.week;
@@ -389,8 +396,12 @@ export class DemoSettings implements SettingsPort {
     const lessons = this.s.engines.get(editionId)?.week.lessons ?? [];
     return lessons
       .filter((l) => l.escort_roster_id === rosterId)
-      .map(({ id, day, start_min, end_min, title }) => ({ id, day, start_min, end_min, title }))
+      .map(({ id, kind, day, start_min, end_min, title }) => ({ id, kind, day, start_min, end_min, title }))
       .sort((a, b) => a.day - b.day || a.start_min - b.start_min || a.id - b.id);
+  }
+
+  async rosterLeadsKk(_editionId: number, rosterId: number): Promise<boolean> {
+    return this.s.shared.kk.leaders.some((x) => x.roster_id === rosterId);
   }
 
   // ------------------------------------------------------------- חדרים

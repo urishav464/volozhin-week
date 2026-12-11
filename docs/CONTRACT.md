@@ -2417,22 +2417,27 @@ table, no column, no new function a browser may call. Where this section and an 
 |---|---|---|
 | `set_escort` | `app.require_escort_writer`: an admin, content or logistics member of the edition (`not_member`); an archive or archived edition its admins' (`archived`). A memorial slot still an admin's (`forbidden`, `no_plan`) | `app.require_editor` (logistics `forbidden`) |
 | `roster` insert, update (RLS) | an admin of the edition, or its content or logistics members while it is live (neither `archive` nor `archived`) | admins |
-| `roster` delete (RLS) | an admin, or its logistics members while it is live («הצעה» — the instructor's call is pending). The delete takes the trainee's escorting (`on delete set null`), their sign-up, leading and escort's link (`on delete cascade`) with it, whoever deletes | admins |
+| `roster` delete (RLS) | an admin; or its logistics members while it is live, of a trainee who is **neither a memorial time's liaison** (`escort_roster_id` of a `memorial` lesson) **nor a מכריכה לכריכה leader** (`kk_leaders`) — both the admins' to set («הצעה» — the instructor's call is pending). The delete takes the trainee's escorting (`on delete set null`), their sign-up, leading and escort's link (`on delete cascade`) with it, whoever deletes | admins |
+| `roster` names (trigger) | `app.roster_guard`, BEFORE INSERT OR UPDATE, whoever writes: a name with a phone or an e-mail (`app.has_contact` ≡ `hasContact`) → `contact_in_text`. The browser's twin: `cleanTraineeName` (both ports) | — |
 | `kk_set_window`, `kk_place`, `kk_unplace` | `app.require_kk_registrar`: an admin, or logistics while live; content `forbidden`; logistics of an archive or archived edition `archived` | admins |
 | `issue_link` / `revoke_link`, scope `kk_signup` | a kk registrar (the scope decides before anything else is said; `revoke_link` reads the link's scope first, `stale` if none) | admins |
+| after the purge (`editions.purged_at`) | `app.require_kk_registrar` — the window, placing, unplacing, the sign-up link — and `issue_link` of **every** scope refuse `archived` to everyone, the edition's admins and a global admin too: the purge revoked every link «so it never opens again» | (issued as before) |
 | `share_links` read (RLS) | an edition's admins every link; its logistics members the `kk_signup` rows (never `token_hash`) | admins |
 | everything else | as it was: building the groups (`kk_add_group`, `kk_update_group`, `kk_delete_group`, leaders) the admins'; the escort's and the schedule's links the admins'; book orders logistics and admins; every other user of `app.require_editor` unchanged | — |
 
 The roster's column grants are as they were (`edition_id, full_name, gender` to insert; `full_name, gender` to update —
 never the key, never a row moved to another edition). The policies are inline (the browser's role runs them): no new
-`app.*` function is granted to it. `app.require_escort_writer` and `app.require_kk_registrar` run inside definer
+`app.*` function is granted to it (`roster_delete` is created after the kk tables, as it reads `kk_leaders`;
+`app.roster_guard` is a trigger function no API role may execute). `app.require_escort_writer` and `app.require_kk_registrar` run inside definer
 functions only; `app.kk_locked_group(p_group, p_who text)` replaced v9's `(p_group, p_logistics boolean)` (dropped
 first): `'admin'`, `'registrar'` (`kk_place`) or `'books'` (`set_book_order`).
 
-**The twins.** `src/data/engine.ts` (`requireEscortWriter`, `requireKkRegistrar`, `links()` for logistics) behind
-DemoPort, and `DemoSettings` (`mayWriteRoster`, `mayDeleteRoster` — `forbidden`, as SupabaseSettings reads a refused
-or filtered write); parity: `tests/parity/scenariosV21.ts`, every step pinned. The browser asks the same rules —
-`mayAssignEscorts`, `mayWriteRoster`, `mayDeleteRoster`, `mayRegisterKk` (`src/screens/weekStore.tsx`).
+**The twins.** `src/data/engine.ts` (`requireEscortWriter`, `requireKkRegistrar`, `links()` for logistics, the purge in
+`issueLink`) behind DemoPort, and `DemoSettings` (`mayWriteRoster`, `mayDeleteRoster` with the liaison and the leader —
+`forbidden`, as SupabaseSettings reads a refused or filtered write; `cleanTraineeName`); parity:
+`tests/parity/scenariosV21.ts`, every step pinned. The browser asks the same rules — `mayAssignEscorts`,
+`mayWriteRoster`, `mayDeleteRoster` (with `RosterTies`), `mayRegisterKk` (`src/screens/weekStore.tsx`); `SettingsPort`
+gained `rosterLeadsKk` and `EscortedLesson.kind`, so the delete's confirmation says when only an admin may delete.
 
 No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
 `tests/sql/v21.test.ts` (every rule allowed and refused, by role and by the edition's kind); `tests/sql/upgrade.test.ts`

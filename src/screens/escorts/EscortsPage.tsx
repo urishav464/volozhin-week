@@ -3,7 +3,8 @@
 // (`embedded`: the frame's title). Three parts, in the order of the work:
 //   «החניכים» — the trainees' list (RosterList, the same as «הגדרות ← חניכים»: a pasted column and its preview), each
 //     name with how many lessons they escort; added to and renamed by the edition's admins, content and logistics, a
-//     name deleted by the admins and logistics (the roster's RLS, v21: mayWriteRoster, mayDeleteRoster);
+//     name deleted by the admins and logistics — never by logistics a memorial time's liaison or a מכריכה לכריכה leader
+//     (the roster's RLS, v21: mayWriteRoster, mayDeleteRoster);
 //   «הצעת שיבוץ» — «הצעה»: an escort for every lesson still waiting for one (src/domain/escortSuggest.ts), applied on
 //     «אישור» through set_escort, one lesson at a time;
 //   «שיבוץ לפי שיעור» — by day, each lesson's escort, «הצגה עצמית» and note, by hand.
@@ -84,6 +85,7 @@ export function EscortsPage({ port, me, embedded = false }: { port: DataPort; me
         wide={wide}
         canEdit={mayWriteRoster(actor, week.edition)}
         canDelete={mayDeleteRoster(actor, week.edition)}
+        deleteRule={(ties) => mayDeleteRoster(actor, week.edition, ties)}
         title="החניכים"
         loads={load}
         onChanged={reload}
