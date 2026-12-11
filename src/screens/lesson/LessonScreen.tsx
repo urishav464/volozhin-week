@@ -2,8 +2,9 @@
 // narrow side sheet: its header (the day, the date, the time, the room, the title, the topic, the speakers), then a
 // vertical stepper — שיבוץ → סגירה → תשלום והסעה → הודעת סיכום → מקורות ומצגת → מלווה (steps.ts) — each step with where
 // it stands and only its own action. The steps are the lesson panel's own parts (src/grid/Panels.tsx: the candidates'
-// cards, «פרטי השיעור», «פתיחה מחדש»; src/screens/stages/: the message, the sources and the reader, the escort, and for
-// the staff the decision, «שולם» and «פרטי ההסעה»), with the transport request the trainee's way (TransportRequest.tsx).
+// cards, «פרטי השיעור», «פתיחה מחדש»; src/screens/stages/: the message, the sources and the reader, the escort — read
+// only, it is assigned on /escorts — and for the staff the decision, «שולם» and «פרטי ההסעה»), with the transport
+// request the trainee's way (TransportRequest.tsx).
 // No «איך עבר» here (after the week). Every change is a port command; a lesson someone else handles is read-only
 // where the rules refuse — the commands decide, the page only hides what cannot be done. Opens at `?step=`, else
 // at the first step with something left to do. The reset, phase 5: below the steps, a closed lesson's «לאתר האורחים»
@@ -354,7 +355,7 @@ function StepBody(props: StepBodyProps) {
     case "sources":
       return <SourcesStep {...props} />;
     case "escort":
-      return <EscortStage key={l.version} {...ctx} speakerGender={props.model.leadOf.get(l.id)?.gender ?? null} />;
+      return <EscortStage week={ctx.week} lesson={l} />;
   }
 }
 

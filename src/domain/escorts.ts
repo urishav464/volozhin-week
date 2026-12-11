@@ -62,6 +62,11 @@ export function escortLoad(week: Pick<Week, "lessons">): Map<number, number> {
   return out;
 }
 
+/** A trainee's load as the escorts' page and its pickers say it: «עוד לא מלווה», «שיעור אחד», «2 שיעורים». */
+export function escortLoadText(n: number): string {
+  return n === 0 ? "עוד לא מלווה" : n === 1 ? "שיעור אחד" : `${n} שיעורים`;
+}
+
 /** The lesson facts a duty phrase can apply to, as the settings tab names them. */
 export const DUTY_WHEN_LABEL: Record<DutyWhen, string> = {
   always: "כל שיעור",

@@ -276,9 +276,13 @@ export const TABLE_TH = "text-start font-bold";
 export const TABLE_ROW = "border-b border-sage/60";
 export const TABLE_KEY = "font-bold text-navy";
 
-/** Rows as a table on a wide screen and as stacked cards on a phone. */
-export function Rows({ head, children, label }: { head: string[]; children: ReactNode; label: string }) {
-  const { wide } = useSettings();
+/**
+ * Rows as a table on a wide screen and as stacked cards on a phone. `wide` outside «הגדרות» (the escorts' page draws the
+ * trainees' list): inside, the settings' own.
+ */
+export function Rows({ head, children, label, wide: asked }: { head: string[]; children: ReactNode; label: string; wide?: boolean }) {
+  const settings = useContext(Ctx);
+  const wide = asked ?? settings?.wide ?? false;
   if (!wide) {
     return (
       <HeadCtx.Provider value={head}>
@@ -322,6 +326,7 @@ export function Row({
   below,
   muted = false,
   labelled = false,
+  wide: asked,
 }: {
   cells: ReactNode[];
   actions?: ReactNode;
@@ -330,8 +335,11 @@ export function Row({
   below?: ReactNode;
   muted?: boolean;
   labelled?: boolean;
+  /** As `Rows`' — the same value. */
+  wide?: boolean;
 }) {
-  const { wide } = useSettings();
+  const settings = useContext(Ctx);
+  const wide = asked ?? settings?.wide ?? false;
   const head = useContext(HeadCtx);
   if (wide) {
     if (editing) {
