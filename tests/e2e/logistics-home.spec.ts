@@ -119,7 +119,7 @@ test.describe("demo build — `?as=logistics`", () => {
       reader: ["open", "עוד לא נשלחה לדפוס"],
       prep: ["open", "0/4 משימות בוצעו · 0/2 פריטים נקנו"],
       // the logistics areas: the closed lessons with no escort yet (escortable), and the sign-ups of the roster without its leaders (kkStatus)
-      escorts: ["open", "13 שיעורים בלי מלווה"],
+      escorts: ["open", "12 שיעורים בלי מלווה"], // the demo's self-introduced lesson needs none
       signups: ["open", "נרשמו 3 מתוך 4"],
     });
     // each chip says its state in words, after the link's name; a page of two tasks says whose each line is

@@ -27,13 +27,16 @@ export const GUIDE_SECTIONS: Record<string, readonly Persona[]> = {
   "עמוד המרצה": ["staff", "trainee"],
   "שלבי השיעור": EVERYONE,
   "הודעת הסיכום": ["staff", "trainee"],
+  // the logistics areas: every member assigns or reads escorts (trainees and staff today, logistics reads)
+  "מלווים": EVERYONE,
   "תוצרים": ["staff", "logistics"],
   "מקורות ומקראה": EVERYONE,
   "מצגות": EVERYONE,
   "קישורים בלי חשבון": ["staff", "logistics"],
   "אתר האורחים": ["staff", "trainee"],
   "מכריכה לכריכה": ["staff", "logistics"],
-  "זמני זיכרון": ["staff", "logistics"],
+  // not logistics' since the logistics areas (the instructor, 11.12): memorial times are the staff's
+  "זמני זיכרון": ["staff"],
   "לוגיסטיקה": ["staff", "logistics"],
   "תורנויות": ["staff", "logistics"],
   "ידע ואבני דרך": ["staff", "logistics"],

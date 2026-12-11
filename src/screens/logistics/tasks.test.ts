@@ -542,6 +542,17 @@ describe("«מלווים» (escortable, escort_roster_id)", () => {
     b.escort_roster_id = t.id;
     expect(stateLine(one("escorts", input({ week: w })))).toEqual(["done", "לכל השיעורים הסגורים יש מלווה"]);
   });
+
+  it("a lesson whose speaker introduces themself needs no escort (as its stage, the escorts' page and the suggestion say)", () => {
+    const w = emptyWeek();
+    const s = addSpeaker(w, "f");
+    const t = addTrainee(w);
+    closeWith(w, addLesson(w, 0, 510, 600, { escort_roster_id: t.id }), s);
+    const self = closeWith(w, addLesson(w, 0, 1470, 1530, { self_intro: true }), s);
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["done", "לכל השיעורים הסגורים יש מלווה"]);
+    self.self_intro = false;
+    expect(stateLine(one("escorts", input({ week: w })))).toEqual(["open", "שיעור אחד בלי מלווה"]);
+  });
 });
 
 describe("«ההרשמה» to מכריכה לכריכה (kkStatus)", () => {

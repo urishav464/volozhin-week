@@ -4,11 +4,13 @@
 // and the head's name; the head's phone only behind «כולל טלפונים של ראשי הקבוצות», for those who may see it, saved
 // through set_rota_contact alone. A phone is personal data: no column, no line and no field for it but those.
 import { type FormEvent, useId, useState } from "react";
+import { Link } from "react-router";
 import { cleanHeadPhone, type RotaCohort, type RotaGroup } from "../../../data/rota";
 import { cohortHelps, groupCode, splitSizes } from "../../../domain/rota";
 import { cohortsInOrder, groupsInOrder } from "../../../exports/rota";
 import { GroupChip, HeadPhonesToggle, useHeadPhones } from "../../rota/shared";
 import { Badge, Button, Confirm, Field, Fold, INPUT, useFocusBack } from "../../settings/kit";
+import { logisticsPath } from "../areas";
 import { groupsLossText, sizesAgainstTrainees, splitPreviewText, splitProblem } from "./cohorts";
 import { formRefusal, intOrNull, LineActions, Part, Problem, type Refused, type RotaCtx } from "./parts";
 
@@ -33,7 +35,7 @@ export function Groups({ ctx }: { ctx: RotaCtx }) {
       {phonesAllowed && !heads.on && mayWrite && groups.length > 0 && <p className="text-xs text-ink-soft">כדי להוסיף או לשנות טלפון של ראש/ת קבוצה, מסמנים «כולל טלפונים של ראשי הקבוצות».</p>}
       {cohorts.length === 0 && <p className="text-sm text-ink-soft">קודם מוסיפים מכינה: הקוד של קבוצה הוא האות של המכינה והמספר שלה (א1, א2…).</p>}
       {cohorts.length > 0 && helping.length === 0 && (
-        <p className="text-sm text-ink-soft">אף מכינה עוד לא עוזרת בתורנות: קבוצות יש רק למכינה שעוזרת. מסמנים לה תורנויות ב«המכינות» («עריכה»).</p>
+        <p className="text-sm text-ink-soft">אף מכינה עוד לא עוזרת בתורנות: קבוצות יש רק למכינה שעוזרת. מסמנים לה תורנויות בדף <Link to={logisticsPath("rota/cohorts")} className="font-bold text-navy underline underline-offset-2">«מכינות»</Link> («עריכה»).</p>
       )}
       {cohorts.map((c) => {
         const mine = groups.filter((g) => g.cohort_id === c.id);
@@ -211,7 +213,7 @@ function SplitCohort({ ctx, cohort: c }: { ctx: RotaCtx; cohort: RotaCohort }) {
   return (
     <Fold title={label} hint={again ? "מחליפה את הקבוצות שיש" : undefined} defaultOpen={startOpen} size="sm">
       {c.trainees == null ? (
-        <p className="text-sm text-ink-soft">כדי לחלק, קודם כותבים כמה חניכים יש ב{c.name} («עריכה» ב«המכינות»).</p>
+        <p className="text-sm text-ink-soft">כדי לחלק, קודם כותבים כמה חניכים יש ב{c.name} («עריכה» בדף <Link to={logisticsPath("rota/cohorts")} className="font-bold text-navy underline underline-offset-2">«מכינות»</Link>).</p>
       ) : c.trainees === 0 ? (
         <p className="text-sm text-ink-soft">ב{c.name} 0 חניכים: אין מה לחלק.</p>
       ) : (

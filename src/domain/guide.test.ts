@@ -51,8 +51,8 @@ describe("the guide's sections and whom each is for", () => {
 
   it("logistics open on «לצוות הלוגיסטי» and read their screens; the staff read everything; every one the three shared", () => {
     expect(headings("logistics")).toEqual([
-      "לצוות הלוגיסטי", "כניסה", "אישורים", "שלבי השיעור", "תוצרים", "מקורות ומקראה", "מצגות", "קישורים בלי חשבון",
-      "מכריכה לכריכה", "זמני זיכרון", "לוגיסטיקה", "תורנויות", "ידע ואבני דרך", "בלי אינטרנט", "כשמשהו לא עובד",
+      "לצוות הלוגיסטי", "כניסה", "אישורים", "שלבי השיעור", "מלווים", "תוצרים", "מקורות ומקראה", "מצגות", "קישורים בלי חשבון",
+      "מכריכה לכריכה", "לוגיסטיקה", "תורנויות", "ידע ואבני דרך", "בלי אינטרנט", "כשמשהו לא עובד",
     ]);
     expect(headings("staff")).toEqual(["לצוות המחזור", ...h2s(guide).filter((h) => !Object.values(GUIDE_INTRO).includes(h))]);
     for (const p of PERSONAS) for (const h of ["כניסה", "שלבי השיעור", "מקורות ומקראה", "מצגות", "בלי אינטרנט", "כשמשהו לא עובד"]) expect(headings(p)).toContain(h);

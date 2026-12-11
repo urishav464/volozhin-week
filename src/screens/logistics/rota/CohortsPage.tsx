@@ -16,6 +16,7 @@ import { cohortsInOrder, dutiesInOrder, mealsTable } from "../../../exports/rota
 import { MEALS_HINT } from "../../outputs/rota/FoodSheet";
 import { TableView } from "../../outputs/rota/TableView";
 import { Badge, Button, Confirm, Field, Fold, INPUT, TABLE_HEAD, TABLE_ROW, TABLE_TH, useFocusBack } from "../../settings/kit";
+import { logisticsPath } from "../areas";
 import { cohortDutyNames, cohortNumbersText, dietSplitText, groupsLossText, sameIds } from "./cohorts";
 import { formRefusal, intOrNull, LineActions, Part, Problem, type Refused, refusalOf, type RotaCtx } from "./parts";
 
@@ -336,7 +337,7 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
       <fieldset className="min-w-0 space-y-1">
         <legend className="mb-1 text-sm font-bold text-ink">באילו תורנויות היא עוזרת</legend>
         {duties.length === 0 ? (
-          <p className="text-xs text-ink-soft">עוד אין תורנויות. כשמוסיפים תורנויות (ב«התורנויות» למטה), מסמנים כאן באילו המכינה עוזרת.</p>
+          <p className="text-xs text-ink-soft">עוד אין תורנויות. כשמוסיפים תורנויות (בדף <Link to={logisticsPath("rota/duties")} className="font-bold text-navy underline underline-offset-2">«תורנויות»</Link>), מסמנים כאן באילו המכינה עוזרת.</p>
         ) : (
           <p className="text-xs text-ink-soft">מכינה שלא עוזרת באף תורנות — אין לה קבוצות, והיא נספרת רק בכמויות האוכל.</p>
         )}

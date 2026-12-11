@@ -244,7 +244,8 @@ function escortsTask(week: Week): Task {
   const base: Base = { key: "escorts", title: "מלווים", page: "trainees/escorts" };
   const closed = week.lessons.filter((l) => l.state === "closed" && escortable(l));
   if (closed.length === 0) return task(base, "empty", "עוד אין שיעורים סגורים");
-  const none = closed.filter((l) => l.escort_roster_id == null).length;
+  // a lesson whose speaker introduces themself needs none (its stage, the escorts' page and the suggestion say so too)
+  const none = closed.filter((l) => l.escort_roster_id == null && !l.self_intro).length;
   return none > 0 ? task(base, "open", count(none, "שיעור אחד בלי מלווה", (n) => `${n} שיעורים בלי מלווה`)) : task(base, "done", "לכל השיעורים הסגורים יש מלווה");
 }
 

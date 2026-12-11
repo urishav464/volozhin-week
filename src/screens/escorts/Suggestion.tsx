@@ -1,14 +1,15 @@
 // «הצעת שיבוץ» on the escorts' page: the suggestion (src/domain/escortSuggest.ts) as a table «שיעור → מלווה», and
 // «אישור» — set_escort for each lesson in turn, at the version the suggestion was made from (no new database function).
 // A lesson refused (changed meanwhile: `stale`; an escort given there meanwhile is never overwritten) is named with its
-// reason; the rest are saved. Then the week is read again, and what is left — if anything — is suggested anew.
+// reason, and the saving stops there (the picks after it counted on it). Then the week is read again, and what is left —
+// if anything — is suggested anew.
 import { useMemo, useState } from "react";
 import { CommandError, type WeekCommands } from "../../data/commands";
 import { suggestEscorts } from "../../domain/escortSuggest";
 import { DAY_NAMES, fmtRange } from "../../domain/time";
 import type { RosterMember, Week } from "../../domain/types";
 import { errorMessage } from "../../errors";
-import { Badge, Button, Fold, TABLE_HEAD, TABLE_KEY, TABLE_ROW, TABLE_TH } from "../settings/kit";
+import { Badge, Button, Fold, TABLE_HEAD, TABLE_KEY, TABLE_ROW, TABLE_TH, useFocusRescue } from "../settings/kit";
 import type { Notify } from "../speakers/parts";
 import { type EscortLessonView, lessonLine } from "./parts";
 
@@ -25,6 +26,7 @@ export function Suggestion({ week, lessons, roster, canEdit, cmds, notify, clear
   const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
   const [refused, setRefused] = useState<Refused[]>([]);
   const waiting = suggestion.picks.length + suggestion.unfilled.length;
+  const rescue = useFocusRescue();
 
   const approve = async () => {
     if (progress) return;
@@ -42,25 +44,31 @@ export function Suggestion({ week, lessons, roster, canEdit, cmds, notify, clear
         await cmds.setEscort(l.id, l.version, { roster_id: p.rosterId, self_intro: l.self_intro, escort_note: l.escort_note });
         saved++;
       } catch (e) {
+        // stop here: the picks after this one were made counting on it (a trainee's overlap, the spread), so they are
+        // suggested again from the reloaded week rather than saved on a guess
         out.push({ lessonId: l.id, line: v ? lessonLine(v) : `${DAY_NAMES[l.day]}`, reason: errorMessage(e instanceof CommandError ? e.code : null) });
+        break;
       }
       setProgress({ done: i + 1, of: picks.length });
     }
+    const left = picks.length - saved - out.length;
     try {
       await reload();
     } finally {
       setProgress(null);
     }
     setRefused(out);
-    const savedText = saved === 1 ? "נשמר שיבוץ אחד" : `נשמרו ${saved} שיבוצים`;
+    // «אישור» may be gone with the picks: the focus goes to the part's heading, not to the page
+    rescue(() => document.getElementById("escorts-suggestion"));
+    const savedText = saved === 0 ? "לא נשמר שיבוץ" : saved === 1 ? "נשמר שיבוץ אחד" : `נשמרו ${saved} שיבוצים`;
     if (out.length === 0) notify("ok", savedText);
-    else notify("error", `${savedText}. ${out.length === 1 ? "שיעור אחד לא נשמר" : `${out.length} שיעורים לא נשמרו`} — הפירוט בדף.`);
+    else notify("error", `${savedText}. שיעור אחד לא נשמר, והשמירה נעצרה שם${left > 0 ? ` — ההצעה לשאר (${left}) חושבה מחדש` : ""}. הפירוט בדף.`);
   };
 
   return (
     <section aria-labelledby="escorts-suggestion" className="space-y-3 rounded-xl border border-line bg-card p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 id="escorts-suggestion" className="font-display text-lg font-bold text-navy">
+        <h3 id="escorts-suggestion" tabIndex={-1} className="font-display text-lg font-bold text-navy outline-none">
           הצעת שיבוץ
         </h3>
         <Badge tone="accent">הצעה</Badge>

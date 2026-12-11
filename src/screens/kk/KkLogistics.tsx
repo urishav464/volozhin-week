@@ -57,7 +57,7 @@ export function KkLogistics({ port, week, actor, notify, clear }: TabProps) {
 
   return (
     <>
-      {failed && !kk && (
+      {failed && (
         <div role="alert" className="rounded-xl border border-bad/30 bg-bad/5 p-4 text-sm print:hidden">
           <p className="mb-2">לא הצלחנו לטעון את הקבוצות.</p>
           <Button onClick={() => void load()}>לנסות שוב</Button>
