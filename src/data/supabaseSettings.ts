@@ -4,7 +4,7 @@
 // a CommandError with a code from src/errors.ts — never a raw Postgres message.
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Category, DutyPhrase, Room, TeamMember } from "../domain/types";
-import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember } from "../settings/validate";
+import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember, cleanTraineeName } from "../settings/validate";
 import { CommandError } from "./commands";
 import {
   type EditionPatch, type EscortedLesson, type MemberPatch, type MemberRow, type NewEdition, type NewMember, type PurgeReport, type RosterEntry, type SettingsPort, type StartPreview, resort,
@@ -152,7 +152,7 @@ export class SupabaseSettings implements SettingsPort {
 
   async addRoster(editionId: number, names: { full_name: string; gender: "m" | "f" | null }[]): Promise<number> {
     if (names.length === 0) return 0;
-    const rows = names.map((n) => ({ edition_id: editionId, full_name: cleanName(n.full_name), gender: cleanGender(n.gender) }));
+    const rows = names.map((n) => ({ edition_id: editionId, full_name: cleanTraineeName(n.full_name), gender: cleanGender(n.gender) }));
     // A name someone else added a moment ago is skipped, not an error.
     const { data, error } = await this.sb.from("roster").upsert(rows, { onConflict: "edition_id,name_key", ignoreDuplicates: true }).select("id");
     if (error) throw refusal(error, "roster_exists");
@@ -161,7 +161,7 @@ export class SupabaseSettings implements SettingsPort {
 
   async updateRoster(id: number, patch: { full_name?: string; gender?: "m" | "f" | null }): Promise<void> {
     const p: { full_name?: string; gender?: "m" | "f" | null } = {};
-    if ("full_name" in patch) p.full_name = cleanName(patch.full_name);
+    if ("full_name" in patch) p.full_name = cleanTraineeName(patch.full_name);
     if ("gender" in patch) p.gender = cleanGender(patch.gender);
     await this.one(this.sb.from("roster").update(p).eq("id", id).select("id"), "roster_exists");
   }
@@ -172,9 +172,13 @@ export class SupabaseSettings implements SettingsPort {
 
   async rosterEscorts(editionId: number, rosterId: number): Promise<EscortedLesson[]> {
     const rows = await this.rows<EscortedLesson>(
-      this.sb.from("lessons").select("id,day,start_min,end_min,title").eq("edition_id", editionId).eq("escort_roster_id", rosterId).order("day").order("start_min").order("id"),
+      this.sb.from("lessons").select("id,kind,day,start_min,end_min,title").eq("edition_id", editionId).eq("escort_roster_id", rosterId).order("day").order("start_min").order("id"),
     );
     return rows.map((l) => ({ ...l, id: Number(l.id) }));
+  }
+
+  async rosterLeadsKk(_editionId: number, rosterId: number): Promise<boolean> {
+    return (await this.rows<{ id: number }>(this.sb.from("kk_leaders").select("id").eq("roster_id", rosterId).limit(1))).length > 0;
   }
 
   // ------------------------------------------------------------- חדרים

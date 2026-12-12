@@ -1,5 +1,6 @@
 // One group's card on /kk: its name (the book, or — before the book — its leaders), the author, the place, the leaders,
-// the sign-ups against the capacity (behind their count; an admin moves one to another group or removes it), the books
+// the sign-ups against the capacity (behind their count; a registrar — v21: an admin, or logistics while live — moves
+// one to another group or removes it), the books
 // to order (a group with a book — or an order line its book left, to be seen and removed), and the admin's «עריכה» and
 // «מחיקה».
 import { useId, useMemo, useState } from "react";
@@ -13,7 +14,31 @@ import { BookOrder } from "./BookOrder";
 import { GroupForm } from "./GroupForm";
 import type { Act } from "./parts";
 
-export function GroupCard({ g, groups, week, kk, admin, books, busy, act, port }: { g: KkGroup; groups: KkGroup[]; week: Week; kk: KkData; admin: boolean; books: boolean; busy: string | null; act: Act; port: DataPort }) {
+export function GroupCard({
+  g,
+  groups,
+  week,
+  kk,
+  admin,
+  registrar,
+  books,
+  busy,
+  act,
+  port,
+}: {
+  g: KkGroup;
+  groups: KkGroup[];
+  week: Week;
+  kk: KkData;
+  /** Builds the group: «עריכה», «מחיקה» (the edition's admins). */
+  admin: boolean;
+  /** Moves and removes a sign-up (kk_place, kk_unplace — mayRegisterKk). */
+  registrar: boolean;
+  books: boolean;
+  busy: string | null;
+  act: Act;
+  port: DataPort;
+}) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -73,7 +98,7 @@ export function GroupCard({ g, groups, week, kk, admin, books, busy, act, port }
           {count}
         </p>
       ) : (
-        // the names behind their count: open, the list — and for an admin, moving one or removing them
+        // the names behind their count: open, the list — and for a registrar, moving one or removing them
         <Fold title={<span data-kk-count>{count}</span>} size="sm">
           <ul aria-label={`הנרשמים · ${name}`} className="divide-y divide-sage/60 border-y border-sage/60">
             {signups.map((s) => (
@@ -83,7 +108,7 @@ export function GroupCard({ g, groups, week, kk, admin, books, busy, act, port }
                 via={s.via}
                 group={name}
                 others={others}
-                admin={admin}
+                registrar={registrar}
                 moveBusy={busy === `move-${s.id}`}
                 removeBusy={busy === `remove-${s.id}`}
                 onMove={(to) => act(`move-${s.id}`, () => port.kk.place(to, s.roster_id), "ההרשמה הועברה")}
@@ -155,7 +180,7 @@ export function GroupCard({ g, groups, week, kk, admin, books, busy, act, port }
 }
 
 /**
- * One sign-up: the name and how it came; for an admin, a move to another group and «הסרה» (asked first). The select only
+ * One sign-up: the name and how it came; for a registrar, a move to another group and «הסרה» (asked first). The select only
  * picks the group (a closed select changes on an arrow key): «העברה» moves.
  */
 function SignupItem({
@@ -163,7 +188,7 @@ function SignupItem({
   via,
   group,
   others,
-  admin,
+  registrar,
   moveBusy,
   removeBusy,
   onMove,
@@ -174,7 +199,7 @@ function SignupItem({
   /** The group it is in, by its name on screen. */
   group: string;
   others: { id: number; name: string }[];
-  admin: boolean;
+  registrar: boolean;
   moveBusy: boolean;
   removeBusy: boolean;
   onMove: (to: number) => Promise<boolean>;
@@ -192,7 +217,7 @@ function SignupItem({
       <span className="min-w-0 flex-1 basis-32 break-words">
         {name} <span className="text-xs text-ink-soft">{via === "link" ? "· בקישור" : "· שובץ/ה בידי הצוות"}</span>
       </span>
-      {admin &&
+      {registrar &&
         (removing ? (
           <div className="w-full">
             <Confirm

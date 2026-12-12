@@ -142,3 +142,48 @@ export function actorIn(me: Me, edition: Edition | null | undefined): Actor {
     canEdit: role !== "logistics" && (role === "admin" || !archived),
   };
 }
+
+// What the logistics areas' writers may do (schema v21) — one function per rule, each the database's own: a screen shows
+// a write control only where the database would take the write. A member of no edition (memberId -1) none.
+
+/** Neither an imported archive nor archived: the database refuses anyone but its admins otherwise (`archived`). */
+const liveEdition = (edition: Edition) => edition.kind !== "archive" && edition.status !== "archived";
+
+/**
+ * Assigns escorts — set_escort (app.require_escort_writer): an admin, content or logistics member of the edition; an
+ * imported archive or an archived edition its admins' alone. (A memorial time's liaison stays the admins', on «זמני זיכרון».)
+ */
+export function mayAssignEscorts(actor: Actor, edition: Edition): boolean {
+  return actor.memberId !== -1 && (actor.isAdmin || liveEdition(edition));
+}
+
+/** Adds to and renames the trainees' list — roster_insert / roster_update: an admin, or content or logistics while live. */
+export function mayWriteRoster(actor: Actor, edition: Edition): boolean {
+  return actor.memberId !== -1 && (actor.isAdmin || liveEdition(edition));
+}
+
+/** What deleting a trainee would undo that only an admin writes: a memorial time's liaison, a מכריכה לכריכה leader. */
+export interface RosterTies {
+  memorialLiaison: boolean;
+  kkLeader: boolean;
+}
+
+/**
+ * Deletes a trainee — roster_delete («הצעה»): an admin; or logistics while live, of a trainee who is neither a memorial
+ * time's liaison nor a מכריכה לכריכה leader (both the admins' to set, which the delete would undo); never content.
+ * Without `ties`: whether the role may delete at all (the button; the confirmation asks the ties).
+ */
+export function mayDeleteRoster(actor: Actor, edition: Edition, ties?: RosterTies): boolean {
+  if (actor.memberId === -1) return false;
+  if (actor.isAdmin) return true;
+  return actor.role === "logistics" && liveEdition(edition) && !ties?.memorialLiaison && !ties?.kkLeader;
+}
+
+/**
+ * Runs מכריכה לכריכה's registration — the window, placing and unplacing a trainee, the sign-up link (kk_set_window,
+ * kk_place, kk_unplace, issue_link / revoke_link 'kk_signup'; app.require_kk_registrar): an admin, or logistics while
+ * live. Building the groups (the book, the leaders, the place) stays the admins' (`actor.isAdmin`).
+ */
+export function mayRegisterKk(actor: Actor, edition: Edition): boolean {
+  return actor.memberId !== -1 && (actor.isAdmin || (actor.role === "logistics" && liveEdition(edition)));
+}

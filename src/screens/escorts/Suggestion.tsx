@@ -159,7 +159,7 @@ export function Suggestion({ week, lessons, roster, canEdit, cmds, notify, clear
                 אישור
               </Button>
             ) : (
-              <p className="text-sm text-ink-soft">את ההצעה מאשרים המדריכים וחניכי התוכן.</p>
+              <p className="text-sm text-ink-soft">המחזור בארכיון: רק המדריכים משבצים בו.</p>
             ))}
         </>
       )}

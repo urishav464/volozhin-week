@@ -664,12 +664,62 @@ test.describe("demo build", () => {
     await expect(strip.nth(2)).toHaveText("ההרשמה עוד לא נפתחה");
     await expect(signup.getByRole("button", { name: "עריכת החלון" })).toBeFocused();
     await noSidewaysScroll(page);
+    // the sign-up link's state is here too (v21: its registrars manage it in the panel); every link in «קישורים»
+    await expect(signup.locator("[data-kk-signup-link]")).toContainText("בתוקף עד");
     await signup.getByRole("link", { name: "בהגדרות ← «קישורים»" }).click();
     await page.getByRole("link", { name: "טופס ההרשמה למכריכה לכריכה" }).click();
     await expect(page.getByText("ההרשמה עוד לא נפתחה.", { exact: true })).toBeVisible();
     const closed = page.getByRole("form", { name: "הרשמה" });
     await expect(closed.getByRole("radio").first()).toBeDisabled();
     await expect(closed.getByRole("button", { name: "הרשמה" })).toHaveCount(0);
+  });
+
+  test("v21: logistics run the sign-up in «לוגיסטיקה ← חניכים ← מכריכה לכריכה» — the window, the link (replaced, shown once, revoked, issued), a trainee placed; never a group built", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto(`${demoUrl()}/logistics/trainees/kk?as=logistics`);
+    const signup = page.getByRole("region", { name: "ההרשמה", exact: true });
+    await expect(signup).toContainText("פתוחה עכשיו");
+    await expect(signup.getByRole("button", { name: "עריכת החלון" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "+ קבוצה" })).toHaveCount(0);
+    await expect(signup.getByRole("link", { name: "בהגדרות ← «קישורים»" })).toHaveCount(0); // «הגדרות» is the admins'
+
+    // the sign-up link: replaced — asked first («חזרה» backs out, the focus back at the button) — its token shown once
+    const link = signup.locator("[data-kk-signup-link]");
+    await expect(link).toContainText("בתוקף עד");
+    const replace = link.getByRole("button", { name: "קישור חדש: הרשמה למכריכה לכריכה" });
+    await replace.click();
+    await expect(link).toContainText("קישור ההרשמה הקיים יפסיק לעבוד מיד");
+    await link.getByRole("button", { name: "חזרה" }).press("Enter");
+    await expect(replace).toBeFocused();
+    await replace.click();
+    await link.getByRole("button", { name: "קישור חדש במקומו" }).click();
+    const box = page.getByRole("region", { name: "הקישור החדש: הרשמה למכריכה לכריכה" });
+    await expect(toast(page, "הקישור הונפק — מעתיקים או שולחים אותו עכשיו.")).toBeVisible();
+    await expect(box.getByLabel("הקישור")).toBeFocused();
+    const url = await box.getByLabel("הקישור").inputValue();
+    expect(url).toMatch(new RegExp(`^${demoUrl().replace(/[.]/g, "\\.")}/k#[A-Za-z0-9_-]{16,64}$`));
+    await box.getByRole("button", { name: "העתקה" }).click();
+    await expect(toast(page, "הקישור הועתק")).toBeVisible();
+    await box.getByRole("button", { name: "סגירה" }).click();
+    expect(await page.content()).not.toContain(url.split("#")[1]);
+    // revoked, then issued again
+    await link.getByRole("button", { name: "ביטול הקישור: הרשמה למכריכה לכריכה" }).click();
+    await link.getByRole("button", { name: "כן, לבטל את הקישור" }).click();
+    await expect(toast(page, "הקישור בוטל. הוא כבר לא נפתח.")).toBeVisible();
+    await link.getByRole("button", { name: "הנפקת קישור: הרשמה למכריכה לכריכה" }).click();
+    await expect(page.getByRole("region", { name: "הקישור החדש: הרשמה למכריכה לכריכה" })).toBeVisible();
+    await expect(link).toContainText("בתוקף עד");
+    await noSidewaysScroll(page);
+
+    // a trainee placed by hand
+    const missing = Number(await signup.locator("[data-kk-missing]").textContent());
+    await signup.getByText("עוד לא נרשמו", { exact: true }).click();
+    const place = signup.getByRole("form", { name: "שיבוץ" });
+    await place.getByLabel("חניך/ה").selectOption({ index: 1 });
+    await place.getByLabel("לקבוצה").selectOption({ index: 1 });
+    await place.getByRole("button", { name: "שיבוץ" }).click();
+    await expect(toast(page, "שובץ/ה")).toBeVisible();
+    await expect(signup.locator("[data-kk-missing]")).toHaveText(String(missing - 1));
   });
 
   test("the schedule to view: by day, the public facts and the fixed rows, a bar of the days, printable on A4", async ({ page }, info) => {

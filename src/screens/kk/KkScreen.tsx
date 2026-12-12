@@ -4,8 +4,9 @@
 // orders), the sessions (from the grid: kkSessions ≡ app.kk_rows), the groups — each its book as the admin typed it
 // (nothing is seeded; the leaders may come first), its place, its leaders, the sign-ups against the capacity (entered,
 // never defaulted: a group without a book or a capacity is not offered through the link) and the books to order —
-// and the sign-up: the window, the link, «עוד לא נרשמו». The edition's admins write the groups, the window and the
-// placements; logistics (and admins) the book orders. Every write is a function (port.kk, CONTRACT «מכריכה לכריכה»),
+// and the sign-up: the window, the link, «עוד לא נרשמו». The edition's admins write the groups; the registration — the
+// window, the link, placing, moving and removing a sign-up — its admins and logistics (v21, mayRegisterKk); logistics
+// (and admins) the book orders. Every write is a function (port.kk, CONTRACT «מכריכה לכריכה»),
 // so the demo refuses what the database refuses. Not in Realtime: the screen reads again on entry, on return to the
 // tab, and after every action.
 import { useCallback, useEffect, useState } from "react";
@@ -21,7 +22,7 @@ import { Button, Fold, useFocusBack, useRunner } from "../settings/kit";
 import { dayLabel } from "../public/parts";
 import { EditionSelect, useToast } from "../speakers/parts";
 import { archivedEdition } from "../stages/parts";
-import { actorIn, useWeekStore } from "../weekStore";
+import { actorIn, mayRegisterKk, useWeekStore } from "../weekStore";
 import { GroupCard } from "./GroupCard";
 import { GroupForm } from "./GroupForm";
 import { type Act, byBook, groupsWord } from "./parts";
@@ -64,6 +65,7 @@ export function KkScreen({ port, me }: { port: DataPort; me: Me }) {
 
   const actor = actorIn(me, week.edition);
   const admin = actor.isAdmin;
+  const registrar = mayRegisterKk(actor, week.edition);
   // the logistics screen's rule: logistics and admins — an archived edition the admins' alone
   const books = admin || (actor.role === "logistics" && !archivedEdition(week));
   const kk = data?.edition === editionId ? data.kk : null;
@@ -90,8 +92,8 @@ export function KkScreen({ port, me }: { port: DataPort; me: Me }) {
         </div>
       )}
       {!kk && !failed && <p className="py-6 text-center text-ink-soft">טוען…</p>}
-      {kk && <Groups week={week} kk={kk} admin={admin} books={books} busy={busy} act={act} port={port} />}
-      <SignupPanel week={week} kk={kk} admin={admin} busy={busy} act={act} port={port} onSaved={store.reload} />
+      {kk && <Groups week={week} kk={kk} admin={admin} registrar={registrar} books={books} busy={busy} act={act} port={port} />}
+      <SignupPanel week={week} kk={kk} registrar={registrar} admin={admin} busy={busy} act={act} port={port} notify={notify} onSaved={store.reload} />
       {toast}
     </div>
   );
@@ -155,7 +157,7 @@ function Sessions({ week }: { week: Week }) {
 
 // ------------------------------------------------------------------ the groups
 
-function Groups({ week, kk, admin, books, busy, act, port }: { week: Week; kk: KkData; admin: boolean; books: boolean; busy: string | null; act: Act; port: DataPort }) {
+function Groups({ week, kk, admin, registrar, books, busy, act, port }: { week: Week; kk: KkData; admin: boolean; registrar: boolean; books: boolean; busy: string | null; act: Act; port: DataPort }) {
   const [adding, setAdding] = useState(false);
   // the form closed (saved or cancelled): «+ קבוצה» has the focus back
   const focusBack = useFocusBack();
@@ -191,7 +193,7 @@ function Groups({ week, kk, admin, books, busy, act, port }: { week: Week; kk: K
       )}
       {groups.length === 0 && !adding && admin && <p className="text-sm text-ink-soft">מתחילים מהמעבירים: את הספר, המרחב והתפוסה אפשר לכתוב אחר כך.</p>}
       {groups.map((g) => (
-        <GroupCard key={g.id} g={g} groups={groups} week={week} kk={kk} admin={admin} books={books} busy={busy} act={act} port={port} />
+        <GroupCard key={g.id} g={g} groups={groups} week={week} kk={kk} admin={admin} registrar={registrar} books={books} busy={busy} act={act} port={port} />
       ))}
     </section>
   );

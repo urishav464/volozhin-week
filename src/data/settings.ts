@@ -87,6 +87,8 @@ export interface StartPreview {
 /** A lesson a trainee escorts — what deleting them from the roster would leave without an escort. */
 export interface EscortedLesson {
   id: number;
+  /** A memorial time's escort is its family's liaison: the admins' to set — logistics never delete them (v21's review). */
+  kind: "lesson" | "memorial";
   day: Day;
   start_min: number;
   end_min: number;
@@ -128,6 +130,8 @@ export interface SettingsPort {
   deleteRoster(id: number): Promise<void>;
   /** The lessons this trainee escorts, by time. */
   rosterEscorts(editionId: number, rosterId: number): Promise<EscortedLesson[]>;
+  /** Does this trainee lead a מכריכה לכריכה group? (Deleting them takes them out of it — an admin's to do, v21's review.) */
+  rosterLeadsKk(editionId: number, rosterId: number): Promise<boolean>;
   // חדרים
   rooms(editionId: number): Promise<Room[]>;
   addRoom(editionId: number, name: string): Promise<void>;

@@ -4,6 +4,7 @@
 import { CommandError } from "../data/commands";
 import type { EditionPatch, NewEdition, NewMember } from "../data/settings";
 import type { Gender } from "../domain/types";
+import { hasContact } from "../import/phone";
 import { normalizeEmail } from "./email";
 
 const fail = (code: string): never => {
@@ -15,6 +16,17 @@ export function cleanName(s: string | null | undefined, max = 120): string {
   const v = (s ?? "").replace(/\s+/g, " ").trim();
   if (!v) fail("name_required");
   if (v.length > max) fail("bad_value");
+  return v;
+}
+
+/**
+ * A trainee's name (the roster): as cleanName cleans it — and never a phone or an e-mail in it (`contact_in_text`;
+ * hasContact ≡ app.has_contact, which app.roster_guard runs on every write): anon reads these names (the sign-up form,
+ * an escort's page).
+ */
+export function cleanTraineeName(s: string | null | undefined): string {
+  const v = cleanName(s);
+  if (hasContact(v)) fail("contact_in_text");
   return v;
 }
 
