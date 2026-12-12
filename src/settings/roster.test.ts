@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { nameKey } from "../domain/nameKey";
+import { CommandError } from "../data/commands";
+import { hasContact } from "../import/phone";
 import { parseRosterPaste, pasteColumns, previewPaste } from "./roster";
+import { cleanTraineeName } from "./validate";
 
 describe("pasting the trainees' list", () => {
   it("reads one name per line, trimming and single-spacing", () => {
@@ -63,5 +66,34 @@ describe("pasting the trainees' list", () => {
     const pasted = parseRosterPaste("חניך/ה לדוגמה 01\nחניך/ה לדוגמה 02\nחניך/ה  לדוגמה-02\nחניך/ה לדוגמה 03");
     const existing = new Set([nameKey("חניך/ה לדוגמה 03")]);
     expect(previewPaste(pasted, existing).map((p) => p.status)).toEqual(["new", "new", "repeat", "exists"]);
+  });
+});
+
+// The permissions review (v21): content and logistics write the list over PostgREST too, and anon reads its names (the
+// sign-up form, an escort's page) — so a name never carries a phone or an e-mail, here as in app.roster_guard.
+describe("a trainee's name never carries a phone or an e-mail (hasContact ≡ app.has_contact)", () => {
+  const code = (f: () => unknown) => {
+    try {
+      f();
+      return "ok";
+    } catch (e) {
+      return e instanceof CommandError ? e.code : String(e);
+    }
+  };
+
+  it("the paste: a cell that hides one — other digits, a fullwidth ＠ — is never a name", () => {
+    const pasted = ["חניך/ה לדוגמה 01", "someone＠example.org", "חניך/ה ٠٠٠-٠٠٠-٠٠٧١", "חניך/ה לדוגמה 02"];
+    expect(pasted.map((c) => hasContact(c))).toEqual([false, true, true, false]);
+    expect(parseRosterPaste(pasted.join("\n")).map((n) => n.full_name)).toEqual(["חניך/ה לדוגמה 01", "חניך/ה לדוגמה 02"]);
+  });
+
+  it("cleanTraineeName: a name as cleanName cleans it — and contact_in_text for a phone or an e-mail", () => {
+    expect(cleanTraineeName("  חניך/ה   לדוגמה 01 ")).toBe("חניך/ה לדוגמה 01");
+    expect(cleanTraineeName("חניך/ה בן 18")).toBe("חניך/ה בן 18");
+    for (const bad of ["חניך/ה לבדיקה 000-000-0071", "someone@example.org", "someone＠example.org", "חניך/ה +972-00-000-0073"]) {
+      expect(code(() => cleanTraineeName(bad)), bad).toBe("contact_in_text");
+    }
+    expect(code(() => cleanTraineeName("  "))).toBe("name_required");
+    expect(code(() => cleanTraineeName("א".repeat(121)))).toBe("bad_value");
   });
 });

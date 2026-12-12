@@ -238,7 +238,7 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
 
   describe("the catalog", () => {
     it("is v19: four new functions — three definer, the photo's read invoker — and register_source_file with p_kind, one signature", async () => {
-      expect(await owner("select public.schema_version()")).toBe(20); // v19's functions, on the file that is v20 now
+      expect(await owner("select public.schema_version()")).toBe(21); // v19's functions, on the file that is v21 now
       const fns = (await db.query(
         `select p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || pg_get_function_result(p.oid) || ' ' || p.prosecdef || ' ' || p.provolatile::text as f
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace

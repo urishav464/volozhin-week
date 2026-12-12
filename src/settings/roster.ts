@@ -6,6 +6,7 @@
 // a name", which would store a city or a parent's name in its place.
 import { nameKey } from "../domain/nameKey";
 import type { Gender } from "../domain/types";
+import { hasContact } from "../import/phone";
 
 export interface PastedName {
   full_name: string;
@@ -15,8 +16,11 @@ export interface PastedName {
 
 /** An address cell: a street word, a P.O. box, or a comma next to a number. */
 const ADDRESS = /(^|[\s,])(רחוב|רח['׳]|שד['׳]|שדרות|ת\.?\s?ד\.?|דירה|כניסה|מיקוד)(?=$|[\s,.])|\d.*,|,.*\d/;
-/** A name has letters, and is not an e-mail, a phone, a row number or an address. */
-const nameLike = (c: string) => /\p{L}/u.test(c) && !c.includes("@") && (c.match(/\d/g)?.length ?? 0) <= 4 && !ADDRESS.test(c);
+/**
+ * A name has letters, and is not an e-mail, a phone, a row number or an address — nor hides a phone or an e-mail in
+ * other digits or a fullwidth ＠ (hasContact ≡ app.has_contact: the roster's guard refuses those, `contact_in_text`).
+ */
+const nameLike = (c: string) => /\p{L}/u.test(c) && !c.includes("@") && (c.match(/\d/g)?.length ?? 0) <= 4 && !ADDRESS.test(c) && !hasContact(c);
 /** A header row copied along with the column. */
 const HEADERS = new Set(["שם", "שמות", "שם מלא", "שם החניך", "שם החניכה", "שם החניך/ה", "חניכים", "name", "full name"]);
 const GENDER: Record<string, Gender> = { ז: "m", זכר: "m", m: "m", בן: "m", נ: "f", נקבה: "f", f: "f", בת: "f" };

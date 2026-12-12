@@ -564,5 +564,19 @@ the heading the paragraph names.
   overwrites; `escortClashes`' overlap; fewest first, ties by name; applied through `set_escort` one lesson at a time at
   the suggestion's version), the list `src/screens/settings/RosterList.tsx` (shared with RosterTab). The lesson page's
   escort stage reads only (`LessonStages.tsx` `EscortStage`). **kk for logistics:** `src/screens/kk/KkLogistics.tsx` —
-  `SignupPanel` and the books (the old «ספרים» tab), one `port.kk.load`. Writers as before until schema v21 (DECISIONS
+  `SignupPanel` and the books (the old «ספרים» tab), one `port.kk.load`. Writers since schema v21 below (DECISIONS
   «הלוגיסטיקה מחדש»). e2e: `tests/e2e/escorts.spec.ts`, `logistics-home.spec.ts`, `rota.spec.ts`.
+- **The logistics areas' permissions (schema v21):** `set_escort` takes `app.require_escort_writer` (admins, content,
+  logistics; an archive its admins'); the roster's policies are inline (add/rename: admins, content and logistics of a
+  live edition; delete: admins and logistics, «הצעה»); `kk_set_window`, `kk_place`, `kk_unplace` and `issue_link` /
+  `revoke_link` for `kk_signup` take `app.require_kk_registrar` (admins, logistics while live), `app.kk_locked_group`'s
+  second argument is now a word (`'admin' | 'registrar' | 'books'`), and `share_links_read` shows logistics the
+  sign-up link's rows. The twins: `Engine.requireEscortWriter` / `requireKkRegistrar` / `links()`, `DemoSettings`
+  `mayWriteRoster` / `mayDeleteRoster`. The browser: `mayAssignEscorts`, `mayWriteRoster`, `mayDeleteRoster`,
+  `mayRegisterKk` beside `actorIn` (`src/screens/weekStore.tsx`), used by the escorts' page, `RosterList` (`canEdit`,
+  `canDelete`, `deleteRule` — a memorial time's liaison or a kk leader is the admins' to delete: `rosterEscorts`' `kind`,
+  `rosterLeadsKk`), `SignupPanel` (`registrar`; `SignupLink.tsx` issues, replaces and revokes the sign-up link in the panel,
+  `settings/linkParts.tsx` shared with LinksTab) and `GroupCard`'s sign-ups. After the purge (`purged_at`) no window, no
+  placing, no link of any scope (`archived`). A name never carries a contact: `app.roster_guard` ≡ `cleanTraineeName`
+  (`src/settings/validate.ts`). Tests: `tests/sql/v21.test.ts`,
+  `tests/parity/scenariosV21.ts`, `src/data/demoV21.test.ts`; CONTRACT «v21».

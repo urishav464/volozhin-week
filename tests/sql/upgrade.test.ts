@@ -1,7 +1,7 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from seven bases read from git history — v13 (PR #6), v14 (PR #8), v15
-// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15) and v19 (PR #19, what production runs) — under both default-privilege regimes the
+// that, from eight bases read from git history — v13 (PR #6), v14 (PR #8), v15
+// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19) and v20 (PR #20, what production runs) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
 // in every shape the conversion meets; v14's and v15's per slot) and מכריכה
@@ -20,7 +20,10 @@
 // «נשלח לדפוס», an item of the shopping list. v20 converts the cohorts' help into the duties they help in (v19's flag:
 // a helping cohort every duty, one that did not none; v16–v18, before the flag: every cohort every duty), drops the
 // free-typed diets, the flag and a staff shift's kind (a lead's row stays, as a shift), leaves the new numbers TBD, and
-// keeps what it writes after the first run — a cohort's numbers and staff contact, its phone, a set of duties. And the catalog — every table, column, constraint, index, trigger, policy,
+// keeps what it writes after the first run — a cohort's numbers and staff contact, its phone, a set of duties. v21 changes
+// who may write (policies and functions only, no table): every row stays as it was, and on the upgraded database the
+// edition's logistics member writes what v21 lets them — a trainee, the sign-up window, a placing, the sign-up link —
+// and still not what it does not (a schedule link, a group). And the catalog — every table, column, constraint, index, trigger, policy,
 // function body, privilege and the Realtime publication — is exactly a fresh
 // install's, so nothing a fresh database is tested for can differ on the owner's.
 import { execFileSync } from "node:child_process";
@@ -43,7 +46,8 @@ const BASES: Base[] = [
   { commit: "bcab571", version: 16 }, // PR #11: «תורנויות»
   { commit: "035f6fa", version: 17 }, // PR #14: titles
   { commit: "512ae35", version: 18 }, // PR #15: the reset's data foundation
-  { commit: "9952be4", version: 19 }, // PR #19 — what production runs: the logistics home, the guests' site, presentations
+  { commit: "9952be4", version: 19 }, // PR #19: the logistics home, the guests' site, presentations
+  { commit: "a028dcb", version: 20 }, // PR #20 — what production runs: the logistics and presentations feedback
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -197,7 +201,7 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     await db.query("insert into public.members (email, display_name, role, edition_id) values ('content@example.org', 'חבר/ת צוות', 'content', $1)", [ed]);
     await db.query("insert into public.share_links (edition_id, scope, token_hash, expires_at) values ($1, 'schedule', extensions.digest('a-token-for-the-upgrade', 'sha256'), now() + interval '1 day')", [ed]);
     await db.query("insert into public.transport_details (lesson_id, pickup_address, driver_name) select id, 'כתובת לדוגמה', 'נהג/ת לדוגמה' from public.lessons where edition_id = $1", [ed]);
-    if (version >= 16) {
+    if (version >= 16 && version < 20) {
       // «תורנויות» as v16–v18 kept it: a cohort and a preparation, which v19 gives their defaults; v20: a duty (the cohort
       // helped: it helps in it), a group, diets as typed and a lead's staff shift — which v20 drops (the shift stays)
       await db.query("insert into public.rota_cohorts (edition_id, letter, name, diets) values ($1, 'א', 'מכינה לבדיקה', '[{\"label\": \"צמחוני\", \"count\": 2}]')", [ed]);
@@ -205,6 +209,19 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       await db.query("insert into public.rota_duties (edition_id, name) values ($1, 'מטבח לבדיקה')", [ed]);
       await db.query("insert into public.rota_groups (edition_id, cohort_id, number, size) select $1, id, 1, 8 from public.rota_cohorts where edition_id = $1", [ed]);
       await db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name, kind) values ($1, 1, 510, 870, 'צוות לבדיקה', 'lead')", [ed]);
+    }
+    if (version === 20) {
+      // the same as v20 itself keeps it: no diets as typed, the duty the cohort helps in as a row of its own (a group only
+      // in a cohort that helps), a staff shift with no kind
+      await db.query("insert into public.rota_cohorts (edition_id, letter, name) values ($1, 'א', 'מכינה לבדיקה')", [ed]);
+      await db.query("insert into public.rota_prep_tasks (edition_id, text) values ($1, 'הכנה לבדיקה')", [ed]);
+      await db.query("insert into public.rota_duties (edition_id, name) values ($1, 'מטבח לבדיקה')", [ed]);
+      await db.query(
+        "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) select $1, c.id, d.id from public.rota_cohorts c, public.rota_duties d where c.edition_id = $1 and d.edition_id = $1",
+        [ed],
+      );
+      await db.query("insert into public.rota_groups (edition_id, cohort_id, number, size) select $1, id, 1, 8 from public.rota_cohorts where edition_id = $1", [ed]);
+      await db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name) values ($1, 1, 510, 870, 'צוות לבדיקה')", [ed]);
     }
     if (version === 19) {
       // v19's flag: a cohort that did not help — v20 gives it no duty (and it has no groups)
@@ -251,8 +268,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v20, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(20);
+  it("is v21, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(21);
     // the old version's rota (v16 on; v19 its cohort that did not help), v19's item and v20's own written between the two runs
     const old = version >= 16 ? 1 : 0;
     const written: Record<string, number> = {
@@ -445,6 +462,35 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     expect(await sigs("set_rota_contact")).toEqual(["p_kind text, p_id bigint, p_phone text"]);
     expect(await sigs("rota_split_cohort")).toEqual(["p_edition bigint, p_cohort bigint, p_sizes integer[]"]);
     expect((await db.query("select count(*)::int as n from pg_proc where proname = 'rota_clean_diets'")).rows[0].n).toBe(0);
+  });
+
+  it("adds v21's own: the old edition's logistics member writes the roster, the window, a placing and the sign-up link — never a schedule link or a group", async () => {
+    await db.query("begin");
+    try {
+      await db.query("insert into public.members (email, display_name, role, edition_id) values ('logistics@example.org', 'לוגיסטיקה לבדיקה', 'logistics', $1)", [ed]);
+      await db.query("set local role authenticated");
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", email: "logistics@example.org", app_metadata: { provider: "google" } })]);
+      const step = async (sql: string, params: unknown[] = []) => {
+        await db.query("savepoint s");
+        try {
+          await db.query(sql, params);
+          await db.query("release savepoint s");
+          return "ok";
+        } catch (e) {
+          await db.query("rollback to savepoint s");
+          const err = e as { code?: string; message: string };
+          return err.code === "P0001" ? err.message : (err.code ?? "error");
+        }
+      };
+      expect(await step("insert into public.roster (edition_id, full_name) values ($1, 'חניך/ה מהלוגיסטיקה')", [ed])).toBe("ok");
+      expect(await step("select public.kk_set_window($1, now() - interval '1 day', now() + interval '20 days')", [ed])).toBe("ok");
+      expect(await step("select public.kk_place((select id from public.kk_groups where edition_id = $1 limit 1), (select id from public.roster where full_name = 'חניך/ה מהלוגיסטיקה'))", [ed])).toBe(version >= 15 ? "ok" : "stale");
+      expect(await step("select public.issue_link($1, 'kk_signup')", [ed])).toBe("ok");
+      expect(await step("select public.issue_link($1, 'schedule')", [ed])).toBe("forbidden");
+      expect(await step("select public.kk_add_group($1, '{}')", [ed])).toBe("forbidden");
+    } finally {
+      await db.query("rollback");
+    }
   });
 
   it("keeps every other row it held, and seeds nothing — «נקודות לשיחה» stay the code's own text until edited", async () => {

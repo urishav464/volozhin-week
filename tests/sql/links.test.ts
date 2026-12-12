@@ -1,5 +1,6 @@
 // Links without an account (v9) in the database, as the roles a browser gets:
-// who issues, replaces and revokes (an edition's admins only); what a token is
+// who issues, replaces and revokes (an edition's admins; since v21 the sign-up link its logistics too —
+// tests/sql/v21.test.ts); what a token is
 // (128 bits, returned once, only its sha256 kept); the six anon functions —
 // every bad, expired, revoked, wrong-scope or rate-limited token, every lesson
 // that is not the escort's, refused with the SAME error; the rate limit — an
@@ -180,7 +181,7 @@ describe("links without an account", () => {
   });
 
   describe("issuing, replacing, revoking", () => {
-    it("is an edition admin's alone — not content, logistics, another edition's admin or an outsider", async () => {
+    it("an escort's and the schedule's are an edition admin's alone — not content, logistics, another edition's admin or an outsider", async () => {
       for (const [who, want] of [[A, "forbidden"], [L, "forbidden"], [OTHER_ADMIN, "not_member"], [STRANGER, "not_member"], [ED_ADMIN, "ok"], [ADMIN, "ok"]] as const) {
         await inTx(async (run) => {
           expect(await code(run(who, "select public.issue_link($1, 'schedule')", [ed])), who).toBe(want);
@@ -228,13 +229,16 @@ describe("links without an account", () => {
       });
     });
 
-    it("are listed to the edition's admins without the hash — nobody else sees a row", async () => {
+    it("are listed to the edition's admins without the hash — logistics the sign-up link's row (v21), nobody else a row", async () => {
       await inTx(async (run) => {
         const cols = "id, edition_id, scope, subject_id, created_by, created_at, expires_at, revoked_at";
         expect((await run(ED_ADMIN, `select ${cols} from public.share_links where edition_id = $1`, [ed])).rows.length).toBeGreaterThanOrEqual(4);
         expect(await sqlstate(run(ED_ADMIN, "select token_hash from public.share_links"))).toBe("42501");
         expect(await sqlstate(run(ED_ADMIN, "select * from public.share_links"))).toBe("42501");
-        for (const who of [A, L, STRANGER]) expect((await run(who, `select ${cols} from public.share_links`)).rows, who).toEqual([]);
+        for (const who of [A, STRANGER]) expect((await run(who, `select ${cols} from public.share_links`)).rows, who).toEqual([]);
+        // v21: logistics issue and revoke the sign-up link — and read its row alone (tests/sql/v21.test.ts)
+        expect((await run(L, `select scope from public.share_links`)).rows.map((r) => r.scope)).toEqual(["kk_signup"]);
+        expect(await sqlstate(run(L, "select token_hash from public.share_links"))).toBe("42501");
         expect((await run(OTHER_ADMIN, `select edition_id from public.share_links`)).rows.map((r) => Number(r.edition_id))).toEqual([other]);
         expect(await sqlstate(run(ED_ADMIN, "insert into public.share_links (edition_id, scope, token_hash, expires_at) values ($1, 'schedule', '\\x00', now())", [ed]))).toBe("42501");
         expect(await sqlstate(run(ED_ADMIN, "update public.share_links set revoked_at = null"))).toBe("42501");
