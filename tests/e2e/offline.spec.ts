@@ -184,8 +184,13 @@ test.describe("mock build", () => {
     for (const c of all) {
       expect(c.name.startsWith("volozhin-")).toBe(true);
       for (const u of c.urls) {
-        expect(u).not.toContain(new URL(MOCK_URL).host);
-        expect(u).not.toMatch(/supabase|\/rest\/v1\/|\/auth\/v1\/|\/storage\/v1\//);
+        // by the URL's parts, not its text: the build's own files may be named after a module («supabaseLinks-….js»)
+        const url = new URL(u);
+        expect(url.host).not.toBe(new URL(MOCK_URL).host);
+        expect(url.host).not.toMatch(/supabase/);
+        expect(url.pathname).not.toMatch(/^\/(rest|auth|storage)\/v1\//);
+        // only this build's own files are ever kept: every cached address is the site's own origin
+        expect(url.origin).toBe(new URL(mockUrl()).origin);
       }
     }
 
