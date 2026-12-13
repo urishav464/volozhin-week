@@ -580,3 +580,13 @@ the heading the paragraph names.
   placing, no link of any scope (`archived`). A name never carries a contact: `app.roster_guard` ≡ `cleanTraineeName`
   (`src/settings/validate.ts`). Tests: `tests/sql/v21.test.ts`,
   `tests/parity/scenariosV21.ts`, `src/data/demoV21.test.ts`; CONTRACT «v21».
+- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
+  alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
+  anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties
+  and the staff, `useTransports` for the transports and only when `mayDecide` (else `NOT_HERE`, «לא זמין במחזור הזה»).
+  The frame is the lens's `src/grid/RotaWeek.tsx`, now `cells: ShiftCells` (`kind` duties | staff | transports; `href`
+  for the lens on «/», `onShift` here). The pure model `src/grid/weekViews.ts` — `dutyCells` (the lens's cells without
+  its staff line), `staffCells` (`staffOfShift`, exported from `src/exports/rota.ts`), `transportCells` (`transportLanes`,
+  `boardPickupMin`, `tripPieces`, `onStaffClock`, `shiftOfStart`), `editHref` / `transportsBoardDay` — has no field for
+  an address or a phone; `src/grid/ShiftPanel.tsx` is a shift's details (the grid's `Sheet`, one link to where it is
+  edited). Tests: `src/grid/weekViews.test.ts`, `tests/e2e/week-views.spec.ts`. DECISIONS ««השבוע» של הלוגיסטיקה».

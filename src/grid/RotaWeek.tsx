@@ -1,36 +1,57 @@
-// The week's «תורנויות» lens (8.11): the duties alone — no lesson. A wide screen has the five days across and the three
-// shifts down (the grid's own columns); a phone one day at a time, with the week's day chips. Every shift is a link to
-// the rota's board (logistics and admins) or its printout (everyone else). The cells come from rotaLens (rotaLens.ts).
+// The week's «תורנויות» lens (8.11) and, since 13.12, the frame of logistics' three views on «השבוע» (src/grid/weekViews.ts):
+// a wide screen has the five days across and the three shifts down (the grid's own columns); a phone one day at a time,
+// with the week's day chips; a shift the week does not have (Thursday's night) hatched. What a shift holds is the
+// cells' kind: the duties with their groups' codes (and, in the lens, its staff), the staff with their hours, or the
+// transports with their states. In the lens every shift is a link to the rota's board (logistics and admins) or its
+// printout (everyone else); in logistics' views a shift opens its details (`onShift`) — nothing is edited here.
+import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { RotaData } from "../data/rota";
+import type { ShiftIndex } from "../data/rota";
 import { rotaShiftsOf, shiftBounds } from "../domain/rota";
-import { DAYS, DAY_NAMES, type Day, dateOf, fmtRange, hebrewDate, shortDate } from "../domain/time";
+import { DAYS, DAY_NAMES, type Day, dateOf, fmt, fmtRange, hebrewDate, shortDate } from "../domain/time";
 import type { Edition } from "../domain/types";
 import { ShiftLabel } from "../screens/rota/shared";
-import { type LensShift, lensShiftText, rotaLens } from "./rotaLens";
+import { Chip as StateChip } from "./bits";
+import type { LensShift } from "./rotaLens";
+import { countAt, type ShiftCells, type ShiftKind, type StaffCell, TRANSPORT_STATE_LABEL, type TransportCell, type TransportOnShift, shiftText } from "./weekViews";
 
 type LensEdition = Pick<Edition, "first_day_from" | "last_day_until" | "settings" | "start_date">;
 
 interface Props {
   edition: LensEdition;
-  data: RotaData;
+  cells: ShiftCells;
   wide: boolean;
   day: Day;
   onDay: (d: Day) => void;
-  /** Where a shift leads: «לוגיסטיקה ← תורנויות» or «תוצרים ← תורנויות». */
-  boardHref: string;
+  /** The lens on «/»: where every shift leads — «לוגיסטיקה ← תורנויות» or «תוצרים ← תורנויות». */
+  href?: string;
+  /** Logistics' views on «השבוע»: a shift opens its details instead of leading away. */
+  onShift?: (day: Day, shift: ShiftIndex) => void;
 }
 
 const COLS = "6.5rem repeat(5, minmax(0, 1fr))";
 const HATCH = "bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(35_67_119/0.07)_6px_8px)]";
 
-function dateText(edition: LensEdition, day: Day): string {
+/** The frame's names for a screen reader, by kind: the table, and one day's list on a phone. */
+const NAMES: Record<ShiftKind, { week: string; day: string }> = {
+  duties: { week: "התורנויות בשבוע", day: "התורנויות ביום" },
+  staff: { week: "משמרות הצוות בשבוע", day: "משמרות הצוות ביום" },
+  transports: { week: "ההסעות בשבוע", day: "ההסעות ביום" },
+};
+
+/** What an empty shift says, by kind. */
+export const EMPTY_SHIFT: Record<ShiftKind, string> = { duties: "אין שיבוצים", staff: "אין משמרות צוות", transports: "אין הסעות" };
+
+/** A transport's state as a chip: waits (amber), approved (blue), arranged (green). */
+export const STATE_TONE: Record<TransportOnShift["state"], "warn" | "info" | "ok"> = { pending: "warn", approved: "info", arranged: "ok" };
+
+export function dateText(edition: Pick<Edition, "start_date">, day: Day): string {
   const date = dateOf(edition.start_date, day);
   return date ? `${shortDate(date)} · ${hebrewDate(date)}` : "תאריך TBD";
 }
 
 /** A group's code; a dashed edge when «הצעה הוגנת» put it there and no hand has touched it since. */
-function Chip({ code, suggested }: { code: string; suggested: boolean }) {
+export function GroupChip({ code, suggested }: { code: string; suggested: boolean }) {
   return (
     <span
       data-lens-chip={code}
@@ -42,67 +63,143 @@ function Chip({ code, suggested }: { code: string; suggested: boolean }) {
   );
 }
 
-/** One shift's duties and staff; the range when the week cuts it (Sunday's opening, Thursday's close). */
-function ShiftBody({ cell, edition, showRange }: { cell: LensShift; edition: LensEdition; showRange: boolean }) {
-  const base = shiftBounds(rotaShiftsOf(edition), cell.shift);
-  const cut = cell.range && (cell.range.start !== base.from || cell.range.end !== base.to);
+/** A leg's line: «הסעה 07:15 · מרצה» (the time left to right) and its state. */
+export function TransportLine({ t }: { t: TransportOnShift }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm" data-lens-transport={`${t.lessonId}:${t.leg}`} data-state={t.state}>
+      <span className="min-w-0 text-ink">
+        <span className="font-semibold">{t.leg === "return" ? "חזרה" : "הסעה"}</span>{" "}
+        {t.min == null ? "TBD" : <bdi dir="ltr" className="tabular-nums">{fmt(t.min)}</bdi>} · {t.speaker || "TBD"}
+      </span>
+      <StateChip tone={STATE_TONE[t.state]}>{TRANSPORT_STATE_LABEL[t.state]}</StateChip>
+    </span>
+  );
+}
+
+/** One staff shift: the name and its own hours. */
+export function StaffLine({ s }: { s: StaffCell["staff"][number] }) {
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-1.5 text-sm" data-lens-staff={s.who}>
+      <span className="font-semibold text-ink">{s.who}</span>
+      <bdi dir="ltr" className="text-xs whitespace-nowrap text-ink-soft tabular-nums">
+        {fmtRange(s.start, s.end)}
+      </bdi>
+    </span>
+  );
+}
+
+function DutiesBody({ cell }: { cell: LensShift }) {
   return (
     <>
-      {showRange && cut && cell.range && (
-        <bdi dir="ltr" className="mb-1 block text-end text-[11px] text-ink-faint tabular-nums">
-          {fmtRange(cell.range.start, cell.range.end)}
-        </bdi>
-      )}
       {cell.duties.length ? (
-        <ul className="space-y-1">
+        <span className="block space-y-1">
           {cell.duties.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-1 text-sm" data-lens-duty={d.name}>
+            <span key={d.id} className="flex flex-wrap items-center gap-1 text-sm" data-lens-duty={d.name}>
               <span className="font-semibold text-ink">{d.name}:</span>
               {d.groups.map((g) => (
-                <Chip key={g.id} code={g.code} suggested={g.suggested} />
+                <GroupChip key={g.id} code={g.code} suggested={g.suggested} />
               ))}
-            </li>
+            </span>
           ))}
-        </ul>
+        </span>
       ) : (
-        <p className="text-xs text-ink-faint">אין שיבוצים</p>
+        <span className="block text-xs text-ink-faint">{EMPTY_SHIFT.duties}</span>
       )}
-      {cell.staff.length > 0 && <p className="mt-1.5 text-xs text-ink-soft">צוות: {cell.staff.join(", ")}</p>}
+      {cell.staff.length > 0 && <span className="mt-1.5 block text-xs text-ink-soft">צוות: {cell.staff.join(", ")}</span>}
     </>
   );
 }
 
-function ShiftCell({ cell, edition, href, label, tall }: { cell: LensShift; edition: LensEdition; href: string; label: string; tall: boolean }) {
+function StaffBody({ cell }: { cell: StaffCell }) {
+  if (!cell.staff.length) return <span className="block text-xs text-ink-faint">{EMPTY_SHIFT.staff}</span>;
+  return (
+    <span className="block space-y-1">
+      {cell.staff.map((s) => (
+        <StaffLine key={s.id} s={s} />
+      ))}
+    </span>
+  );
+}
+
+function TransportsBody({ cell }: { cell: TransportCell }) {
+  if (!cell.transports.length) return <span className="block text-xs text-ink-faint">{EMPTY_SHIFT.transports}</span>;
+  return (
+    <span className="block space-y-1">
+      {cell.transports.map((t) => (
+        <TransportLine key={`${t.lessonId}:${t.leg}`} t={t} />
+      ))}
+    </span>
+  );
+}
+
+/** One shift's contents; the range when the week cuts it (Sunday's opening, Thursday's close). */
+function ShiftBody({ cells, day, shift, edition, showRange }: { cells: ShiftCells; day: Day; shift: ShiftIndex; edition: LensEdition; showRange: boolean }) {
+  const range = cells.shifts[day][shift].range;
+  const base = shiftBounds(rotaShiftsOf(edition), shift);
+  const cut = range && (range.start !== base.from || range.end !== base.to);
+  let body: ReactNode;
+  if (cells.kind === "duties") body = <DutiesBody cell={cells.shifts[day][shift]} />;
+  else if (cells.kind === "staff") body = <StaffBody cell={cells.shifts[day][shift]} />;
+  else body = <TransportsBody cell={cells.shifts[day][shift]} />;
+  return (
+    <>
+      {showRange && cut && range && (
+        <bdi dir="ltr" className="mb-1 block text-end text-[11px] text-ink-faint tabular-nums">
+          {fmtRange(range.start, range.end)}
+        </bdi>
+      )}
+      {body}
+    </>
+  );
+}
+
+function ShiftCell({ cells, day, shift, edition, href, onShift, label, tall }: {
+  cells: ShiftCells;
+  day: Day;
+  shift: ShiftIndex;
+  edition: LensEdition;
+  href?: string;
+  onShift?: (day: Day, shift: ShiftIndex) => void;
+  label: string;
+  tall: boolean;
+}) {
   const min = tall ? "min-h-28" : "min-h-16";
-  // not part of the week (Thursday's night): hatched like the grid's closed bands — unless a stale row is still on it
-  if (!cell.range && cell.duties.length === 0) {
+  const range = cells.shifts[day][shift].range;
+  const place = `${day}:${shift}`;
+  // not part of the week (Thursday's night): hatched like the grid's closed bands — unless something is still on it
+  if (!range && countAt(cells, day, shift) === 0) {
     return (
-      <div className={`h-full ${min} rounded-lg border border-line/70 ${HATCH}`} title="מחוץ לשעות השבוע" data-lens-shift={`${cell.day}:${cell.shift}`}>
+      <div className={`h-full ${min} rounded-lg border border-line/70 ${HATCH}`} title="מחוץ לשעות השבוע" data-lens-shift={place}>
         <span className="sr-only">
-          {DAY_NAMES[cell.day]}, {label}: מחוץ לשבוע
+          {DAY_NAMES[day]}, {label}: מחוץ לשבוע
         </span>
       </div>
     );
   }
+  const name = `${DAY_NAMES[day]}, ${label}: ${range ? "" : "מחוץ לשבוע — "}${shiftText(cells, day, shift)}`;
+  const className = `block h-full w-full ${min} rounded-lg border bg-card p-2 text-start shadow-sm transition-shadow hover:border-navy/40 hover:shadow-md ${range ? "border-line" : "border-amber-400"}`;
+  const body = <ShiftBody cells={cells} day={day} shift={shift} edition={edition} showRange={tall} />;
+  if (onShift) {
+    return (
+      <button type="button" aria-label={name} aria-haspopup="dialog" onClick={() => onShift(day, shift)} className={className} data-lens-shift={place} data-lens-kind={cells.kind}>
+        {body}
+      </button>
+    );
+  }
   return (
-    <Link
-      to={href}
-      aria-label={`${DAY_NAMES[cell.day]}, ${label}: ${cell.range ? "" : "מחוץ לשבוע — "}${lensShiftText(cell)}`}
-      className={`block h-full ${min} rounded-lg border bg-card p-2 shadow-sm transition-shadow hover:border-navy/40 hover:shadow-md ${cell.range ? "border-line" : "border-amber-400"}`}
-      data-lens-shift={`${cell.day}:${cell.shift}`}
-    >
-      <ShiftBody cell={cell} edition={edition} showRange={tall} />
+    <Link to={href ?? "/"} aria-label={name} className={className} data-lens-shift={place} data-lens-kind={cells.kind}>
+      {body}
     </Link>
   );
 }
 
-export function RotaWeek({ edition, data, wide, day, onDay, boardHref }: Props) {
-  const cells = rotaLens(edition, data);
+export function RotaWeek({ edition, cells, wide, day, onDay, href, onShift }: Props) {
   const labels = rotaShiftsOf(edition).labels;
+  const names = NAMES[cells.kind];
 
   if (wide) {
     return (
-      <div role="table" aria-label="התורנויות בשבוע" className="min-w-[46rem]" data-rota-week>
+      <div role="table" aria-label={names.week} className="min-w-[46rem]" data-rota-week={cells.kind}>
         <div role="rowgroup" className="sticky top-0 z-20 bg-paper pb-1">
           <div role="row" className="grid gap-1" style={{ gridTemplateColumns: COLS }}>
             {/* the corner holds its column (an sr-only cell alone is taken out of the grid) */}
@@ -127,7 +224,7 @@ export function RotaWeek({ edition, data, wide, day, onDay, boardHref }: Props) 
               </div>
               {DAYS.map((d) => (
                 <div key={d} role="cell">
-                  <ShiftCell cell={cells[d][shift]} edition={edition} href={boardHref} label={labels[shift]} tall />
+                  <ShiftCell cells={cells} day={d} shift={shift} edition={edition} href={href} onShift={onShift} label={labels[shift]} tall />
                 </div>
               ))}
             </div>
@@ -138,7 +235,7 @@ export function RotaWeek({ edition, data, wide, day, onDay, boardHref }: Props) 
   }
 
   return (
-    <div className="space-y-2" data-rota-week>
+    <div className="space-y-2" data-rota-week={cells.kind}>
       <div role="tablist" aria-label="ימים" className="sticky top-0 z-20 -mx-3 flex gap-1 overflow-x-auto bg-paper px-3 py-2">
         {DAYS.map((d) => (
           <button
@@ -156,13 +253,13 @@ export function RotaWeek({ edition, data, wide, day, onDay, boardHref }: Props) 
       <p className="text-sm">
         <span className="font-display font-extrabold text-navy">{DAY_NAMES[day]}</span> <span className="text-ink-faint">{dateText(edition, day)}</span>
       </p>
-      <ul className="space-y-2" aria-label={`התורנויות ביום ${DAY_NAMES[day]}`}>
+      <ul className="space-y-2" aria-label={`${names.day} ${DAY_NAMES[day]}`}>
         {([0, 1, 2] as const).map((shift) => (
           <li key={shift}>
             <h3 className="mb-1 text-sm font-bold text-navy">
               <ShiftLabel edition={edition} shift={shift} day={day} />
             </h3>
-            <ShiftCell cell={cells[day][shift]} edition={edition} href={boardHref} label={labels[shift]} tall={false} />
+            <ShiftCell cells={cells} day={day} shift={shift} edition={edition} href={href} onShift={onShift} label={labels[shift]} tall={false} />
           </li>
         ))}
       </ul>

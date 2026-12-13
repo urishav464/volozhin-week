@@ -399,8 +399,9 @@ export function staffWho(data: Pick<RotaData, "cohorts">, s: Pick<RotaStaffShift
 /**
  * The staff of one shift (v20 — no «אחראי/ת»): every staff shift of the day whose hours overlap it as the week has it
  * (staffOn), then one whose hours overlap none of the week's shifts that day in the shift it starts in — never lost.
+ * The day sheet's, and «השבוע ← משמרות צוות» of logistics (src/grid/weekViews.ts).
  */
-function staffOfShift(data: RotaData, edition: RotaEdition, day: Day, shift: ShiftIndex): RotaStaffShift[] {
+export function staffOfShift(data: Pick<RotaData, "staff">, edition: RotaEdition, day: Day, shift: ShiftIndex): RotaStaffShift[] {
   const mine = staffInOrder(data).filter((s) => s.day === day);
   const placed = new Set(SHIFTS.flatMap((sh) => staffOn(edition, mine, day, sh)).map((s) => s.id));
   const stray = mine.filter((s) => !placed.has(s.id) && shiftOfStart(edition, day, s.start_min) === shift);
