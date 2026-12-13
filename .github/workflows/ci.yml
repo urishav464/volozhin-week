@@ -38,9 +38,10 @@ jobs:
         run: node scripts/pii-scan.mjs --dir dist
       - run: npx playwright install --with-deps chromium
         timeout-minutes: 15
-      # about 5 minutes when well: a test that hangs fails here, not at the job's limit
+      # about 10 minutes when well (13.12: 10m05s, with the logistics week's views): a test that hangs fails here,
+      # not at the job's limit
       - run: npm run test:e2e
-        timeout-minutes: 10
+        timeout-minutes: 15
 
   sql:
     runs-on: ubuntu-latest

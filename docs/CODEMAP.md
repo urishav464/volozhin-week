@@ -106,7 +106,7 @@ the heading the paragraph names.
   page (`annotations.ts` `flattenAnnotations` — never pdf-lib's `form.flatten()`), its box normalised, every page
   decoded once. A PDF or picture registered with `page_count` NULL was not read (`model.ts` `readableFile`): never
   printable, manifest status `unreadable` «צריך קובץ אחר». CI: `npm run test:unit` has a step `timeout-minutes: 5`
-  (`.github/workflows/ci.yml`; jobs 30 and 10; the e2e step 10, the browser install 15) — a decoder loop blocks
+  (`.github/workflows/ci.yml`; jobs 30 and 10; the e2e step 15 since 13.12 — the suite outgrew 10, the browser install 15) — a decoder loop blocks
   vitest's own timeouts.
   Running headers are `settings.reader_headers` — empty unless the instructor writes them, never seeded.
   Screens: `src/screens/stages/SourceFiles.tsx` (the lesson page's sources upload and lists; presentations apart since phase 5 of the reset, `skipPresentations`), `src/screens/reader/ReaderScreen.tsx`
