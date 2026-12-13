@@ -29,6 +29,7 @@ import { type DragItem, type DropTarget, useMouseDrag } from "../grid/dnd";
 import { buildModel, pitchSpeaker, weekTopics } from "../grid/model";
 import { CellPanel, LessonPanel, type PanelActions } from "../grid/Panels";
 import { RotaWeek } from "../grid/RotaWeek";
+import { rotaLens } from "../grid/rotaLens";
 import { TopicMatrix } from "../grid/TopicMatrix";
 import { WarningsPanel } from "../grid/WarningsPanel";
 import { useMedia } from "../lib/useMedia";
@@ -403,7 +404,7 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
           </Link>
         </div>
       ) : (
-        <RotaWeek edition={model.week.edition} data={rotaData} wide={wide} day={day} onDay={setDay} boardHref={rotaHref} />
+        <RotaWeek edition={model.week.edition} cells={{ kind: "duties", shifts: rotaLens(model.week.edition, rotaData) }} wide={wide} day={day} onDay={setDay} href={rotaHref} />
       )
     ) : rota.failed ? (
       <RotaLoadFailed code={rota.failed} onRetry={() => void rota.reload()} />
