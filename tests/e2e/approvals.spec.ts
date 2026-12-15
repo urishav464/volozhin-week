@@ -554,7 +554,7 @@ async function signedIn(page: Page, who: Who, week = realWeek()) {
   sb.answers.set("editions", [week.edition]);
   sb.answers.set("load_week", week);
   sb.answers.set("get_transports_for", transportsOf());
-  sb.answers.set("load_rota", { cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [] } satisfies RotaData);
+  sb.answers.set("load_rota", { cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [] } satisfies RotaData);
   for (const fn of ["decide_payments", "set_transport_driver"]) sb.answers.set(fn, null);
   await sb.attach(page);
   const session = await signIn(page, who.email);
@@ -586,7 +586,7 @@ function suggestRota(): RotaData {
       { id: 41, edition_id: 7, day: 3, start_min: 510, end_min: 870, member_id: 5, name: "לוגיסטיקה (הדגמה)", cohort_id: null, note: null },
       { id: 42, edition_id: 7, day: 3, start_min: 870, end_min: 1350, member_id: null, name: "איש/אשת צוות לדוגמה", cohort_id: null, note: null },
     ],
-    prep: [],
+    prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
   };
 }
 

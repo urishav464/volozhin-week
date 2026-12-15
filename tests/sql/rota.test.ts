@@ -15,7 +15,7 @@ import { rotaShiftActive, rotaSlots } from "../../src/domain/rota";
 import type { Day } from "../../src/domain/time";
 import type { RotaShiftsSetting } from "../../src/domain/types";
 import { PERSONAL_KEYS } from "../../src/offline/snapshot";
-import { MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../../src/testing/rotaCases";
+import { type FoodState, MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../../src/testing/rotaCases";
 import { SCHEMA, dropDatabase, freshDatabase, google } from "./db";
 
 const ADMIN = "admin@example.org"; // every edition
@@ -35,7 +35,8 @@ const STRANGER = "stranger@example.org";
 const LABEL = "תשפ\"ז";
 const PHONE = "555 0100 61";
 const PHONE_2 = "555 0100 62";
-const SEVEN = ["cohorts", "presence", "groups", "duties", "assignments", "staff_shifts", "prep_tasks", "cohort_duties"].map((t) => `rota_${t}`);   // v20: and the cohorts' duties
+const SEVEN = ["cohorts", "presence", "groups", "duties", "assignments", "staff_shifts", "prep_tasks", "cohort_duties", "meal_settings", "meal_items", "shop_runs", "shop_extras"]
+  .map((t) => `rota_${t}`);   // v20: and the cohorts' duties; v24: and the food's four
 /** The port's code for a unique violation, by table (CONTRACT «תורנויות», the port). */
 const UNIQUE: Record<string, string> = { rota_cohorts: "rota_letter_taken", rota_groups: "rota_group_taken", rota_duties: "rota_duty_exists", rota_assignments: "rota_group_busy" };
 
@@ -151,7 +152,30 @@ describe("תורנויות (v16)", () => {
       ids.A1 = await num(run, "owner", "insert into public.rota_assignments (edition_id, day, shift, duty_id, group_id) values ($1, $2, $3, $4, $5) returning id",
         [edition, a.day, a.shift, ids[a.duty], ids[a.group]]);
     }
+    // v24: the food — Monday's dinner cooked for 50, an item of its menu, a run «מוצ״ש» with a line of its own and a mark
+    const f = ROTA_FIXTURE.food;
+    await run("owner", "insert into public.rota_meal_settings (edition_id, day, start_min, kind, base_n) values ($1, $2, $3, $4, $5)", [edition, f.meal.day, f.meal.start_min, f.meal.kind, f.meal.base_n]);
+    ids[f.item.ref] = await num(run, "owner", "insert into public.rota_meal_items (edition_id, day, start_min, name, qty, unit, diet, sort) values ($1, $2, $3, $4, $5, $6, $7, 1) returning id",
+      [edition, f.item.day, f.item.start_min, f.item.name, f.item.qty, f.item.unit, f.item.diet]);
+    ids[f.run.ref] = await num(run, "owner", "insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, $2, $3, $4) returning id", [edition, f.run.name, f.run.day, f.run.time_min]);
+    ids[f.line.ref] = await num(run, "owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, unit, sort) values ($1, $2, 'line', $3, $4, $5, 1) returning id",
+      [edition, ids[f.run.ref], f.line.name, f.line.qty, f.line.unit]);
+    await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [edition, ids[f.run.ref], f.mark]);
     return ids;
+  }
+
+  /** v24: the edition's food as a case compares it (FoodState), each list in load_rota's order. */
+  async function foodOf(run: Run, edition: number): Promise<Required<FoodState>> {
+    const rows = async (sql: string) => (await run("owner", sql, [edition])).rows;
+    return {
+      meals: (await rows("select day, start_min, kind, base_n, catering_sent_at is not null as sent from public.rota_meal_settings where edition_id = $1 order by day, start_min"))
+        .map((m) => [m.day, m.start_min, m.kind, m.base_n, m.sent]),
+      items: (await rows("select day, start_min, name, qty, unit, diet from public.rota_meal_items where edition_id = $1 order by day, start_min, sort, id"))
+        .map((i) => [i.day, i.start_min, i.name, Number(i.qty), i.unit, i.diet]),
+      runs: (await rows("select name, day, time_min from public.rota_shop_runs where edition_id = $1 order by day, time_min, id")).map((r) => [r.name, r.day, r.time_min]),
+      lines: (await rows("select name, qty, unit, bought from public.rota_shop_extras where edition_id = $1 and kind = 'line' order by run_id, sort, id")).map((x) => [x.name, x.qty, x.unit, x.bought]),
+      marks: (await rows("select line_key from public.rota_shop_extras where edition_id = $1 and kind = 'mark' order by run_id, sort, id")).map((x) => x.line_key),
+    };
   }
 
   /** The fixture and one row of each other table: A on campus Monday morning, a staff shift, a preparation. */
@@ -226,9 +250,12 @@ describe("תורנויות (v16)", () => {
            select $1, r.x ->> 'text', $3, r.x ->> 'qty', $4 + r.o from jsonb_array_elements($2::jsonb) with ordinality as r(x, o) returning id`,
           [edition, JSON.stringify(c.args.map((a) => ({ text: a.text, qty: a.qty ?? null }))), c.kind, last]));
       }
-      case "updatePrep":
-        // v19: the row the case starts with (written before `state`), updated as SupabaseRota.updatePrepTask sends it
-        return attempt("rota_prep_tasks", run(who, "update public.rota_prep_tasks set qty = $2 where id = $1 returning id", [ids.P, c.args.qty]), { row: true });
+      case "updatePrep": {
+        // v19: the row the case starts with (written before `state`), updated as SupabaseRota.updatePrepTask sends it (v24: its kind too)
+        const keys = Object.keys(c.args) as (keyof typeof c.args)[];
+        return attempt("rota_prep_tasks", run(who, `update public.rota_prep_tasks set ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning id`,
+          [ids.P, ...keys.map((k) => c.args[k])]), { row: true });
+      }
       case "setShifts":
         return attempt("editions", run(who, "select public.set_rota_shifts($1, $2::jsonb)", [edition, c.args == null ? null : JSON.stringify(c.args)]));
       case "setContact":
@@ -259,6 +286,64 @@ describe("תורנויות (v16)", () => {
       }
       case "setPrepCohort":
         return attempt("rota_prep_tasks", run(who, "update public.rota_prep_tasks set cohort_id = $2 where id = $1 returning id", [ids.P, c.cohort == null ? null : ids[c.cohort]]), { row: true });
+      // v24: as SupabaseRota sends them, the raw values — the guards are the backstop
+      case "setMeal": {
+        // an UPDATE by the meal's key — none there (or not the caller's): an INSERT; «נשלח» as any time the browser has
+        const cols: Record<string, unknown> = {};
+        if ("kind" in c.args) cols.kind = c.args.kind;
+        if ("base_n" in c.args) cols.base_n = c.args.base_n;
+        if ("sent" in c.args) cols.catering_sent_at = c.args.sent ? "2001-01-01T00:00:00Z" : null;
+        const keys = Object.keys(cols);
+        const key = [edition, c.meal.day, c.meal.start_min];
+        let updated = 0;
+        try {
+          updated = (await run(who, `update public.rota_meal_settings set ${keys.map((k, i) => `${k} = $${i + 4}`).join(", ")} where edition_id = $1 and day = $2 and start_min = $3 returning id`,
+            [...key, ...keys.map((k) => cols[k])])).rowCount ?? 0;
+        } catch (e) {
+          return portCode(e, "rota_meal_settings");
+        }
+        if (updated > 0) return "ok";
+        return attempt("rota_meal_settings", run(who, `insert into public.rota_meal_settings (edition_id, day, start_min${keys.map((k) => `, ${k}`).join("")})
+                                                         values ($1, $2, $3${keys.map((_, i) => `, $${i + 4}`).join("")}) returning id`, [...key, ...keys.map((k) => cols[k])]));
+      }
+      case "addMealItems": {
+        const last = await num(run, who, "select coalesce(max(sort), 0) from public.rota_meal_items where edition_id = $1 and day = $2 and start_min = $3", [edition, c.meal.day, c.meal.start_min]);
+        return attempt("rota_meal_items", run(who,
+          `insert into public.rota_meal_items (edition_id, day, start_min, name, qty, unit, diet, sort)
+           select $1, $2, $3, r.x ->> 'name', (r.x ->> 'qty')::numeric, r.x ->> 'unit', r.x ->> 'diet', $5 + r.o from jsonb_array_elements($4::jsonb) with ordinality as r(x, o) returning id`,
+          [edition, c.meal.day, c.meal.start_min, JSON.stringify(c.args), last]));
+      }
+      case "updateMealItem": {
+        const keys = Object.keys(c.args);
+        return attempt("rota_meal_items", run(who, `update public.rota_meal_items set ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning id`,
+          [ids.MI, ...keys.map((k) => c.args[k])]), { row: true });
+      }
+      case "addShopRun":
+        return attempt("rota_shop_runs", run(who, "insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, $2, $3, $4) returning id",
+          [edition, c.args.name, c.args.day, c.args.time_min]));
+      case "updateShopRun": {
+        const keys = Object.keys(c.args);
+        return attempt("rota_shop_runs", run(who, `update public.rota_shop_runs set ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning id`,
+          [ids.R, ...keys.map((k) => c.args[k])]), { row: true });
+      }
+      case "addShopLines": {
+        const last = await num(run, who, "select coalesce(max(sort), 0) from public.rota_shop_extras where run_id = $1 and kind = 'line'", [ids[c.run]]);
+        return attempt("rota_shop_extras", run(who,
+          `insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, unit, bought, sort)
+           select $1, $2, 'line', r.x ->> 'name', r.x ->> 'qty', r.x ->> 'unit', false, $4 + r.o from jsonb_array_elements($3::jsonb) with ordinality as r(x, o) returning id`,
+          [edition, ids[c.run], JSON.stringify(c.args), last]));
+      }
+      case "updateShopLine": {
+        const keys = Object.keys(c.args);
+        return attempt("rota_shop_extras", run(who, `update public.rota_shop_extras set ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 and kind = 'line' returning id`,
+          [ids.L, ...keys.map((k) => c.args[k])]), { row: true });
+      }
+      case "setBought":
+        return c.bought
+          ? attempt("rota_shop_extras", run(who,
+            "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key, bought) values ($1, $2, 'mark', $3, true) on conflict (run_id, line_key) do nothing returning id",
+            [edition, ids[c.run], c.key]))
+          : attempt("rota_shop_extras", run(who, "delete from public.rota_shop_extras where edition_id = $1 and run_id = $2 and kind = 'mark' and line_key = $3", [edition, ids[c.run], c.key]));
     }
   }
 
@@ -281,6 +366,16 @@ describe("תורנויות (v16)", () => {
     // v23: a cohort's staff numbers, and a task given to another cohort — the same writers (app.may_write_rota)
     out.cohort_staff_update = await attempt("rota_cohorts", run(who, "update public.rota_cohorts set staff = 3, staff_lodge_m = 1, staff_lodge_f = 2 where id = $1 returning id", [ids.N]), { row: true });
     out.prep_cohort_update = await attempt("rota_prep_tasks", run(who, "update public.rota_prep_tasks set cohort_id = $2 where id = $1 returning id", [ids.P, ids.N]), { row: true });
+    // v24: the food — a meal's settings, a menu item, a run, its line and a mark
+    out.meal_insert = await attempt("rota_meal_settings", run(who, "insert into public.rota_meal_settings (edition_id, day, start_min, base_n) values ($1, 2, 1140, 30) returning id", [edition]));
+    out.meal_update = await attempt("rota_meal_settings", run(who, "update public.rota_meal_settings set base_n = 45, catering_sent_at = now() where edition_id = $1 and day = 1 and start_min = 1140 returning id", [edition]), { row: true });
+    out.item_insert = await attempt("rota_meal_items", run(who, "insert into public.rota_meal_items (edition_id, day, start_min, name, qty) values ($1, 1, 1140, 'פריט לבדיקה', 1) returning id", [edition]));
+    out.item_update = await attempt("rota_meal_items", run(who, "update public.rota_meal_items set qty = 3 where id = $1 returning id", [ids.MI]), { row: true });
+    out.run_insert = await attempt("rota_shop_runs", run(who, "insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'יציאה לבדיקה', 2, 600) returning id", [edition]));
+    out.run_update = await attempt("rota_shop_runs", run(who, "update public.rota_shop_runs set time_min = 1200 where id = $1 returning id", [ids.R]), { row: true });
+    out.line_insert = await attempt("rota_shop_extras", run(who, "insert into public.rota_shop_extras (edition_id, run_id, kind, name) values ($1, $2, 'line', 'פריט לבדיקה') returning id", [edition, ids.R]));
+    out.line_update = await attempt("rota_shop_extras", run(who, "update public.rota_shop_extras set bought = true where id = $1 returning id", [ids.L]), { row: true });
+    out.mark_insert = await attempt("rota_shop_extras", run(who, "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', 'פריט לבדיקה|') returning id", [edition, ids.R]));
     // v20: the duties a cohort helps in — an insert, a delete (one that is not a cohort-with-groups' last)
     out.cohort_duty_insert = await attempt("rota_cohort_duties", run(who, "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3) returning cohort_id", [edition, ids.N, ids.D2]));
     out.cohort_duty_delete = await attempt("rota_cohort_duties", run(who, "delete from public.rota_cohort_duties where cohort_id = $1 and duty_id = $2 returning cohort_id", [ids.A, ids.D2]), DELETE);
@@ -288,6 +383,11 @@ describe("תורנויות (v16)", () => {
     out.assign_delete = await attempt("rota_assignments", run(who, "delete from public.rota_assignments where id = $1 returning id", [ids.A1]), DELETE);
     out.staff_delete = await attempt("rota_staff_shifts", run(who, "delete from public.rota_staff_shifts where id = $1 returning id", [ids.S]), DELETE);
     out.prep_delete = await attempt("rota_prep_tasks", run(who, "delete from public.rota_prep_tasks where id = $1 returning id", [ids.P]), DELETE);
+    // v24
+    out.meal_delete = await attempt("rota_meal_settings", run(who, "delete from public.rota_meal_settings where edition_id = $1 and day = 1 and start_min = 1140 returning id", [edition]), DELETE);
+    out.item_delete = await attempt("rota_meal_items", run(who, "delete from public.rota_meal_items where id = $1 returning id", [ids.MI]), DELETE);
+    out.line_delete = await attempt("rota_shop_extras", run(who, "delete from public.rota_shop_extras where id = $1 returning id", [ids.L]), DELETE);
+    out.run_delete = await attempt("rota_shop_runs", run(who, "delete from public.rota_shop_runs where id = $1 returning id", [ids.R]), DELETE);
     out.duty_delete = await attempt("rota_duties", run(who, "delete from public.rota_duties where id = $1 returning id", [ids.D2]), DELETE);
     out.group_delete = await attempt("rota_groups", run(who, "delete from public.rota_groups where id = $1 returning id", [ids.G2]), DELETE);
     out.cohort_delete = await attempt("rota_cohorts", run(who, "delete from public.rota_cohorts where id = $1 returning id", [ids.N]), DELETE);
@@ -306,8 +406,12 @@ describe("תורנויות (v16)", () => {
     await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(google(ADMIN))]);
     ed.live = Number((await db.query("select public.start_edition($1, '2027-02-14', 510) as id", [LABEL])).rows[0].id);
     await db.query("commit");
-    const insert = async (label: string, kind: string, status: string) =>
-      Number((await db.query("insert into public.editions (label, kind, status, start_date, first_day_from) values ($1, $2, $3, '2027-02-14', 510) returning id", [label, kind, status])).rows[0].id);
+    const insert = async (label: string, kind: string, status: string) => {
+      const id = Number((await db.query("insert into public.editions (label, kind, status, start_date, first_day_from) values ($1, $2, $3, '2027-02-14', 510) returning id", [label, kind, status])).rows[0].id);
+      // v24: the grid every edition has (start_edition copies the template) — the fixture's meal is one of its rows
+      await db.query("insert into public.grid_rows (edition_id, start_min, end_min, kind, label, days) select $1, start_min, end_min, kind, label, days from public.grid_template", [id]);
+      return id;
+    };
     ed.practice = await insert("תרגול", "practice", "planning");
     ed.demo = await insert("הדגמה", "demo", "planning"); // unseed_gate.sql's label and kind
     ed.archived = await insert("שנה קודמת", "real", "archived");
@@ -341,6 +445,14 @@ describe("תורנויות (v16)", () => {
           // v19: what the guard wrote — the edition's whole list of preparations, in order
           if ((c.op === "addPrepRows" || c.op === "updatePrep") && c.prep) {
             expect((await run("owner", "select text, kind, qty from public.rota_prep_tasks where edition_id = $1 order by sort, id", [ed.live])).rows).toEqual(c.prep);
+          }
+          // v24: the food afterwards, the lists the case gives — and «נשלח» the database's moment, never the browser's
+          if (c.expect === "ok" && "food" in c && c.food) {
+            const now = await foodOf(run, ed.live);
+            for (const k of Object.keys(c.food) as (keyof FoodState)[]) expect(now[k], k).toEqual(c.food[k]);
+          }
+          if (c.op === "setMeal" && c.expect === "ok" && c.args.sent) {
+            expect(await val(run, "owner", "select bool_and(catering_sent_at = now()) from public.rota_meal_settings where edition_id = $1 and catering_sent_at is not null", [ed.live])).toBe(true);
           }
           // v23: each row's cohort afterwards
           if ((c.op === "addPrepFor" || c.op === "setPrepCohort") && c.cohorts) {
@@ -732,6 +844,9 @@ describe("תורנויות (v16)", () => {
           // v20: a cohort helping in another edition's duty, or another edition's cohort in this one's
           ["a cohort here helping in its duty", "rota_cohort_duties", "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3) returning cohort_id", [ed.live, ids.Z, there.D1]],
           ["its cohort helping in a duty here", "rota_cohort_duties", "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3) returning cohort_id", [ed.live, there.Z, ids.D1]],
+          // v24: a run's own line, or a «נקנה» mark, on another edition's run
+          ["a line on its run", "rota_shop_extras", "insert into public.rota_shop_extras (edition_id, run_id, kind, name) values ($1, $2, 'line', 'פריט לבדיקה') returning id", [ed.live, there.R]],
+          ["a mark on its run", "rota_shop_extras", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', 'פריט|') returning id", [ed.live, there.R]],
         ];
         // logistics of this edition; a global admin, who may write in both (RLS cannot stop it); the owner, past RLS
         for (const who of [L, ADMIN, "owner"]) {
@@ -739,8 +854,10 @@ describe("תורנויות (v16)", () => {
         }
         expect(await state(run, ed.live), "this edition unchanged").toEqual(before.here);
         expect(await state(run, other), "the other unchanged").toEqual(before.there);
-        // the other edition deletes its groups, duties and cohorts: nothing here cascades
-        for (const [table, id] of [["rota_groups", there.G1], ["rota_groups", there.G2], ["rota_duties", there.D1], ["rota_duties", there.D2], ["rota_cohorts", there.A], ["rota_cohorts", there.N], ["rota_cohorts", there.Z]] as const) {
+        // v24: a line moved to another run is not a column anyone may update (the run_id has no UPDATE grant)
+        expect(await attempt("rota_shop_extras", run(L, "update public.rota_shop_extras set run_id = $2 where id = $1 returning id", [ids.L, there.R]), { row: true })).toBe("forbidden");
+        // the other edition deletes its groups, duties, cohorts and (v24) its run: nothing here cascades
+        for (const [table, id] of [["rota_groups", there.G1], ["rota_groups", there.G2], ["rota_duties", there.D1], ["rota_duties", there.D2], ["rota_cohorts", there.A], ["rota_cohorts", there.N], ["rota_cohorts", there.Z], ["rota_shop_runs", there.R]] as const) {
           expect(await attempt(table, run(OTHER_LOGISTICS, `delete from public.${table} where id = $1 returning id`, [id]), DELETE), `${table} ${id}`).toBe("ok");
         }
         expect(await num(run, "owner", "select count(*) from public.rota_cohorts where edition_id = $1", [other])).toBe(0);
@@ -789,6 +906,14 @@ describe("תורנויות (v16)", () => {
         await run("owner", "insert into public.rota_prep_tasks (edition_id, text, sort) values ($1, 'הכנה 2', 2), ($1, 'הכנה 1', 1)", [ed.live]);
         for (const grp of g) await run(L, "select public.set_rota_contact('group', $1, $2)", [grp, PHONE]);
         await run(L, "select public.set_rota_contact('cohort', $1, $2)", [c1, PHONE_2]); // v20: a cohort contact's phone, never in load_rota either
+        // v24: the food, scrambled — two meals' settings, three items, two runs, a run's line and mark
+        await run("owner", "insert into public.rota_meal_settings (edition_id, day, start_min, kind, base_n) values ($1, 2, 420, null, 40), ($1, 1, 1140, 'cook', 50)", [ed.live]);
+        await run("owner", `insert into public.rota_meal_items (edition_id, day, start_min, name, qty, unit, diet, sort)
+                            values ($1, 2, 420, 'פריט ג', 1, null, null, 1), ($1, 1, 1140, 'פריט ב', 2.5, 'ק"ג', 'gf', 2), ($1, 1, 1140, 'פריט א', 6, 'ק"ג', null, 1)`, [ed.live]);
+        const r2 = await num(run, "owner", "insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'שני', 1, 600) returning id", [ed.live]);
+        const r1 = await num(run, "owner", "insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'מוצ״ש', -1, 1260) returning id", [ed.live]);
+        await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, sort) values ($1, $2, 'line', 'שקיות', '2', 1)", [ed.live, r1]);
+        await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [ed.live, r2, 'פריט א|ק"ג']);
 
         for (const who of [C, L, ED_ADMIN, ADMIN]) {
           const rota = (await val(run, who, "select public.load_rota($1)", [ed.live])) as Record<string, Record<string, unknown>[]>;
@@ -818,7 +943,7 @@ describe("תורנויות (v16)", () => {
           expect(Object.keys(rota.duties[0]).sort()).toEqual(["description", "edition_id", "id", "min_people", "name", "need_afternoon", "need_morning", "need_night", "sort"]);
           expect(Object.keys(rota.assignments[0]).sort()).toEqual(["day", "duty_id", "edition_id", "group_id", "id", "shift", "source"]);
           expect(Object.keys(rota.staff[0]).sort()).toEqual(["cohort_id", "day", "edition_id", "end_min", "id", "member_id", "name", "note", "start_min"]);   // v20: no kind
-          expect(Object.keys(rota.prep[0]).sort()).toEqual(["cohort_id", "done", "edition_id", "id", "kind", "qty", "sort", "text"]);   // v19: a task or an item; v23: a cohort's, no group
+          expect(Object.keys(rota.prep[0]).sort()).toEqual(["cohort_id", "done", "edition_id", "id", "kind", "qty", "sort", "text"]);   // v19: a task or an item (v24: a task); v23: a cohort's, no group
           // the order: cohorts by sort, letter; groups by cohort, number; duties by sort; assignments by day, shift, duty, group; staff by day, start; prep by sort
           expect(rota.cohorts.map((c) => c.letter)).toEqual(["א", "נ", "ב"]);
           expect(rota.cohorts[0]).toMatchObject({ trainees: 23, diet_veg: 4, diet_gf: 3, diet_both: 2, contact_name: "איש/אשת קשר לדוגמה" });
@@ -833,6 +958,17 @@ describe("תורנויות (v16)", () => {
           expect(rota.assignments.every((a) => a.source === "suggested")).toBe(true);
           expect(rota.staff.map((s) => [s.day, s.start_min, s.name, s.cohort_id])).toEqual([[1, 510, null, c2], [1, 700, "צוות א", null], [2, 600, "צוות ב", null]]);
           expect(rota.prep.map((t) => t.text)).toEqual(["הכנה 1", "הכנה 2"]);
+          // v24: the food's shapes and orders — meals by day and start; items by meal, then order; runs by day, time; extras by run, order
+          expect(Object.keys(rota.meals[0]).sort()).toEqual(["base_n", "catering_sent_at", "day", "edition_id", "id", "kind", "start_min"]);
+          expect(Object.keys(rota.mealItems[0]).sort()).toEqual(["day", "diet", "edition_id", "id", "name", "qty", "sort", "start_min", "unit"]);
+          expect(Object.keys(rota.shopRuns[0]).sort()).toEqual(["day", "edition_id", "id", "name", "time_min"]);
+          expect(Object.keys(rota.shopExtras[0]).sort()).toEqual(["bought", "edition_id", "id", "kind", "line_key", "name", "qty", "run_id", "sort", "unit"]);
+          expect(rota.meals.map((m) => [m.day, m.start_min, m.kind, m.base_n])).toEqual([[1, 1140, "cook", 50], [2, 420, null, 40]]);
+          expect(rota.mealItems.map((i) => [i.name, i.qty, i.diet])).toEqual([["פריט א", 6, null], ["פריט ב", 2.5, "gf"], ["פריט ג", 1, null]]);
+          expect(rota.shopRuns.map((r) => [r.id, r.day, r.time_min])).toEqual([[r1, -1, 1260], [r2, 1, 600]]);
+          expect(rota.shopExtras.map((x) => [x.run_id, x.kind, x.name, x.line_key, x.bought])).toEqual(
+            [[r1, "line", "שקיות", null, false], [r2, "mark", null, 'פריט א|ק"ג', true]].sort((a, b) => (a[0] as number) - (b[0] as number)),
+          );
         }
         for (const who of [OTHER, STRANGER, member("practice", "admin")]) expect(await val(run, who, "select public.load_rota($1)", [ed.live]), who).toBeNull();
         expect(await val(run, L, "select public.load_rota($1)", [ed.practice])).toBeNull();
@@ -959,7 +1095,7 @@ describe("תורנויות (v16)", () => {
       });
     });
 
-    it("start_edition carries exactly the duties, the preparations (v23: a task's cohort by its letter; not done), the shifts and (v20) the cohorts with the duties they help in — never (v23) their staff's numbers — and its dry run counts them", async () => {
+    it("start_edition carries exactly the duties, the preparations (v23: a task's cohort by its letter; not done), the shifts and (v20) the cohorts with the duties they help in — never (v23) their staff's numbers — (v24) the food without its day's marks, and its dry run counts them", async () => {
       await inTx(async (run) => {
         await run("owner", "update public.editions set status = 'archived' where id = $1", [other]); // the live edition is the one carried from
         const ids = await fuller(run, ed.live);
@@ -967,21 +1103,37 @@ describe("תורנויות (v16)", () => {
         await run(L, "update public.rota_prep_tasks set done = true where id = $1", [ids.P]);
         await run(L, "insert into public.rota_prep_tasks (edition_id, text, sort) values ($1, 'הכנה לדוגמה אחרונה', 9), ($1, 'הכנה לדוגמה ראשונה', 0)", [ed.live]);
         await run(L, "update public.rota_prep_tasks set cohort_id = $2 where edition_id = $1 and sort = 9", [ed.live, ids.N]); // v23: «נ»'s
-        // v19: an item of the shopping list, bought, with its quantity — carried as an item, its quantity kept, not bought
-        await run(L, "insert into public.rota_prep_tasks (edition_id, text, sort, kind, qty, done) values ($1, 'פריט לדוגמה', 5, 'item', '2 (לדוגמה)', true)", [ed.live]);
+        // v24: the food — the fixture's dinner (cooked for 50) and its menu, a lunch marked «נשלח», the run with its line (bought) and a mark
+        await run(L, "update public.rota_shop_extras set bought = true where id = $1", [ids.L]);
+        await run(L, "insert into public.rota_meal_settings (edition_id, day, start_min, catering_sent_at) values ($1, 1, 795, now())", [ed.live]);
         await run(L, "select public.set_rota_contact('group', $1, $2)", [ids.G1, PHONE]);
         const shifts = { cuts: [840, 1320], labels: ["בוקר", "צהריים", "לילה"] };
         await run(ED_ADMIN, "select public.set_rota_shifts($1, $2::jsonb)", [ed.live, JSON.stringify(shifts)]);
         const preview = (await val(run, ADMIN, "select public.start_edition_preview(false)")) as Record<string, unknown>;
-        expect(preview).toMatchObject({ carry_from: { id: ed.live }, rota_duties: 3, rota_prep_tasks: 4, rota_shifts: true, rota_cohorts: 3, rota_cohort_duties: 3 });
+        expect(preview).toMatchObject({ carry_from: { id: ed.live }, rota_duties: 3, rota_prep_tasks: 3, rota_shifts: true, rota_cohorts: 3, rota_cohort_duties: 3, rota_meal_items: 1, rota_shop_runs: 1 });
         const duties = "select name, description, need_morning, need_afternoon, need_night, min_people, sort from public.rota_duties where edition_id = $1 order by sort, id";
         // v23: a task's cohort by its letter (the new edition's own cohort of that letter)
         const prep = "select t.text, t.sort, c.letter, t.done, t.kind, t.qty from public.rota_prep_tasks t left join public.rota_cohorts c on c.id = t.cohort_id where t.edition_id = $1 order by t.sort, t.id";
         const was = { duties: (await run("owner", duties, [ed.live])).rows, prep: (await run("owner", prep, [ed.live])).rows };
         const next = await num(run, ADMIN, "select public.start_edition('תשפ\"ח', null)");
         expect((await run("owner", duties, [next])).rows).toEqual(was.duties);
-        expect(was.prep.map((t) => t.letter)).toEqual([null, "א", null, "נ"]);
+        expect(was.prep.map((t) => t.letter)).toEqual([null, "א", "נ"]);
         expect((await run("owner", prep, [next])).rows).toEqual(was.prep.map((t) => ({ ...t, done: false })));
+        // v24: a meal's kind and N (a lunch with «נשלח» alone has nothing to carry), its menu, the run and its own line — never «נשלח», «נקנה» or a mark
+        const food = async (e: number) => ({
+          meals: (await run("owner", "select day, start_min, kind, base_n, catering_sent_at from public.rota_meal_settings where edition_id = $1 order by day, start_min", [e])).rows,
+          items: (await run("owner", "select day, start_min, name, qty::text as qty, unit, diet, sort from public.rota_meal_items where edition_id = $1 order by day, start_min, sort, id", [e])).rows,
+          runs: (await run("owner", "select name, day, time_min from public.rota_shop_runs where edition_id = $1 order by day, time_min, id", [e])).rows,
+          extras: (await run("owner", "select x.kind, x.name, x.qty, x.unit, x.line_key, x.bought, x.sort from public.rota_shop_extras x where x.edition_id = $1 order by x.sort, x.id", [e])).rows,
+        });
+        const carried = await food(next);
+        expect(carried.meals).toEqual([{ day: 1, start_min: 1140, kind: "cook", base_n: 50, catering_sent_at: null }]);
+        expect(carried.items).toEqual([{ day: 1, start_min: 1140, name: "פריט לדוגמה", qty: "6", unit: 'ק"ג', diet: null, sort: 1 }]);
+        expect(carried.runs).toEqual([{ name: "מוצ״ש", day: -1, time_min: 1260 }]);
+        expect(carried.extras).toEqual([{ kind: "line", name: "פריט נוסף לדוגמה", qty: "2", unit: null, line_key: null, bought: false, sort: 1 }]);
+        expect(await num(run, "owner", "select count(*) from public.rota_shop_extras x join public.rota_shop_runs r on r.id = x.run_id where x.edition_id = $1 and r.edition_id <> $1", [next])).toBe(0);
+        // last year's food is as it was
+        expect((await food(ed.live)).extras.map((x) => [x.kind, x.bought])).toEqual([["mark", true], ["line", true]]);
         expect(await num(run, "owner", "select count(*) from public.rota_prep_tasks t join public.rota_cohorts c on c.id = t.cohort_id where t.edition_id = $1 and c.edition_id <> $1", [next])).toBe(0);
         expect(await val(run, "owner", "select settings -> 'rota_shifts' from public.editions where id = $1", [next])).toEqual(shifts);
         for (const t of ["rota_presence", "rota_groups", "rota_assignments", "rota_staff_shifts"]) {
@@ -1008,7 +1160,7 @@ describe("תורנויות (v16)", () => {
         await run("owner", "update public.editions set status = 'planning' where id = $1", [ed.practice]);
         await run("owner", "update public.editions set kind = 'real' where id = $1", [ed.practice]);
         const empty = (await val(run, ADMIN, "select public.start_edition_preview(false)")) as Record<string, unknown>;
-        expect(empty).toMatchObject({ carry_from: { id: ed.practice }, rota_duties: 0, rota_prep_tasks: 0, rota_shifts: false, rota_cohorts: 0, rota_cohort_duties: 0 });
+        expect(empty).toMatchObject({ carry_from: { id: ed.practice }, rota_duties: 0, rota_prep_tasks: 0, rota_shifts: false, rota_cohorts: 0, rota_cohort_duties: 0, rota_meal_items: 0, rota_shop_runs: 0 });
         const plain = await num(run, ADMIN, "select public.start_edition('תשפ\"ט', null)");
         expect(await val(run, "owner", "select settings ? 'rota_shifts' from public.editions where id = $1", [plain])).toBe(false);
       });

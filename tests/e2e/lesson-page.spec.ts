@@ -428,7 +428,7 @@ test.describe("mock build — the staff's driver on the lesson page (v20)", () =
       duties: [],
       assignments: [],
       staff: [{ id: 41, edition_id: 7, day: 3, start_min: 510, end_min: 870, member_id: 5, name: "לוגיסטיקה (הדגמה)", cohort_id: null, note: null }],
-      prep: [],
+      prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
     };
     sb.answers.set("editions", [week.edition]);
     sb.answers.set("load_week", week);

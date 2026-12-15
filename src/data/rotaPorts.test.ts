@@ -8,11 +8,14 @@ import { addDays, israelDate } from "../domain/israelTime";
 import { rotaSlots } from "../domain/rota";
 import { suggestRota } from "../domain/rotaSuggest";
 import { assertWeekOnly, PERSONAL_KEYS } from "../offline/snapshot";
-import { MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../testing/rotaCases";
+import { type FoodState, MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../testing/rotaCases";
 import { CommandError } from "./commands";
 import { DemoPort } from "./demoPort";
 import type { Actor } from "./engine";
-import { LAST_YEAR_DUTIES, type PrepKind, type RotaData, type RotaPort, staffCountsOf } from "./rota";
+import {
+  LAST_YEAR_DUTIES, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun, type PrepKind, type PrepPatch, type RotaData,
+  type RotaPort, type ShopLinePatch, type ShopRunPatch, staffCountsOf,
+} from "./rota";
 
 const LOGISTICS: Actor = { memberId: 5, role: "logistics" };
 const EDITION_ADMIN: Actor = { memberId: 1, role: "admin" };
@@ -58,7 +61,28 @@ async function fixture(r: RotaPort, e: number): Promise<Map<string, number>> {
   d = await r.load(e);
   for (const g of ROTA_FIXTURE.groups) refs.set(g.ref, d.groups.find((x) => x.cohort_id === refs.get(g.cohort) && x.number === g.number)!.id);
   for (const a of ROTA_FIXTURE.assignments) await r.assign(e, { day: a.day, shift: a.shift, duty_id: refs.get(a.duty)!, group_id: refs.get(a.group)! });
+  // v24: the food — Monday's dinner, an item of its menu, a run with a line of its own and a mark
+  const f = ROTA_FIXTURE.food;
+  await r.setMeal(e, { day: f.meal.day, start_min: f.meal.start_min }, { kind: f.meal.kind, base_n: f.meal.base_n });
+  await r.addMealItems(e, { day: f.item.day, start_min: f.item.start_min }, [{ name: f.item.name, qty: f.item.qty, unit: f.item.unit, diet: f.item.diet }]);
+  refs.set(f.run.ref, await r.addShopRun(e, { name: f.run.name, day: f.run.day, time_min: f.run.time_min }));
+  await r.addShopLines(e, refs.get(f.run.ref)!, [{ name: f.line.name, qty: f.line.qty, unit: f.line.unit }]);
+  await r.setBought(e, refs.get(f.run.ref)!, f.mark, true);
+  d = await r.load(e);
+  refs.set(f.item.ref, d.mealItems[0].id);
+  refs.set(f.line.ref, d.shopExtras.find((x) => x.kind === "line")!.id);
   return refs;
+}
+
+/** v24: the edition's food as a case compares it (FoodState), from load(). */
+function foodOf(d: RotaData): Required<FoodState> {
+  return {
+    meals: d.meals.map((m) => [m.day, m.start_min, m.kind, m.base_n, m.catering_sent_at != null]),
+    items: d.mealItems.map((i) => [i.day, i.start_min, i.name, i.qty, i.unit, i.diet]),
+    runs: d.shopRuns.map((r) => [r.name, r.day, r.time_min]),
+    lines: d.shopExtras.filter((x) => x.kind === "line").map((x) => [x.name!, x.qty, x.unit, x.bought]),
+    marks: d.shopExtras.filter((x) => x.kind === "mark").map((x) => x.line_key!),
+  };
 }
 
 /** One case, as DemoRota's method. */
@@ -90,7 +114,7 @@ function run(r: RotaPort, e: number, refs: Map<string, number>, c: RotaCase): Pr
     case "addPrepRows":
       return r.addPrepTasks(e, c.args, c.kind as PrepKind);
     case "updatePrep":
-      return r.load(e).then((d) => r.updatePrepTask(d.prep[0].id, c.args));
+      return r.load(e).then((d) => r.updatePrepTask(d.prep[0].id, c.args as PrepPatch));
     case "setShifts":
       return r.setShifts(e, c.args);
     case "setContact":
@@ -106,6 +130,23 @@ function run(r: RotaPort, e: number, refs: Map<string, number>, c: RotaCase): Pr
       return r.addPrepTasks(e, c.args, c.kind, c.cohort == null ? null : ref(c.cohort));
     case "setPrepCohort":
       return r.load(e).then((d) => r.updatePrepTask(d.prep[0].id, { cohort_id: c.cohort == null ? null : ref(c.cohort) }));
+    // v24 (raw values: the port's cleaners refuse first, as SupabaseRota's do)
+    case "setMeal":
+      return r.setMeal(e, c.meal as MealKey, c.args as MealPatch);
+    case "addMealItems":
+      return r.addMealItems(e, c.meal as MealKey, c.args as unknown as NewMealItem[]);
+    case "updateMealItem":
+      return r.updateMealItem(ref("MI"), c.args as MealItemPatch);
+    case "addShopRun":
+      return r.addShopRun(e, c.args as unknown as NewShopRun);
+    case "updateShopRun":
+      return r.updateShopRun(ref("R"), c.args as ShopRunPatch);
+    case "addShopLines":
+      return r.addShopLines(e, ref(c.run), c.args as unknown as NewShopLine[]);
+    case "updateShopLine":
+      return r.updateShopLine(ref("L"), c.args as ShopLinePatch);
+    case "setBought":
+      return r.setBought(e, ref(c.run), c.key, c.bought);
   }
 }
 
@@ -134,6 +175,11 @@ describe("the shared cases (src/testing/rotaCases.ts) on the demo", () => {
         const d = await port.rota.load(e);
         expect(d.groups.filter((g) => g.cohort_id === refs.get(c.ref)).map((g) => [g.number, g.size])).toEqual(c.groups);
         expect(d.groups.filter((g) => g.cohort_id === refs.get(c.ref)).every((g) => g.head_name == null)).toBe(true);
+      }
+      // v24: the food afterwards, the lists the case gives
+      if ("food" in c && c.food) {
+        const now = foodOf(await port.rota.load(e));
+        for (const k of Object.keys(c.food) as (keyof FoodState)[]) expect(now[k], k).toEqual(c.food[k]);
       }
     });
   }

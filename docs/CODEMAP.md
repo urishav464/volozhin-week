@@ -613,6 +613,32 @@ the heading the paragraph names.
   (`f9e49f2`), `src/exports/rota.test.ts`, e2e `rota.spec.ts`. The review: `staffKnown` (staff 0 — the rest 0; the form
   saves them so), `nightLodged` (a night slept: its shift runs to DAY_END), `dinersAt` (who eats — the meals and
   `kitchenSheet` both), and the logistics home's «לא הוזן צוות המכינה» (`tasks.ts`). CONTRACT «v23», DECISIONS «גרסה 23».
+- **Meals, the caterer and shopping runs (schema v24, 15.12):** «מכינות ותורנויות ← אוכל וקניות» (`/logistics/rota/food`,
+  areas.ts; `src/screens/logistics/rota/FoodPage.tsx`, one `RotaTab` read). Four rota tables, the rota's model (RLS, a
+  guard each, `app.may_write_rota` writes, the team reads, in `load_rota`, never in Realtime): `rota_meal_settings` (a
+  meal by **(day, start_min)** — a fixed grid row «ארוח…» on a day, `app.rota_is_meal` ≡ `isMealOf` — its `kind`
+  catering | cook, NULL derived: a lunch the caterer's «הצעה»; `base_n`; `catering_sent_at`, the guard's `now()`),
+  `rota_meal_items` (the base menu: name, `qty` numeric ≤ 2 decimals, unit, diet veg | gf | NULL), `rota_shop_runs`
+  (name, day −1 = מוצ"ש … 4, `time_min`) and `rota_shop_extras` (a run's `line`s and `mark`s — «נקנה» of a computed line
+  by its `line_key`, one per run). The port: `setMeal` (UPDATE by the key, else INSERT; 23505 → UPDATE again),
+  `addMealItems`, `updateMealItem`, `deleteMealItem`, `addShopRun`, `updateShopRun`, `deleteShopRun`, `addShopLines`,
+  `updateShopLine`, `deleteShopLine`, `setBought` (an upsert that skips, or a delete); cleaners `cleanMealKey`,
+  `cleanMealItem` (`cleanItemQty`: a float's dust off), `cleanShopRun`, `cleanShopLine`, `cleanLineKey` (`src/data/rota.ts`).
+  **The pure part** `src/domain/shopping.ts`: `mealPlans`, `mealKindOf`, `dinersFor` (veg = veg only + both, gf = gf only
+  + both), `runCoverage` (a run's cooked meals until the next run's moment; `before` the first), `shopLines` (Σ qty ×
+  diners ÷ N merged by `shopLineKey` — the unit's spellings one —, rounded up once: a tenth for ק״ג/ליטר, else whole;
+  TBD with `missing` per meal), `shopText`, `cateringText`, `parseMenuPaste` / `qtyOf` (dash, comma, the number at the
+  end, a spreadsheet's columns — no tab to press). `src/exports/rota.ts`: `shoppingOf` (the page's, the prints', the
+  file's and the home's one model), `shopRunTable`, `shopTables` (a sheet per run in `rotaWorkbook`; `/print/rota?view=shop
+  [&run=…]`). v19's Saturday-night items moved once into a run «מוצ״ש» (21:00, «הצעה») as its lines; the prep guard and
+  `cleanPrepKind` refuse an item since; «מוצ״ש» is the tasks alone (`PrepTasks.tsx` links to the food page; `shoppingTable`
+  gone). The home (`tasks.ts`): `shopping` and `catering` under `rota/food`. `start_edition` carries kind, N, menus, runs
+  and their lines (never «נשלח», «נקנה» or a mark), the dry run counts `rota_meal_items`, `rota_shop_runs`; archive
+  `format_version` 9. Demo: Monday's dinner for 50 with three «פריט לדוגמה …» (`seedDemoRota`); `?as=logistics` a run
+  «מוצ״ש» with the two old items as lines (`seedDemoLogistics`). Tests: `src/domain/shopping.test.ts`, the shared cases
+  (`ROTA_FIXTURE.food`, `FoodState`), `tests/sql/rota.test.ts`, `tests/sql/food.test.ts` (the move on data, once),
+  `upgrade.test.ts` from v23 (`abea5fc`), `src/data/supabaseRota.test.ts`, `views.test.ts`, `tasks.test.ts`, e2e
+  `food.spec.ts`. CONTRACT «v24», DECISIONS «גרסה 24».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties

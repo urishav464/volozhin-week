@@ -39,7 +39,7 @@ function rota(): RotaData {
       { id: 2, edition_id: 1, day: 0, start_min: 870, end_min: 1350, member_id: null, name: "שם לדוגמה 2", cohort_id: null, note: null },
       { id: 3, edition_id: 1, day: 2, start_min: 1350, end_min: 1830, member_id: null, name: null, cohort_id: 2, note: null },
     ],
-    prep: [],
+    prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
   };
 }
 

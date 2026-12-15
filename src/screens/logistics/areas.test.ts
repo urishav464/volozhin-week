@@ -14,7 +14,7 @@ describe("the tree", () => {
   it("five areas in order, each with its pages", () => {
     expect(LOGISTICS_AREAS.map((a) => [a.key, a.label, a.pages.map((p) => p.label)])).toEqual([
       ["speakers", "מרצים", ["בקשות", "הסעות", "תשלומים"]],
-      ["rota", "מכינות ותורנויות", ["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש"]],
+      ["rota", "מכינות ותורנויות", ["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות"]], // v24: «אוכל וקניות»
       ["staff", "צוות", ["משמרות הצוות"]],
       ["trainees", "חניכים", ["מלווים", "מכריכה לכריכה"]],
       ["prints", "הדפסות", ["הדפסות", "מקראה"]],
@@ -33,6 +33,7 @@ describe("the tree", () => {
       ["rota/duties", "/logistics/rota/duties"],
       ["rota/board", "/logistics/rota/board"],
       ["rota/prep", "/logistics/rota/prep"],
+      ["rota/food", "/logistics/rota/food"],
       ["staff/shifts", "/logistics/staff"],
       ["trainees/escorts", "/logistics/trainees/escorts"],
       ["trainees/kk", "/logistics/trainees/kk"],

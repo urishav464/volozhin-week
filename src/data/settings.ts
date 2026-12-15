@@ -77,6 +77,9 @@ export interface StartPreview {
   /** v20: carry_from's cohorts (a letter, a name, «יכול להסיע», the order) and the duties they help in (counts). */
   rota_cohorts: number;
   rota_cohort_duties: number;
+  /** v24: carry_from's base menus' items and its shopping runs (each with its own lines) — counts. */
+  rota_meal_items: number;
+  rota_shop_runs: number;
   /** v17: whether carry_from has its own title list (settings.titles, a non-empty array) — it carries over. */
   titles: boolean;
   deactivate: number;

@@ -71,7 +71,7 @@ function rota(): RotaData {
       // Thursday after the 19:00 close: overlaps no shift of the day — kept in the one it starts in (the afternoon)
       shift(5, 4, 1170, 1260),
     ],
-    prep: [],
+    prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
   };
 }
 

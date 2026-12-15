@@ -18,7 +18,7 @@ import { scheduleEntries } from "./designer";
 import {
   BAND_FILL, campusTable, cohortPrepHeading, cohortPrepTable, cohortPrepText, cohortTitle, cohortTotal, DIET_HEADERS, dietsOf, daySheet, EIN_PRAT_HEADER, einPratStaffAt, foodTable,
   groupSchedule, groupScheduleInputs, groupWeek, headsTable, kitchenDutyId, kitchenSheet, loadsTable, lodgingNights, lodgingTable, MEAL_HEADERS, mealCounts, mealDay, mealsTable,
-  NO_COHORT, nightName, phonesOf, prepByCohort, prepCounts, prepInOrder, prepTable, rotaBoardTable, rotaWorkbook, SHEET, shiftOfStart, shiftText, shoppingTable, stackTables,
+  NO_COHORT, nightName, phonesOf, prepByCohort, prepCounts, prepInOrder, prepTable, rotaBoardTable, rotaWorkbook, SHEET, shiftOfStart, shiftText, shoppingOf, shopRunTable, shopTables, stackTables,
   STAFF_LABEL, staffDietsOf, staffTable,
 } from "./rota";
 import { staffDietSplit } from "../domain/rota";
@@ -78,6 +78,10 @@ function rota(): RotaData {
       { id: 2, edition_id: 1, text: "משימת הכנה לדוגמה ב", cohort_id: 1, done: true, sort: 2 },
       { id: 1, edition_id: 1, text: "משימת הכנה לדוגמה א", cohort_id: null, done: false, sort: 1 },
     ],
+    meals: [],
+    mealItems: [],
+    shopRuns: [],
+    shopExtras: [],
   };
 }
 
@@ -440,26 +444,68 @@ describe("the kitchen, the food and the campus", () => {
     });
   });
 
-  it("v19: the tasks and the shopping list apart — each numbered by its own place, the shared numbering never shown", () => {
+  it("v19: a row of the old shopping list is not a task — the tasks' list and counts are the tasks' alone (v24: no shopping list here)", () => {
     const d = rota();
     d.prep.push(
       { id: 5, edition_id: 1, text: "פריט לדוגמה ב", cohort_id: null, done: true, sort: 5, kind: "item", qty: "2 (לדוגמה)" },
-      { id: 3, edition_id: 1, text: "פריט לדוגמה א", cohort_id: null, done: false, sort: 3, kind: "item", qty: null },
       { id: 4, edition_id: 1, text: "משימת הכנה לדוגמה ג", cohort_id: null, done: false, sort: 4, kind: "task", qty: null },
     );
     expect(prepInOrder(d, "task").map((t) => t.id)).toEqual([1, 2, 4]); // a row from before v19 (no kind) is a task
-    expect(prepInOrder(d, "item").map((t) => t.id)).toEqual([3, 5]);
     expect(prepTable(d).rows.map((r) => r.slice(0, 3))).toEqual([
       ["מכינה לדוגמה א", "1", "משימת הכנה לדוגמה ב"], [NO_COHORT, "1", "משימת הכנה לדוגמה א"], [NO_COHORT, "2", "משימת הכנה לדוגמה ג"],
     ]);
-    expect(shoppingTable(d)).toMatchObject({
-      name: "קניות מוצ״ש",
-      headers: ["#", "פריט", "כמות", "נקנה"],
-      rows: [["1", "פריט לדוגמה א", "", ""], ["2", "פריט לדוגמה ב", "2 (לדוגמה)", "נקנה"]],
-    });
-    expect(prepCounts(d)).toEqual({ tasks: 3, tasksDone: 1, items: 2, itemsBought: 1 });
-    expect(prepCounts({ prep: [] })).toEqual({ tasks: 0, tasksDone: 0, items: 0, itemsBought: 0 });
-    expect(shoppingTable(rota()).rows).toEqual([]);
+    expect(prepCounts(d)).toEqual({ tasks: 3, tasksDone: 1 });
+    expect(prepCounts({ prep: [] })).toEqual({ tasks: 0, tasksDone: 0 });
+  });
+});
+
+describe("v24: the shopping runs", () => {
+  const w = week();
+  // cohort א alone (15 trainees, 2 «צמחוני/טבעוני», 3 staff — 1 vegetarian), on campus all week: Monday's dinner eats 18
+  const base = rota();
+  const data: RotaData = {
+    ...base,
+    cohorts: [base.cohorts[0]],
+    presence: base.presence.filter((p) => p.cohort_id === 1),
+    meals: [{ id: 1, edition_id: 1, day: 1, start_min: 1140, kind: null, base_n: 50, catering_sent_at: null }],
+    mealItems: [
+      { id: 1, edition_id: 1, day: 1, start_min: 1140, name: "עגבניות", qty: 6, unit: 'ק"ג', diet: null, sort: 1 },
+      { id: 2, edition_id: 1, day: 1, start_min: 1140, name: "טופו", qty: 5, unit: 'ק"ג', diet: "veg", sort: 2 },
+      { id: 3, edition_id: 1, day: 2, start_min: 420, name: "לחמניות", qty: 1, unit: null, diet: null, sort: 1 }, // Tuesday's breakfast: no base N
+    ],
+    shopRuns: [{ id: 7, edition_id: 1, name: "מוצ״ש", day: -1, time_min: 1260 }],
+    shopExtras: [
+      { id: 1, edition_id: 1, run_id: 7, kind: "line", name: "שקיות", qty: "2", unit: null, line_key: null, bought: false, sort: 1 },
+      { id: 2, edition_id: 1, run_id: 7, kind: "mark", name: null, qty: null, unit: null, line_key: 'עגבניות|ק"ג', bought: true, sort: 0 },
+    ],
+  };
+
+  it("shoppingOf: the meals with their settings, each run's list multiplied out of the menus beside its own lines and marks", () => {
+    const sh = shoppingOf(data, w.edition, w.rows);
+    const dinner = sh.meals.find((m) => m.day === 1 && m.start === 1140)!;
+    expect([dinner.total.trainees, dinner.kind, dinner.base_n]).toEqual([18, "cook", 50]);
+    expect(sh.meals.find((m) => m.day === 1 && m.start === 795)!.kind).toBe("catering"); // a lunch: the caterer's («הצעה»)
+    expect(sh.before).toEqual([]);
+    const [r] = sh.runs;
+    // טופו: 5 × 3 vegetarians (2 trainees, 1 staff) / 50 = 0.3 exactly; עגבניות: 6 × 18 / 50 = 2.16 → 2.2; לחמניות: no base N
+    expect(r.lines.map((l) => [l.name, l.qty])).toEqual([["טופו", 0.3], ["לחמניות", null], ["עגבניות", 2.2]]);
+    expect([...r.bought]).toEqual(['עגבניות|ק"ג']);
+    expect(r.own.map((x) => x.name)).toEqual(["שקיות"]);
+  });
+
+  it("a run's page: its lines (TBD with what is missing), then its own («נוסף ביד»); the workbook has a sheet per run", () => {
+    const sh = shoppingOf(data, w.edition, w.rows);
+    const t = shopRunTable(sh.runs[0]);
+    expect(t.name).toBe("קניות מוצ״ש");
+    expect(t.headers).toEqual(["#", "פריט", "כמות", "יחידה", "נקנה", "הערה"]);
+    expect(t.rows).toEqual([
+      ["1", "טופו", "0.3", 'ק"ג', "", ""],
+      ["2", "לחמניות", "TBD", "", "", "חסר: ארוחת בוקר, שלישי: חסר לכמה אנשים הכמויות"],
+      ["3", "עגבניות", "2.2", 'ק"ג', "נקנה", ""],
+      ["4", "שקיות", "2", "", "", "נוסף ביד"],
+    ]);
+    expect(shopTables(w, data).map((x) => x.name)).toEqual(["קניות מוצ״ש"]);
+    expect(rotaWorkbook({ week: w, data, phones: null }).map((x) => x.name)).toContain("קניות מוצ״ש");
   });
 });
 
@@ -608,7 +654,7 @@ describe("the files", () => {
     const names = tables.map((t) => t.name);
     expect(names).toEqual([
       "לוח התורנויות", "לו״ז א1", "לו״ז א2", "לו״ז ב1", "לו״ז נ1", "יום ראשון", "יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "מטבח", "ראשי קבוצות", "משמרות צוות",
-      "מוצ״ש", "קניות מוצ״ש", "אוכל", "תזונה לפי מכינה", "לינה", "מי בקמפוס", "עומס",
+      "מוצ״ש", "אוכל", "תזונה לפי מכינה", "לינה", "מי בקמפוס", "עומס", // v24: a sheet per shopping run (none here) after «מוצ״ש»
     ]);
     expect(names.join("")).not.toContain('"');
     expect(names.find((n) => n.startsWith("מוצ"))).toBe("מוצ״ש");

@@ -16,7 +16,8 @@
 // v19 (the reset, phase 4): the cohorts' two flags («עוזרת בתורנויות», «הצוות שלה יכול להסיע») saved by the columns' names; the
 // suggestion leaving a non-helping cohort's groups out and a hand assignment of one warned; Saturday night as two lists —
 // the tasks and the shopping list, each with its own count, an item with its quantity, «נקנה», its own paste in ONE
-// insert, a phone refused in a quantity — and the shopping list printed on a page of its own and a sheet of its own.
+// insert, a phone refused in a quantity — and the shopping list printed on a page of its own and a sheet of its own
+// (v24: the shopping list is a shopping run's — tests/e2e/food.spec.ts; «מוצ״ש» is the tasks alone and says where it went).
 // v20 (the owner's notes of 26.11, plan §א–ו): a cohort's trainees and three diet numbers, saved and shown on its line,
 // a refusal in the guard's words (rota_diets_exceed) before anything is sent; the duties it helps in — a new cohort every
 // one; none: no groups, one line, no group option; the last one unticked from a cohort with groups behind a Confirm —;
@@ -120,7 +121,7 @@ test.describe("demo build", () => {
     await page.goto(`${demoUrl()}/logistics`);
     await areas(page).getByRole("link", { name: "מכינות ותורנויות" }).click();
     await expect(page).toHaveURL(/\/logistics\/rota\/cohorts$/);
-    await expect(pills(page).getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש"]);
+    await expect(pills(page).getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות"]);
     // the area opens on its first page, drawn as the page — and a screen reader hears it so
     await expect(pills(page).getByRole("link", { name: "מכינות" })).toHaveAttribute("aria-current", "page");
     await expect(pills(page).locator("[aria-current]")).toHaveCount(1);
@@ -756,7 +757,7 @@ test.describe("demo build", () => {
     await expect(page.getByText("000-000-0001")).toHaveCount(0);
   });
 
-  test("staff shifts and the Saturday night: the schedule's «+» fills a row's day and hours (v20, no «אחראי/ת»); v23 the tasks by cohort — a pasted list into one, a task moved and done, one given to another cohort, «העתקה» of a cohort's text, its own printed page; the shopping list beside it, printed on its own page", async ({ page, context }) => {
+  test("staff shifts and the Saturday night: the schedule's «+» fills a row's day and hours (v20, no «אחראי/ת»); v23 the tasks by cohort — a pasted list into one, a task moved and done, one given to another cohort, «העתקה» of a cohort's text, its own printed page; v24 the shopping list a run's — the page says where", async ({ page, context }) => {
     await page.goto(`${demoUrl()}/logistics/staff`);
     const wide = isWide(page);
     const schedule = page.locator("[data-staff-schedule]");
@@ -887,72 +888,21 @@ test.describe("demo build", () => {
     await expect(ofCohort("א").getByRole("link", { name: "הדפסה: מכינה לדוגמה א" })).toHaveAttribute("href", /^\/print\/rota\?view=prep&cohort=\d+$/);
     await noSidewaysScroll(page);
 
-    // v19: the shopping list beside the tasks — its own count, an item with its quantity, «נקנה», its own paste
-    const items = page.locator('[data-prep-list="item"]');
-    await expect(items).toContainText("עוד אין פריטים ברשימת הקניות.");
-    await expect(items.locator("[data-prep-count]")).toHaveCount(0);
-    const add = items.getByRole("form", { name: "פריט חדש" });
-    await add.getByLabel("פריט חדש").fill("פריט לדוגמה א");
-    await add.getByLabel("כמות").fill("2 (לדוגמה)");
-    await add.getByRole("button", { name: "הוספה" }).click();
-    await expect(toast(page, "הפריט נוסף")).toBeVisible();
-    await expect(items.locator('[data-prep-item="1"]')).toContainText("פריט לדוגמה א");
-    await expect(items.locator('[data-prep-item="1"] [data-qty]')).toHaveAttribute("data-qty", "2 (לדוגמה)");
-    await expect(items.locator('[data-prep-item="1"]')).toContainText("· כמות: 2 (לדוגמה)");
-    await expect(items.locator("[data-prep-count]")).toHaveText("נקנו 0 מתוך 1");
-    await expect(page.locator("[data-prep]")).toHaveCount(6); // the tasks' list is its own
-    // a quantity is text, never a phone — said in the lists' own words, not in those about a group head's phone
-    const NO_CONTACT = "יש כאן טלפון או מייל. ברשימות של מוצ״ש לא כותבים טלפונים או מיילים.";
-    await add.getByLabel("פריט חדש").fill("פריט לדוגמה ב");
-    await add.getByLabel("כמות").fill("טל׳ 000-000-0055");
-    await add.getByRole("button", { name: "הוספה" }).click();
-    await expect(items.getByRole("alert")).toHaveText(NO_CONTACT);
-    await expect(items.locator("[data-prep-item]")).toHaveCount(1);
-    // the item's own text: the same words
-    await add.getByLabel("פריט חדש").fill("פריט לדוגמה ב, טל׳ 000-000-0055");
-    await add.getByLabel("כמות").fill("");
-    await add.getByRole("button", { name: "הוספה" }).click();
-    await expect(items.getByRole("alert")).toHaveText(NO_CONTACT);
-    await expect(items.locator("[data-prep-item]")).toHaveCount(1);
-    await add.getByLabel("פריט חדש").fill("פריט לדוגמה ב");
-    await add.getByRole("button", { name: "הוספה" }).click();
-    await expect(items.locator('[data-prep-item="2"]')).toContainText("פריט לדוגמה ב");
-    await expect(items.locator('[data-prep-item="2"] [data-qty]')).toHaveCount(0); // no quantity: none shown
-    await items.getByRole("checkbox", { name: "נקנה: פריט 1" }).check();
-    await expect(items.locator("[data-prep-count]")).toHaveText("נקנו 1 מתוך 2");
-    await expect(tasks.locator("[data-prep-count]")).toHaveText("בוצעו 1 מתוך 6"); // each list counts its own
-    // the paste: a line an item, its quantity after a tab (a spreadsheet's second column), the numbering taken off
-    await items.getByText("הדבקת רשימת קניות", { exact: true }).click();
-    await items.getByLabel(/^שורה לכל פריט/).fill("1. פריט מודבק לדוגמה א\t3 (לדוגמה)\n\nפריט מודבק לדוגמה ב\n");
-    await expect(items.getByText("יתווספו 2 פריטים, אחרי האחרון.")).toBeVisible();
-    await items.getByRole("button", { name: "הוספת הפריטים" }).click();
-    await expect(toast(page, "נוספו 2 פריטים")).toBeVisible();
-    await expect(items.locator("[data-prep-item]")).toHaveCount(4);
-    await expect(items.locator('[data-prep-item="3"]')).toContainText("פריט מודבק לדוגמה א");
-    await expect(items.locator('[data-prep-item="3"] [data-qty]')).toHaveAttribute("data-qty", "3 (לדוגמה)");
-    await expect(items.locator('[data-prep-item="4"] [data-qty]')).toHaveCount(0);
-    // moved up inside its own list
-    await items.getByRole("button", { name: "הזזה למעלה: פריט 3" }).click();
-    await expect(items.locator('[data-prep-item="2"]')).toContainText("פריט מודבק לדוגמה א");
-    await expect(ofCohort("נ").locator('[data-prep="1"]')).toContainText("משימה מודבקת לדוגמה ב"); // the tasks untouched
+    // v24: the shopping list is a shopping run's now — the page says where; no item list here, and no word of a tab
+    await expect(page.locator('[data-prep-list="item"]')).toHaveCount(0);
+    await expect(page.locator("[data-prep-shopping]").getByRole("link", { name: "אוכל וקניות" })).toHaveAttribute("href", "/logistics/rota/food");
+    await expect(page.locator("main")).not.toContainText("טאב (");
     await noSidewaysScroll(page);
 
-    // printed: the tasks, then the shopping list on a page of its own («קניות מוצ״ש»), the quantities as typed
+    // printed: the tasks alone, one A4 (v24: the shopping list is a run's page — «קניות»)
     await goSection(page, "תוצרים");
     await page.getByRole("navigation", { name: "תוצרים" }).getByRole("link", { name: "תורנויות" }).click();
     await page.locator("#rota-view").selectOption("prep");
-    const shopping = page.locator('[data-rota-table="קניות מוצ״ש"]');
     await expect(page.locator('[data-rota-table="מוצ״ש"]')).toContainText("משימה מודבקת לדוגמה א");
-    await expect(page.locator('[data-rota-table="מוצ״ש"]')).not.toContainText("פריט לדוגמה");
-    await expect(shopping).toContainText("פריט מודבק לדוגמה א");
-    await expect(shopping).toContainText("3 (לדוגמה)");
-    await expect(shopping).toContainText("נקנה");
-    await expect(shopping).not.toContainText("משימת הכנה לדוגמה");
+    await expect(page.locator('[data-rota-table="קניות מוצ״ש"]')).toHaveCount(0);
     await page.emulateMedia({ media: "print" });
-    await expect(page.getByRole("table", { name: "קניות מוצ״ש" })).toBeVisible();
-    expect(await page.getByRole("table", { name: "קניות מוצ״ש" }).locator("th").allTextContents()).toEqual(["#", "פריט", "כמות", "נקנה"]);
     const printed = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }));
-    expect(printed.getPageCount()).toBe(2);
+    expect(printed.getPageCount()).toBe(1);
     await page.emulateMedia({ media: "screen" });
     await noSidewaysScroll(page);
     // v23: the tasks by cohort — «מכינה» first, each numbered in its cohort's list
@@ -1063,7 +1013,7 @@ test.describe("demo build", () => {
       "ראשי קבוצות",
       "משמרות צוות",
       "מוצ״ש",
-      "קניות מוצ״ש", // v19: the shopping list, a sheet of its own (always there, empty or not)
+      // v19's «קניות מוצ״ש» sheet went with the items (v24: a sheet per shopping run; the demo has none)
       "אוכל", // v20: a row per day × meal
       "תזונה לפי מכינה", // v20: each cohort's own numbers
       "לינה", // v23: a night × cohort
@@ -1146,7 +1096,7 @@ function mockRota(): RotaData {
       { id: 32, edition_id: 7, day: 0, shift: 1, duty_id: 21, group_id: 12, source: "hand" },
     ],
     staff: [],
-    prep: [],
+    prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
   };
 }
 
@@ -1297,7 +1247,7 @@ test.describe("mock build", () => {
     expect([duty[1].query.get("cohort_id"), duty[1].query.get("duty_id")]).toEqual(["eq.1", "not.in.(21)"]);
   });
 
-  test("v20 on the wire: a cohort's fields and its duties by the contract's names (rota_cohort_duties: one insert, then one delete of the rest); the suggestion never puts a group on a duty its cohort does not help in; the shopping list — an item with its quantity, «נקנה», a paste as ONE insert", async ({ page }, info) => {
+  test("v20 on the wire: a cohort's fields and its duties by the contract's names (rota_cohort_duties: one insert, then one delete of the rest); the suggestion never puts a group on a duty its cohort does not help in; v24: Saturday night the tasks alone, and on «אוכל וקניות» a meal's base N by its key, a menu item and a run by the contract's names", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "one width is enough for the wire");
     const { sb, session } = await signedIn(page, "logistics");
     sb.answers.set("get_rota_contacts", []); // read when a cohort's form opens (its contact's phone): none here
@@ -1318,10 +1268,7 @@ test.describe("mock build", () => {
         { cohort_id: 2, duty_id: 22 }, // «ב» helps in «בית מדרש» alone
       ],
       assignments: [],
-      prep: [
-        { id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", cohort_id: null, done: false, sort: 1, kind: "task", qty: null },
-        { id: 52, edition_id: 7, text: "פריט לדוגמה", cohort_id: null, done: false, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
-      ],
+      prep: [{ id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", cohort_id: null, done: false, sort: 1, kind: "task", qty: null }],
     } satisfies RotaData);
     sb.tables.set("rota_prep_tasks", [{ sort: 2 }]); // the edition's last number, whatever its kind (addPrepTasks reads it)
     const writes = (table: string) => sb.writes.filter((w) => w.table === table).map((w) => [w.method, w.query.get("id"), w.body]);
@@ -1389,39 +1336,45 @@ test.describe("mock build", () => {
     expect(new Set(rows.map((r) => r.group_id))).toEqual(new Set([11, 12, 13]));
     expect(new Set(rows.filter((r) => r.group_id === 13).map((r) => r.duty_id))).toEqual(new Set([22]));
 
-    // מוצ״ש: two lists, each its own count
+    // מוצ״ש: the tasks alone (v24: the shopping list is a shopping run's)
     await pills(page).getByRole("link", { name: "מוצ״ש" }).click();
-    const items = page.locator('[data-prep-list="item"]');
     await expect(page.locator('[data-prep-list="task"] [data-prep-count]')).toHaveText("בוצעו 0 מתוך 1");
-    await expect(items.locator("[data-prep-count]")).toHaveText("נקנו 0 מתוך 1");
-    await expect(items.locator('[data-prep-item="1"] [data-qty]')).toHaveAttribute("data-qty", "2 (לדוגמה)");
-    // an item: the text, its kind and its quantity, after the edition's last number
-    const add = items.getByRole("form", { name: "פריט חדש" });
-    await add.getByLabel("פריט חדש").fill(" פריט חדש לדוגמה ");
-    await add.getByLabel("כמות").fill(" 3 (לדוגמה) ");
-    await add.getByRole("button", { name: "הוספה" }).click();
+    await expect(page.locator('[data-prep-list="item"]')).toHaveCount(0);
+    // v24 «אוכל וקניות»: Monday's dinner's base N — an UPDATE by the meal's key (this fake answers a row: no INSERT)
+    await pills(page).getByRole("link", { name: "אוכל וקניות" }).click();
+    const dinner = page.locator('[data-food-meal="1:1140"]');
+    await dinner.locator("summary").first().click();
+    const baseN = dinner.getByRole("form", { name: "לכמה אנשים הכמויות: ארוחת ערב, שני" });
+    await baseN.getByLabel("לכמה אנשים הכמויות").fill("50");
+    await baseN.getByRole("button", { name: "שמירה" }).click();
+    await expect(toast(page, "המספר נשמר")).toBeVisible();
+    // a menu item: its three fields, «1,5» read as 1.5, after the meal's last (read once)
+    const item = dinner.getByRole("form", { name: "פריט חדש: ארוחת ערב, שני" });
+    await item.getByLabel("פריט", { exact: true }).fill(" עגבניות ");
+    await item.getByLabel("כמות").fill("1,5");
+    await item.getByLabel("יחידה").fill("ק״ג");
+    await item.getByRole("button", { name: "+ פריט" }).click();
     await expect(toast(page, "הפריט נוסף")).toBeVisible();
-    // «נקנה» is the row's done (a click: the box shows what the database answers, and this fake answers the same rota)
-    await items.getByRole("checkbox", { name: "נקנה: פריט 1" }).click();
-    await expect.poll(() => writes("rota_prep_tasks").length).toBe(2);
-    // the paste: ONE insert of every line, each item with its quantity (none: null)
-    await items.getByText("הדבקת רשימת קניות", { exact: true }).click();
-    await items.getByLabel(/^שורה לכל פריט/).fill("1. פריט מודבק לדוגמה א\t4 (לדוגמה)\n2) פריט מודבק לדוגמה ב\n");
-    await items.getByRole("button", { name: "הוספת הפריטים" }).click();
-    await expect(toast(page, "נוספו 2 פריטים")).toBeVisible();
-    // a quantity with a phone in it: refused here, nothing sent
-    await add.getByLabel("פריט חדש").fill("פריט לדוגמה ג");
-    await add.getByLabel("כמות").fill("000-000-0055");
-    await add.getByRole("button", { name: "הוספה" }).click();
-    await expect(items.getByRole("alert").filter({ hasText: "טלפון" })).toBeVisible();
-    expect(writes("rota_prep_tasks")).toEqual([
-      ["POST", null, [{ edition_id: 7, text: "פריט חדש לדוגמה", kind: "item", qty: "3 (לדוגמה)", cohort_id: null, done: false, sort: 3 }]],
-      ["PATCH", "eq.52", { done: true }],
-      ["POST", null, [
-        { edition_id: 7, text: "פריט מודבק לדוגמה א", kind: "item", qty: "4 (לדוגמה)", cohort_id: null, done: false, sort: 3 },
-        { edition_id: 7, text: "פריט מודבק לדוגמה ב", kind: "item", qty: null, cohort_id: null, done: false, sort: 4 },
-      ]],
-    ]);
+    // a quantity that is no number: refused here, nothing sent
+    await item.getByLabel("פריט", { exact: true }).fill("פריט לדוגמה");
+    await item.getByLabel("כמות").fill("הרבה");
+    await item.getByRole("button", { name: "+ פריט" }).click();
+    await expect(item.getByRole("alert")).toContainText("הכמות: מספר גדול מ-0");
+    // a run: מוצ״ש at 21:00
+    const runs = page.locator("[data-food-runs]");
+    await runs.getByText("+ יציאת קניות", { exact: true }).click();
+    const run = runs.getByRole("form", { name: "יציאת קניות חדשה" });
+    await run.getByLabel("שם היציאה").fill("מוצ״ש");
+    await run.getByLabel("יום").selectOption({ label: "מוצ״ש" });
+    await run.getByLabel("שעה").fill("21:00");
+    await run.getByRole("button", { name: "הוספה" }).click();
+    await expect(toast(page, "יציאת הקניות נוספה")).toBeVisible();
+    const settings = sb.writes.filter((w) => w.table === "rota_meal_settings");
+    expect(settings.map((w) => [w.method, w.body])).toEqual([["PATCH", { base_n: 50 }]]);
+    expect([settings[0].query.get("edition_id"), settings[0].query.get("day"), settings[0].query.get("start_min")]).toEqual(["eq.7", "eq.1", "eq.1140"]);
+    expect(writes("rota_meal_items")).toEqual([["POST", null, [{ edition_id: 7, day: 1, start_min: 1140, name: "עגבניות", qty: 1.5, unit: "ק״ג", diet: null, sort: 1 }]]]);
+    expect(writes("rota_shop_runs")).toEqual([["POST", null, { edition_id: 7, name: "מוצ״ש", day: -1, time_min: 1260 }]]);
+    expect(writes("rota_prep_tasks")).toEqual([]);
     for (const w of sb.writes) expect(w.auth, w.table).toBe(`Bearer ${session.access_token}`);
     for (const w of sb.writes) expect(JSON.stringify(w.body), w.table).not.toContain("000-000-0055");
   });

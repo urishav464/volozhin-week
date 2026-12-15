@@ -15,6 +15,7 @@ import {
 import type { Note } from "./knowledge";
 import { prepKindOf } from "./rota";
 import { byCohortOrder } from "../domain/rota";
+import { isMealOf } from "../domain/shopping";
 import { TEMPLATE_2026 } from "../domain/template2026";
 
 const fail = (code: string): never => {
@@ -193,6 +194,28 @@ export class DemoSettings implements SettingsPort {
         .map((x) => ({ edition_id: edition.id, cohort_id: cohortOf.get(x.cohort_id)!, duty_id: dutyOf.get(x.duty_id)! }))
         .sort((a, b) => a.cohort_id - b.cohort_id || a.duty_id - b.duty_id);
       rota.cohortDuties.push(...carried);
+      // v24: the food — each meal's kind and base N (never «נשלח»), its menu, where the new grid has the meal; the runs
+      // (a name, a day, a time) and each one's own lines (never «נקנה», nor a computed line's mark)
+      const rows = this.s.engines.get(edition.id)?.week.rows ?? [];
+      rota.meals ??= [];
+      rota.mealItems ??= [];
+      rota.shopRuns ??= [];
+      rota.shopExtras ??= [];
+      for (const m of rota.meals.filter((x) => x.edition_id === prevEdition.id && (x.kind != null || x.base_n != null)).sort((a, b) => a.day - b.day || a.start_min - b.start_min)) {
+        if (!isMealOf(rows, m.day, m.start_min)) continue;
+        rota.meals.push({ id: nextId(rota.meals), edition_id: edition.id, day: m.day, start_min: m.start_min, kind: m.kind, base_n: m.base_n, catering_sent_at: null });
+      }
+      for (const i of rota.mealItems.filter((x) => x.edition_id === prevEdition.id).sort((a, b) => a.day - b.day || a.start_min - b.start_min || a.sort - b.sort || a.id - b.id)) {
+        if (!isMealOf(rows, i.day, i.start_min)) continue;
+        rota.mealItems.push({ ...i, id: nextId(rota.mealItems), edition_id: edition.id });
+      }
+      for (const r of rota.shopRuns.filter((x) => x.edition_id === prevEdition.id).sort((a, b) => a.day - b.day || a.time_min - b.time_min || a.id - b.id)) {
+        const id = nextId(rota.shopRuns);
+        rota.shopRuns.push({ id, edition_id: edition.id, name: r.name, day: r.day, time_min: r.time_min });
+        for (const x of rota.shopExtras.filter((y) => y.run_id === r.id && y.kind === "line").sort((a, b) => a.sort - b.sort || a.id - b.id)) {
+          rota.shopExtras.push({ ...x, id: nextId(rota.shopExtras), edition_id: edition.id, run_id: id, bought: false });
+        }
+      }
     }
     // v8: and its milestones — titles and W−n, none of them done
     const carried = this.s.milestones.filter((m) => prevEdition && m.edition_id === prevEdition.id).sort((a, b) => b.days_before - a.days_before || a.id - b.id);
@@ -224,6 +247,8 @@ export class DemoSettings implements SettingsPort {
       rota_shifts: from?.settings.rota_shifts != null,
       rota_cohorts: from ? this.s.shared.rota.cohorts.filter((c) => c.edition_id === from.id).length : 0,
       rota_cohort_duties: from ? this.s.shared.rota.cohortDuties.filter((x) => x.edition_id === from.id).length : 0,
+      rota_meal_items: from ? (this.s.shared.rota.mealItems ?? []).filter((x) => x.edition_id === from.id).length : 0, // v24
+      rota_shop_runs: from ? (this.s.shared.rota.shopRuns ?? []).filter((x) => x.edition_id === from.id).length : 0,
       titles: Array.isArray(from?.settings.titles) && from.settings.titles.length > 0,
       deactivate: deactivateTeam ? of(false) : 0,
       admins_stay: of(true),

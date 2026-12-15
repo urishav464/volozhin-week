@@ -22,7 +22,7 @@ function quiet(): RotaData {
     duties: [{ id: 1, edition_id: 1, name: "מטבח", description: null, need_morning: 1, need_afternoon: 1, need_night: 1, min_people: null, sort: 1 }],
     assignments: slots.map((s, i) => ({ id: i + 1, edition_id: 1, day: s.day, shift: s.shift, duty_id: 1, group_id: groups[i % 4], source: "hand" as const })),
     staff: [0, 1, 2, 3, 4].map((day) => ({ id: day + 1, edition_id: 1, day: day as Day, start_min: 390, end_min: 1830, member_id: null, name: "איש/אשת צוות לדוגמה", cohort_id: null, note: null })),
-    prep: [],
+    prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
   };
 }
 

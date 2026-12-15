@@ -191,6 +191,8 @@ function DryRun({ deactivate, setDeactivate }: { deactivate: boolean; setDeactiv
               ? "0 מכינות"
               : `${p.rota_cohorts === 1 ? "מכינה אחת ובאילו תורנויות היא עוזרת" : `${p.rota_cohorts} מכינות ובאילו תורנויות הן עוזרות`} (בלי המספרים ואיש/אשת הקשר)`}{" "}
             · {p.rota_duties === 1 ? "תורנות אחת" : `${p.rota_duties} תורנויות`} · {p.rota_prep_tasks === 1 ? "משימת הכנה אחת למוצ״ש" : `${p.rota_prep_tasks} משימות הכנה למוצ״ש`} ·{" "}
+            {/* v24: the menus and the shopping runs (their own lines) — never «נשלח» or «נקנה» */}
+            {p.rota_meal_items === 1 ? "פריט תפריט אחד" : `${p.rota_meal_items} פריטי תפריט`} · {p.rota_shop_runs === 1 ? "יציאת קניות אחת" : `${p.rota_shop_runs} יציאות קניות`} ·{" "}
             {p.rota_shifts ? "שעות המשמרות שנקבעו" : "בלי שעות משמרות שנקבעו (נשארות של אשתקד)"} ·{" "}
             {p.titles ? "רשימת התארים שנקבעה" : "בלי רשימת תארים משלו (נשארת הרשימה הקבועה)"}
           </dd>

@@ -431,7 +431,7 @@ test.describe("demo build", () => {
     expect(kk.leaders.every((x: { name: string | null }) => typeof x.name === "string")).toBe(true);
     expect(kk.signups.every((s: { name: string | null }) => typeof s.name === "string")).toBe(true);
     // v16: rota.json; v19: its Saturday-night rows' kind and qty; v20: the cohorts' numbers and contact's name, cohortDuties
-    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(8);
+    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(9); // v24: the food in rota.json
     const rota = JSON.parse(strFromU8(files["rota.json"]));
     type Cohort = { id: number; letter: string; can_drive: boolean; trainees: number | null; contact_name: string | null };
     expect(rota.cohorts.map((c: Cohort) => [c.letter, c.can_drive, c.trainees, c.contact_name])).toEqual([
@@ -451,6 +451,10 @@ test.describe("demo build", () => {
       ["א", "ב", "נ"].map((l) => [`מכינה לדוגמה ${l}`, `איש/אשת קשר לדוגמה ${l}`, "טלפון לדוגמה"]),
     );
     expect(rota.prep.map((t: { kind: string; qty: string | null }) => [t.kind, t.qty])).toEqual([["task", null], ["task", null], ["task", null], ["task", null]]);
+    // v24: the demo's synthetic menu (Monday's dinner, for 50) — and no run in the default demo
+    expect(rota.meals.map((m: { day: number; start_min: number; base_n: number | null }) => [m.day, m.start_min, m.base_n])).toEqual([[1, 1140, 50]]);
+    expect(rota.mealItems.map((i: { name: string }) => i.name)).toEqual(["פריט לדוגמה א", "פריט לדוגמה ב", "פריט לדוגמה ללא גלוטן"]);
+    expect([rota.shopRuns, rota.shopExtras]).toEqual([[], []]);
     const memorial = JSON.parse(strFromU8(files["memorial.json"]));
     expect(memorial.fallen).toHaveLength(9);
     expect(strFromU8(files["memorial.json"])).not.toContain("טלפון לדוגמה");

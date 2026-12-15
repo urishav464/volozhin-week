@@ -25,7 +25,7 @@ describe("the home's markup", () => {
     expect([...out.matchAll(/data-home-area="(\w+)"/g)].map((m) => m[1])).toEqual(["speakers", "rota", "staff", "trainees", "prints"]);
     expect([...out.matchAll(/data-home-page="([\w/]+)"/g)].map((m) => m[1])).toEqual([
       "speakers/requests", "speakers/transports", "speakers/payments",
-      "rota/cohorts", "rota/groups", "rota/duties", "rota/board", "rota/prep",
+      "rota/cohorts", "rota/groups", "rota/duties", "rota/board", "rota/prep", "rota/food",
       "staff/shifts",
       "trainees/escorts", "trainees/kk",
       "prints/day", "prints/reader",
@@ -37,6 +37,8 @@ describe("the home's markup", () => {
       ["presence", "unknown"],
       ["assign", "unknown"],
       ["prep", "unknown"],
+      ["shopping", "unknown"], // v24
+      ["catering", "unknown"],
       ["escorts", "empty"],
       ["signups", "empty"],
       ["books", "empty"],

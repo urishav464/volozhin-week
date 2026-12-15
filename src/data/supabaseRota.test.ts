@@ -67,6 +67,11 @@ describe("SupabaseRota: reading", () => {
             { id: "8", edition_id: "7", text: "משימה לדוגמה", cohort_id: null, done: false, sort: 1 }, // before v19: a task
             { id: "9", edition_id: "7", text: "פריט לדוגמה", cohort_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
           ],
+          // v24: the food — numbers as numbers (a numeric quantity may come as a string), unknown words as none
+          meals: [{ id: "1", edition_id: "7", day: 1, start_min: 1140, kind: "cook", base_n: "50", catering_sent_at: "2027-02-15T08:00:00+00:00", extra: 1 }],
+          mealItems: [{ id: "2", edition_id: "7", day: 1, start_min: 1140, name: "פריט לדוגמה", qty: "2.50", unit: "ק״ג", diet: "vegan", sort: 1 }],
+          shopRuns: [{ id: "3", edition_id: "7", name: "מוצ״ש", day: -1, time_min: 1260 }],
+          shopExtras: [{ id: "4", edition_id: "7", run_id: "3", kind: "mark", name: null, qty: null, unit: null, line_key: "פריט לדוגמה|ק\"ג", bought: true, sort: 0 }],
         },
       ],
       [200, null],
@@ -93,6 +98,10 @@ describe("SupabaseRota: reading", () => {
         { id: 8, edition_id: 7, text: "משימה לדוגמה", cohort_id: null, done: false, sort: 1, kind: "task", qty: null },
         { id: 9, edition_id: 7, text: "פריט לדוגמה", cohort_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
       ],
+      meals: [{ id: 1, edition_id: 7, day: 1, start_min: 1140, kind: "cook", base_n: 50, catering_sent_at: "2027-02-15T08:00:00+00:00" }],
+      mealItems: [{ id: 2, edition_id: 7, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 2.5, unit: "ק״ג", diet: null, sort: 1 }],
+      shopRuns: [{ id: 3, edition_id: 7, name: "מוצ״ש", day: -1, time_min: 1260 }],
+      shopExtras: [{ id: 4, edition_id: 7, run_id: 3, kind: "mark", name: null, qty: null, unit: null, line_key: 'פריט לדוגמה|ק"ג', bought: true, sort: 0 }],
     });
     expect(JSON.stringify(d)).not.toContain("head_phone");
     // an edition the caller cannot see answers null
@@ -342,39 +351,117 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(sent[4].body).toEqual({ cohort_id: 11, done: true });
   });
 
-  it("v23: tasks given to a cohort — its id on every row of the ONE insert; an item's never; a cohort gone is stale (23503)", async () => {
-    const { r, sent } = port([[200, [{ sort: 2 }]], [201, [{ id: 3 }, { id: 4 }]], [200, [{ sort: 4 }]], [201, [{ id: 5 }]], [200, [{ sort: 5 }]], pg("23503"), pg("23503")]);
+  it("v23: tasks given to a cohort — its id on every row of the ONE insert; an item never sent (v24); a cohort gone is stale (23503)", async () => {
+    const { r, sent } = port([[200, [{ sort: 2 }]], [201, [{ id: 3 }, { id: 4 }]], [200, [{ sort: 4 }]], pg("23503"), pg("23503")]);
     await r.addPrepTasks(7, ["משימה לדוגמה 1", "משימה לדוגמה 2"], "task", 31);
-    await r.addPrepTasks(7, [{ text: "פריט לדוגמה", qty: "1" }], "item", 31);
+    expect(await code(r.addPrepTasks(7, [{ text: "פריט לדוגמה", qty: "1" }], "item", 31))).toBe("bad_value");
     expect(await code(r.addPrepTasks(7, ["משימה לדוגמה"], "task", 999))).toBe("stale");
     expect(await code(r.updatePrepTask(3, { cohort_id: 999 }))).toBe("stale");
+    expect(sent.map((s) => [s.method, s.path])).toEqual([["GET", "rota_prep_tasks"], ["POST", "rota_prep_tasks"], ["GET", "rota_prep_tasks"], ["POST", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"]]);
     expect(sent[1].body).toEqual([
       { edition_id: 7, text: "משימה לדוגמה 1", kind: "task", qty: null, cohort_id: 31, done: false, sort: 3 },
       { edition_id: 7, text: "משימה לדוגמה 2", kind: "task", qty: null, cohort_id: 31, done: false, sort: 4 },
     ]);
-    expect(sent[3].body).toEqual([{ edition_id: 7, text: "פריט לדוגמה", kind: "item", qty: "1", cohort_id: null, done: false, sort: 5 }]);
-    expect(sent[6].body).toEqual({ cohort_id: 999 });
+    expect(sent[4].body).toEqual({ cohort_id: 999 });
   });
 
-  it("v19: a shopping list — ONE insert of items with their quantities after the last of both lists; a task's quantity never sent (but cleaned)", async () => {
-    const { r, sent } = port([[200, [{ sort: 4 }]], [201, [{ id: 5 }, { id: 6 }]], [200, [{ id: 5 }]], [200, [{ id: 5 }]], [200, [{ id: 5 }]]]);
-    await r.addPrepTasks(7, [{ text: " פריט לדוגמה 1 ", qty: " 2 (לדוגמה) " }, "פריט לדוגמה 2"], "item");
+  it("v24: Saturday night is tasks alone — an item refused before the wire (the shopping list is a run's); a task's quantity never sent (but cleaned)", async () => {
+    const { r, sent } = port([[200, [{ id: 5 }]], [200, [{ id: 5 }]]]);
+    expect(await code(r.addPrepTasks(7, [{ text: " פריט לדוגמה 1 ", qty: " 2 (לדוגמה) " }, "פריט לדוגמה 2"], "item"))).toBe("bad_value");
     await r.updatePrepTask(5, { qty: "3" });
     await r.updatePrepTask(5, { kind: "task", qty: "3" });
-    await r.updatePrepTask(5, { kind: "item" });
-    expect(await code(r.addPrepTasks(7, [{ text: "פריט", qty: "טל' 1234567" }], "item"))).toBe("rota_contact_in_text");
-    expect(await code(r.addPrepTasks(7, [{ text: "פריט", qty: "א".repeat(41) }], "item"))).toBe("bad_value");
+    expect(await code(r.updatePrepTask(5, { kind: "item" }))).toBe("bad_value");
     expect(await code(r.addPrepTasks(7, ["פריט"], "thing" as never))).toBe("bad_value");
     expect(await code(r.updatePrepTask(5, { kind: null as never }))).toBe("bad_value");
     expect(await code(r.updatePrepTask(5, { kind: "task", qty: "טל' 1234567" }))).toBe("rota_contact_in_text"); // ≡ the guard
-    expect(sent.map((s) => [s.method, s.path])).toEqual([["GET", "rota_prep_tasks"], ["POST", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"]]);
-    expect(sent[1].body).toEqual([
-      { edition_id: 7, text: "פריט לדוגמה 1", kind: "item", qty: "2 (לדוגמה)", cohort_id: null, done: false, sort: 5 },
-      { edition_id: 7, text: "פריט לדוגמה 2", kind: "item", qty: null, cohort_id: null, done: false, sort: 6 },
+    expect(sent.map((s) => [s.method, s.path])).toEqual([["PATCH", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"]]);
+    expect(sent[0].body).toEqual({ qty: "3" }); // the guard nulls it on a task
+    expect(sent[1].body).toEqual({ kind: "task", qty: null });
+  });
+
+  it("v24: a meal's settings by its key — an UPDATE; none there, the INSERT; one made meanwhile (23505), the UPDATE again; «נשלח» as any time (the guard's own replaces it)", async () => {
+    const { r, sent } = port([[200, [{ id: 1 }]], [200, []], [201, [{ id: 2 }]], [200, []], pg("23505"), [200, [{ id: 3 }]], [200, []], pg("42501"), [200, []], pg("P0001", "bad_value")]);
+    await r.setMeal(7, { day: 1, start_min: 1140 }, { kind: "cook", base_n: 50 });
+    await r.setMeal(7, { day: 1, start_min: 795 }, { sent: true });
+    await r.setMeal(7, { day: 2, start_min: 795 }, { sent: false });
+    expect(await code(r.setMeal(7, { day: 3, start_min: 795 }, { kind: null }))).toBe("forbidden"); // RLS on the insert
+    expect(await code(r.setMeal(7, { day: 3, start_min: 510 }, { base_n: 5 }))).toBe("bad_value"); // the guard: no meal
+    // cleaned first: never sent
+    expect(await code(r.setMeal(7, { day: 5 as never, start_min: 1140 }, { base_n: 5 }))).toBe("bad_value");
+    expect(await code(r.setMeal(7, { day: 1, start_min: 1140 }, { base_n: 0 }))).toBe("bad_value");
+    expect(await code(r.setMeal(7, { day: 1, start_min: 1140 }, { kind: "buffet" as never }))).toBe("bad_value");
+    await r.setMeal(7, { day: 1, start_min: 1140 }, {}); // nothing to write: nothing sent
+    expect(sent.map((s) => [s.method, s.path])).toEqual([
+      ["PATCH", "rota_meal_settings"],
+      ["PATCH", "rota_meal_settings"], ["POST", "rota_meal_settings"],
+      ["PATCH", "rota_meal_settings"], ["POST", "rota_meal_settings"], ["PATCH", "rota_meal_settings"],
+      ["PATCH", "rota_meal_settings"], ["POST", "rota_meal_settings"],
+      ["PATCH", "rota_meal_settings"], ["POST", "rota_meal_settings"],
     ]);
-    expect(sent[2].body).toEqual({ qty: "3" }); // the guard nulls it on a task
-    expect(sent[3].body).toEqual({ kind: "task", qty: null });
-    expect(sent[4].body).toEqual({ kind: "item" });
+    expect(q(sent[0])).toMatchObject({ edition_id: "eq.7", day: "eq.1", start_min: "eq.1140", select: "id" });
+    expect(sent[0].body).toEqual({ kind: "cook", base_n: 50 });
+    expect(sent[2].body).toMatchObject({ edition_id: 7, day: 1, start_min: 795, catering_sent_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    expect(sent[4].body).toEqual({ edition_id: 7, day: 2, start_min: 795, catering_sent_at: null });
+    expect(sent[5].body).toEqual({ catering_sent_at: null });
+  });
+
+  it("v24: a menu's items — ONE insert after the meal's last, each cleaned (two decimals: a float's dust off); an item's patch; a run, its lines, a line's patch (a line only), a mark upserted or deleted", async () => {
+    const { r, sent } = port([
+      [200, [{ sort: 3 }]], [201, [{ id: 8 }, { id: 9 }]], [200, [{ id: 8 }]], [200, [{ id: 8 }]],
+      [201, [{ id: 4 }]], [200, [{ id: 4 }]], [200, [{ id: 4 }]],
+      [200, []], [201, [{ id: 6 }]], [200, [{ id: 6 }]], [200, []], [200, [{ id: 6 }]],
+      [201, null], [204, null], pg("23503"),
+    ]);
+    await r.addMealItems(7, { day: 1, start_min: 1140 }, [{ name: " עגבניות ", qty: 0.1 + 0.2, unit: ' ק"ג ' }, { name: "לחם", qty: 2, diet: "gf" }]);
+    await r.updateMealItem(8, { qty: 2.25, unit: " ", diet: null });
+    await r.deleteMealItem(8);
+    expect(await r.addShopRun(7, { name: " מוצ״ש ", day: -1, time_min: 1260 })).toBe(4);
+    await r.updateShopRun(4, { day: 0, time_min: 1500 });
+    await r.deleteShopRun(4);
+    await r.addShopLines(7, 4, [{ name: " שקיות ", qty: " 2 חבילות " }]);
+    await r.updateShopLine(6, { bought: true });
+    expect(await code(r.updateShopLine(7, { name: "x" }))).toBe("forbidden"); // a mark's id, or not the caller's: no row back
+    await r.deleteShopLine(6);
+    await r.setBought(7, 4, ' עגבניות|ק"ג ', true);
+    await r.setBought(7, 4, 'עגבניות|ק"ג', false);
+    expect(await code(r.setBought(7, 999, "x|", true))).toBe("stale");
+    // cleaned first, never sent
+    for (const p of [
+      r.addMealItems(7, { day: 1, start_min: 1140 }, [{ name: "פריט", qty: 1.234 }]),
+      r.addMealItems(7, { day: 1, start_min: 1140 }, [{ name: "פריט", qty: 0 }]),
+      r.updateMealItem(8, { diet: "vegan" as never }),
+      r.addShopRun(7, { name: "יציאה", day: -2 as never, time_min: 600 }),
+      r.updateShopRun(4, { time_min: 602 }),
+      r.addShopLines(7, 4, [{ name: "א".repeat(201) }]),
+      r.setBought(7, 4, "א".repeat(121), true),
+    ]) {
+      expect(await code(p)).toBe("bad_value");
+    }
+    expect(await code(r.addMealItems(7, { day: 1, start_min: 1140 }, [{ name: " ", qty: 1 }]))).toBe("name_required");
+    expect(await code(r.addShopLines(7, 4, [{ name: "פריט", qty: "טל' 1234567" }]))).toBe("rota_contact_in_text");
+    expect(sent.map((s) => [s.method, s.path])).toEqual([
+      ["GET", "rota_meal_items"], ["POST", "rota_meal_items"], ["PATCH", "rota_meal_items"], ["DELETE", "rota_meal_items"],
+      ["POST", "rota_shop_runs"], ["PATCH", "rota_shop_runs"], ["DELETE", "rota_shop_runs"],
+      ["GET", "rota_shop_extras"], ["POST", "rota_shop_extras"], ["PATCH", "rota_shop_extras"], ["PATCH", "rota_shop_extras"], ["DELETE", "rota_shop_extras"],
+      ["POST", "rota_shop_extras"], ["DELETE", "rota_shop_extras"], ["POST", "rota_shop_extras"],
+    ]);
+    expect(q(sent[0])).toEqual({ select: "sort", edition_id: "eq.7", day: "eq.1", start_min: "eq.1140", order: "sort.desc", limit: "1" });
+    expect(sent[1].body).toEqual([
+      { edition_id: 7, day: 1, start_min: 1140, name: "עגבניות", qty: 0.3, unit: 'ק"ג', diet: null, sort: 4 },
+      { edition_id: 7, day: 1, start_min: 1140, name: "לחם", qty: 2, unit: null, diet: "gf", sort: 5 },
+    ]);
+    expect(sent[2].body).toEqual({ qty: 2.25, unit: null, diet: null });
+    expect(sent[4].body).toEqual({ edition_id: 7, name: "מוצ״ש", day: -1, time_min: 1260 });
+    expect(sent[5].body).toEqual({ day: 0, time_min: 1500 });
+    expect(q(sent[7])).toEqual({ select: "sort", run_id: "eq.4", kind: "eq.line", order: "sort.desc", limit: "1" });
+    expect(sent[8].body).toEqual([{ edition_id: 7, run_id: 4, kind: "line", name: "שקיות", qty: "2 חבילות", unit: null, bought: false, sort: 1 }]);
+    expect(q(sent[9])).toMatchObject({ id: "eq.6", kind: "eq.line" });
+    expect(sent[9].body).toEqual({ bought: true });
+    expect(q(sent[11])).toMatchObject({ id: "eq.6", kind: "eq.line" });
+    expect(q(sent[12])).toMatchObject({ on_conflict: "run_id,line_key" });
+    expect(sent[12].prefer).toContain("resolution=ignore-duplicates");
+    expect(sent[12].body).toEqual({ edition_id: 7, run_id: 4, kind: "mark", line_key: 'עגבניות|ק"ג', bought: true });
+    expect(q(sent[13])).toEqual({ edition_id: "eq.7", run_id: "eq.4", kind: "eq.mark", line_key: 'eq.עגבניות|ק"ג' });
   });
 
   it("v19: «יכול להסיע» — sent only when given, as a boolean; null or anything else refused before the wire (v20: no helps_rota)", async () => {

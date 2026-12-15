@@ -15,9 +15,12 @@
 //   kitchenSheet    one duty (the caller's pick; «מטבח» by default, kitchenDutyId) in every shift: who, how many,
 //                   v23 who eats then by the meals' rule (dinersAt: trainees, cohorts' staff, Ein Prat's «הצעה», the
 //                   diners and their diets), the meals of the shift
-//   headsTable · staffTable · prepTable (the tasks, v23 by cohort) · shoppingTable (v19: the shopping list, its
-//                   quantities) · cohortPrepTable / cohortPrepText (v23: one cohort's Saturday night — a page, and the
-//                   text to paste into WhatsApp, «מה על מכינת X לעשות במוצ״ש») ·
+//   headsTable · staffTable · prepTable (the tasks, v23 by cohort) · cohortPrepTable / cohortPrepText (v23: one
+//                   cohort's Saturday night — a page, and the text to paste into WhatsApp, «מה על מכינת X לעשות במוצ״ש») ·
+//   shoppingOf      v24 «אוכל וקניות»: the meals (mealCounts) with their settings and menus, each shopping run's list
+//                   (src/domain/shopping.ts — multiplied, rounded up, merged) beside its own lines and «נקנה» marks, and
+//                   the cooked meals before the first run · shopRunTable / shopTables (a run's page, every run's);
+//                   v19's «קניות מוצ״ש» (shoppingTable) went with the items, to a run of its own
 //   mealsTable      v20 «כמויות אוכל»: a row per day × meal (the grid's fixed rows whose label is a meal's, as the
 //                   kitchen sheet finds them), the cohorts on campus in the shift the meal starts in, their trainees
 //                   and — v23 — their staff, Ein Prat's staff on shift then («הצעה»), the total and the four diet
@@ -32,8 +35,9 @@
 // «צמחוני/טבעוני» only, «ללא גלוטן» only, both, the regular rest); a staff shift has no kind. v23: a cohort's staff are
 // its own numbers too (how many, their diets, who needs lodging) — TBD until typed; Ein Prat's staff at a meal are the
 // people whose staff shift overlaps it (a suggestion: «הצעה»), their diets unknown and so counted as regular.
-import { isHeadContact, type PrepKind, prepKindOf, staffKnown, type RotaAssignment, type RotaCohort, type RotaContactRow, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaStaffShift, type ShiftIndex } from "../data/rota";
+import { isHeadContact, type PrepKind, prepKindOf, staffKnown, type RotaAssignment, type RotaCohort, type RotaContactRow, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaShopExtra, type RotaShopRun, type RotaStaffShift, type ShiftIndex } from "../data/rota";
 import { nameKey } from "../domain/nameKey";
+import { boughtKeys, fmtQty, isMealRow, type MealPlan, mealPlans, type RunCover, runCoverage, runLines, type ShopLine, shopLines } from "../domain/shopping";
 import { type DietSplit, dietSplit, groupCode, loadsOf, nightLodged, presenceMarked, presentAt, ROTA_DAYS, rotaShiftActive, rotaShiftRange, rotaShiftsOf, rotaSlots, SHIFTS, shiftBounds, staffDietSplit, staffOn, type RotaSlot } from "../domain/rota";
 import { DAY_NAMES, type Day, dateOf, fmtRange, LRM, nightLabel, overlaps, shortDate } from "../domain/time";
 import type { Edition, GridRow, Week } from "../domain/types";
@@ -65,7 +69,8 @@ export const SHEET = {
   heads: "ראשי קבוצות",
   staff: "משמרות צוות",
   prep: "מוצ״ש",
-  shopping: "קניות מוצ״ש",
+  /** v24: a shopping run's page («קניות מוצ״ש», «קניות שני»). */
+  shop: (name: string) => `קניות ${name}`,
   food: "אוכל",
   foodCohorts: "תזונה לפי מכינה",
   lodging: "לינה",
@@ -475,8 +480,8 @@ export function kitchenDutyId(data: Pick<RotaData, "duties">): number | null {
   return dutiesInOrder(data).find((d) => nameKey(d.name) === nameKey(KITCHEN))?.id ?? null;
 }
 
-/** A row of the grid is a meal when its label says so («ארוחת בוקר / חבורות»). */
-const isMeal = (r: GridRow) => r.kind === "fixed" && /ארוח/.test(r.label);
+/** A row of the grid is a meal when its label says so («ארוחת בוקר / חבורות») — v24: one rule, src/domain/shopping.ts's. */
+const isMeal = isMealRow;
 
 /**
  * One duty in every shift of the week — the kitchen's by default (kitchenDutyId): its groups, how many people they are,
@@ -545,11 +550,10 @@ export function prepInOrder(data: Pick<RotaData, "prep">, kind: PrepKind): RotaP
   return data.prep.filter((t) => prepKindOf(t) === kind).sort((a, b) => a.sort - b.sort || a.id - b.id);
 }
 
-/** How far the two lists are: tasks done of tasks, items bought («נקנה» is the row's `done`) of items. */
-export function prepCounts(data: Pick<RotaData, "prep">): { tasks: number; tasksDone: number; items: number; itemsBought: number } {
+/** How far Saturday night's tasks are: done of all (v24: its shopping list is a shopping run's — shoppingOf). */
+export function prepCounts(data: Pick<RotaData, "prep">): { tasks: number; tasksDone: number } {
   const tasks = prepInOrder(data, "task");
-  const items = prepInOrder(data, "item");
-  return { tasks: tasks.length, tasksDone: tasks.filter((t) => t.done).length, items: items.length, itemsBought: items.filter((t) => t.done).length };
+  return { tasks: tasks.length, tasksDone: tasks.filter((t) => t.done).length };
 }
 
 /** v23: one cohort's Saturday-night list — its tasks, by the cohort, or those with none yet. */
@@ -624,14 +628,55 @@ export function prepTable(data: RotaData): Table {
   };
 }
 
-/** v19: the Saturday-night shopping list, numbered by its place — each item, its quantity as typed (blank when none), «נקנה». */
-export function shoppingTable(data: RotaData): Table {
+// ------------------------------------------------------------------ v24: אוכל וקניות
+
+/** One shopping run with what it buys: its covered meals, its computed lines, the lines typed into it and its «נקנה» marks. */
+export interface RunShopping extends RunCover<MealCount> {
+  lines: ShopLine[];
+  own: RotaShopExtra[];
+  bought: Set<string>;
+}
+
+/** v24: the food page's whole model — every meal with its settings and menu, every run's list, the cooked meals no run covers. */
+export interface Shopping {
+  meals: MealPlan<MealCount>[];
+  runs: RunShopping[];
+  /** Cooked meals before the first run (with no run: every cooked meal). */
+  before: MealPlan<MealCount>[];
+}
+
+/**
+ * v24 «אוכל וקניות»: the meals (mealCounts — who eats: trainees, the cohorts' staff, Ein Prat's «הצעה») with their
+ * settings and base menus (mealPlans), each run's covered meals (runCoverage) multiplied into its list (shopLines), and
+ * the run's own lines and marks — src/domain/shopping.ts's rules, one model for the page, its prints, its file and the
+ * logistics home.
+ */
+export function shoppingOf(data: RotaData, edition: RotaEdition, rows: readonly GridRow[]): Shopping {
+  const meals = mealPlans(mealCounts(data, edition, rows), data);
+  const { covers, before } = runCoverage(data.shopRuns, meals);
   return {
-    name: SHEET.shopping,
-    headers: ["#", "פריט", "כמות", "נקנה"],
-    widths: [5, 50, 20, 10],
-    rows: prepInOrder(data, "item").map((t, i) => [String(i + 1), t.text, t.qty ?? "", t.done ? "נקנה" : ""]),
+    meals,
+    runs: covers.map((c) => ({ ...c, lines: shopLines(c.meals), own: runLines(data.shopExtras, c.run.id), bought: boughtKeys(data.shopExtras, c.run.id) })),
+    before,
   };
+}
+
+/** v24: a run's page — its computed lines (TBD with what is missing), then the lines typed into it («נוסף ביד»); «נקנה». */
+export function shopRunTable(r: Pick<RunShopping, "lines" | "own" | "bought"> & { run: Pick<RotaShopRun, "name"> }): Table {
+  return {
+    name: SHEET.shop(r.run.name),
+    headers: ["#", "פריט", "כמות", "יחידה", "נקנה", "הערה"],
+    widths: [5, 34, 10, 10, 8, 50],
+    rows: [
+      ...r.lines.map((l, i) => [String(i + 1), l.name, l.qty == null ? "TBD" : fmtQty(l.qty), l.unit ?? "", r.bought.has(l.key) ? "נקנה" : "", l.qty == null ? `חסר: ${l.missing.join("; ")}` : ""]),
+      ...r.own.map((x, j) => [String(r.lines.length + j + 1), x.name ?? "", x.qty ?? "", x.unit ?? "", x.bought ? "נקנה" : "", "נוסף ביד"]),
+    ],
+  };
+}
+
+/** v24: every run's page, in the runs' order (/print/rota's «קניות», the workbook). */
+export function shopTables(week: Pick<Week, "edition" | "rows">, data: RotaData): Table[] {
+  return shoppingOf(data, week.edition, week.rows).runs.map(shopRunTable);
 }
 
 // ------------------------------------------------------------------ אוכל
@@ -936,7 +981,7 @@ export interface RotaWorkbookInput {
   kitchenDuty?: number | null;
 }
 
-/** Every page as a sheet, for «הורדת xlsx (כל הגיליונות)»: the board, a schedule per group, a sheet per day, the kitchen, the heads, the staff, מוצ״ש and its shopping list, the food (v20: per meal, then per cohort), the lodging (v23), on campus, the loads. */
+/** Every page as a sheet, for «הורדת xlsx (כל הגיליונות)»: the board, a schedule per group, a sheet per day, the kitchen, the heads, the staff, מוצ״ש, v24 a sheet per shopping run, the food (v20: per meal, then per cohort), the lodging (v23), on campus, the loads. */
 export function rotaWorkbook({ week, data, phones, kitchenDuty }: RotaWorkbookInput): Table[] {
   const e = week.edition;
   const kitchen = kitchenDuty === undefined ? kitchenDutyId(data) : kitchenDuty;
@@ -948,7 +993,7 @@ export function rotaWorkbook({ week, data, phones, kitchenDuty }: RotaWorkbookIn
     headsTable(data, phones),
     staffScheduleTable(week, data),
     prepTable(data),
-    shoppingTable(data),
+    ...shopTables(week, data),
     mealsTable(data, e, week.rows),
     foodTable(data),
     lodgingTable(data, e),

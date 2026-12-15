@@ -2561,3 +2561,149 @@ No new SECURITY DEFINER function for any role: the Security Advisor's count stay
 `tests/sql/rota.test.ts` (the shared cases, the cleaners ≡ the guard, the writers' matrix with the new columns, the
 cascade, the next year), `tests/sql/upgrade.test.ts` runs on ten bases, v13–v22 (v22 = `f9e49f2`) — a v16–v22 task of a
 group moved to that group's cohort.
+
+# v24 — meals, the caterer, base quantities and shopping runs through the week (the logistics, round three — phase ד; schema v24)
+
+The owner's words (DECISIONS «גרסה 24»): lunch is a caterer's — each day it is sent how many eat —; breakfast, dinner and
+the night are cooked here, bought for by several shopping runs through the week; a meal has a base quantity for N people,
+and the system multiplies. Four tables of «תורנויות», the rota's model: direct writes under RLS, a guard each (cleaned
+first in the browser by the same rules — `src/data/rota.ts`), written by `app.may_write_rota` (an edition's admins, its
+logistics while live), read by the edition's team, in `load_rota`, **never in Realtime**. No new function a browser may
+call; one helper in `app` (`app.rota_is_meal`, run inside the guards and `start_edition` only). Where this section and an
+earlier one differ, this one holds. Still no engine for the rota: `src/data/demoRota.ts` and `src/testing/rotaCases.ts`
+hold it to the SQL.
+
+## A meal — its key
+
+A meal is a fixed row of the edition's grid whose label is a meal's (`strpos(label, 'ארוח') > 0` ≡ mealCounts' `/ארוח/`)
+on a day among its `days` — kept by **(day, start_min)**, the same from year to year (the grid is the template's), never
+by the row's id. `app.rota_is_meal(edition, day, start)` ≡ `isMealOf` (`src/domain/shopping.ts`); whether the week has it
+that day (`rowActive`: the opening, the close) is the screens' — a meal outside them is kept and not shown.
+
+## `rota_meal_settings` — a meal's kind, base N and «נשלח»
+
+| Column | |
+|---|---|
+| `id`, `edition_id` | as every rota table; unique `(edition_id, day, start_min)` |
+| `day` 0–4, `start_min` 390–1830 | the meal (INSERT only — no UPDATE grant) |
+| `kind` | `'catering'` \| `'cook'`; NULL: not set — derived (`mealKindOf`: a lunch, «צהריים», the caterer's «הצעה»; any other cooked here) |
+| `base_n` | 1–1000, how many people the menu's quantities are for; NULL = TBD |
+| `catering_sent_at` | «נשלח» to the caterer — the database's moment: a non-NULL value written (inserted, or changed from what it was) becomes `now()`; the same value kept; NULL clears it |
+
+- **The guard** (`app.rota_meal_settings_guard`), in this order (≡ `cleanMealKey`, `cleanMealKind`, `cleanBaseN`): the
+  row stays in its edition and on its meal; day 0–4 and start 390–1830; on INSERT the meal must be the edition's
+  (`app.rota_is_meal`); kind; base N — each else **`bad_value`**; then the stamp.
+- **The port:** `setMeal(e, {day, start_min}, {kind?, base_n?, sent?})` — an UPDATE by the key (`select("id")`); no row
+  back — none there yet, or not the caller's — the INSERT (RLS refuses a non-writer: `forbidden`); an INSERT made
+  meanwhile on another device (23505) is updated after all. `sent: true` sends the browser's time (the guard replaces
+  it), `false` NULL. An empty patch sends nothing.
+
+## `rota_meal_items` — a meal's base menu
+
+`id`, `edition_id`, `day`, `start_min` (the meal — INSERT only), `name` (one line ≤ 80, required), `qty` (`numeric`, > 0,
+≤ 100000, two decimals at most), `unit` (one line ≤ 20; NULL: none), `diet` (`'veg'` \| `'gf'`; NULL: everyone), `sort`.
+
+- **The guard** (≡ `cleanMealItem`): the row stays in its edition and meal; the meal as above (`bad_value`); the name
+  (`name_required`, no phone or e-mail: `rota_contact_in_text`); the quantity (`bad_value`); the unit; the diet
+  (`bad_value`).
+- **The port:** `addMealItems(e, meal, rows)` — ≤ 200 rows (else `bad_value`), each cleaned (`cleanItemQty` takes a
+  float's dust off: 0.1 + 0.2 is sent as 0.3), ONE insert after the meal's last `sort` (read once); `updateMealItem(id,
+  patch)`, `deleteMealItem(id)`.
+
+## `rota_shop_runs` — when someone goes shopping
+
+`id`, `edition_id`, `name` (one line ≤ 40, required), `day` (−1 = מוצ"ש, the Saturday night before; 0–4), `time_min`
+(390–1830, a multiple of 5 — the day's minutes: after midnight, the night of that day). Unique `(id, edition_id)` for the
+extras' composite key.
+
+- **The guard** (≡ `cleanShopRun`): its edition; the name (`name_required`, `rota_contact_in_text`); day and time
+  (`bad_value`).
+- **The port:** `addShopRun(e, run)` → its id; `updateShopRun(id, patch)`; `deleteShopRun(id)` — its own lines and marks
+  go with it (cascade).
+- **What a run covers is computed, never stored** (`runCoverage`, `src/domain/shopping.ts`): the cooked meals (kind
+  `cook`, set or derived) from its moment (inclusive) to the next run's (exclusive) — moments `day × 1440 + minute`,
+  runs ordered by day, time, id; two runs at one moment: the first covers nothing; the last to the week's end. The
+  cooked meals before the first run are no run's (`before`, named on the page and counted on the home).
+
+## `rota_shop_extras` — a run's own lines and «נקנה» marks
+
+`id`, `edition_id`, `run_id` (FK `(run_id, edition_id)` → `rota_shop_runs (id, edition_id)` `on delete cascade`),
+`kind` (`'line'` \| `'mark'`), `name`, `qty`, `unit`, `line_key`, `bought`, `sort`; unique `(run_id, line_key)`.
+
+- **A line** (typed into the run): `name` one line ≤ 200 (v19's items moved here are up to 200), required; `qty` as typed
+  ≤ 40; `unit` ≤ 20 — no phone or e-mail in any; `line_key` NULL; `bought` true/false.
+- **A mark** («נקנה» of a computed line): `line_key` — the line's key as `shopLineKey` folds it (one line ≤ 120,
+  required) — and nothing else (the guard NULLs `name`, `qty`, `unit` and makes `bought` true). One per run and key.
+- **The guard:** the row stays in its edition, run and kind (no UPDATE grant on `run_id`, `kind` or `line_key`); kind
+  else `bad_value`; then the line's or the mark's fields as above.
+- **The port:** `addShopLines(e, run, rows)` (ONE insert after the run's last line), `updateShopLine(id, patch)` /
+  `deleteShopLine(id)` (a line only: `kind = eq.line` — a mark's id matches nothing, `forbidden`), and **`setBought(e,
+  run, key, bought)`** — true: ONE upsert `on_conflict=run_id,line_key` with `resolution=ignore-duplicates` (a mark
+  already there stays); false: ONE delete of the mark (none there: nothing). A run not the edition's or gone: `stale`.
+
+## The computing (`src/domain/shopping.ts`, `src/exports/rota.ts`)
+
+- **`mealPlans`** gives each meal of `mealCounts` (who eats: trainees, the cohorts' staff, Ein Prat's «הצעה» — `total`)
+  its settings and items. **`dinersFor(total, diet)`**: everyone `total.trainees`; `veg` = `veg_only + both`; `gf` =
+  `gf_only + both`; TBD where a part is.
+- **`shopLines(meals)`** (a run's covered meals): per item, Σ `qty × diners ÷ base_n` — added up exactly by line
+  (`shopLineKey(name, unit)`: NFC, ״/׳ and their ASCII look-alikes one, white space one, no case; a unit's common spellings
+  one — ק״ג = קג = קילו = kg, ליטר = ל׳, גרם = ג׳, יח׳ = יחידה), then rounded UP once: to a tenth for ק״ג and ליטר, to a
+  whole for any other unit or none (`roundUp`: a float's dust under the step is not rounded). A meal with no `base_n`,
+  or whose diners (of that diet) are TBD, makes its lines TBD (`qty` null) with a line per meal and cause in `missing`.
+  Lines in the items' Hebrew order.
+- **`shoppingOf(data, edition, rows)`** — the page's, the prints', the file's and the home's one model: `meals`, `runs`
+  (each with `lines`, its `own` lines, its `bought` marks) and `before`. **`shopRunTable`** (`# פריט כמות יחידה נקנה
+  הערה`; a TBD line «חסר: …», an own line «נוסף ביד»), **`shopTables`** — a sheet per run in `rotaWorkbook` (after
+  «מוצ״ש»), `/print/rota?view=shop` (every run, a page each) or `&run=<id>` (one). **`shopText`** — «קניות: <name>
+  (<when>), שבוע וולוז'ין <label>», a line per item («- name: qty unit», TBD with what is missing), «נוסף:» and the own
+  lines, « (נקנה)» after what was bought.
+- **The caterer:** `cateringText(meal, edition)` — «ארוחת צהריים, יום שני 15.2: 63 סועדים — צמחוני/טבעוני 5 · ללא גלוטן 2 ·
+  גם וגם 1 · רגיל 55» (the meal's name before « / », the day with its date while known — a night meal «ליל …» —, the
+  total and its four diet columns; TBD where unknown). `cateringOf(plans, day)`: the day's meals of kind `catering`.
+- **A pasted menu:** `parseMenuPaste(text)` → rows of text to fix before saving — «פריט — כמות יחידה» (the last dash with
+  spaces around it), «פריט, כמות יחידה» (the last comma that is not a decimal one), «פריט כמות יחידה» (the last number,
+  its unit after it), or a spreadsheet's two or three tab-separated columns (a number first and an item second read the
+  other way); a numbering «1.» / «2)» or a bullet off, empty lines dropped; «ללא גלוטן:» / «צמחוני:» / «צמחוני/טבעוני:» /
+  «טבעוני:» at a line's start — that diet. `qtyOf` reads «1,5» as 1.5.
+
+## Saturday night — tasks alone
+
+v19–v23's shopping list (`rota_prep_tasks` of kind `'item'`) moved, once, into each edition's Saturday-night run — its
+first run on day −1, else a new «מוצ״ש» at 21:00 (the time a suggestion: DECISIONS) — as `line` rows (the text, the
+quantity as typed, «נקנה» as `bought`, in the list's order after the run's last line); the items then deleted. **The
+prep guard refuses an item since** (`bad_value`, as an unknown kind; the column's check still names it) and so does
+`cleanPrepKind`: a second run of the file finds nothing to move. `prepCounts` counts the tasks alone; `shoppingTable`
+and the sheet «קניות מוצ״ש» of the tasks' print are gone (a run named «מוצ״ש» has a sheet «קניות מוצ״ש» of its own).
+
+## The logistics home (`src/screens/logistics/tasks.ts`)
+
+Under «אוכל וקניות» (`rota/food`), from `shoppingOf` alone (no date threshold): **`shopping`** «יציאות קניות» — none:
+empty «עוד אין יציאות קניות»; else «יציאות קניות: N · נקנו X מתוך Y» (computed and typed lines; «עוד אין פריטים ברשימות»
+for none), «ב-K רשימות חסרים נתונים (TBD)», «M ארוחות לפני היציאה הראשונה» — done when every line is bought and nothing
+is TBD or left out. **`catering`** «קייטרינג» — no meal the caterer's: empty «אין ארוחות בקייטרינג»; during the week
+(`todayColumn`: today is one of its days) today's caterer's meals: one not sent — open «לא נשלח היום»; all sent — done
+«נשלח היום ב-HH:MM» (Israel); none today — done «אין קייטרינג היום»; before the week or its date TBD — empty «N ארוחות
+בקייטרינג · שולחים את המספרים בכל יום»; after — empty «השבוע הסתיים». A failed `load_rota` turns both «לא נטען».
+
+## Next year and the archive (v24)
+
+- **`start_edition`** copies each meal's `kind` and `base_n` (a row with neither is not copied; never
+  `catering_sent_at`), every menu item, the runs (name, day, time) and each run's **lines** (`bought` false) — never a
+  mark — where the new edition's grid has the meal (`app.rota_is_meal`). **The dry run** adds `rota_meal_items` and
+  `rota_shop_runs` (counts of the edition carried from).
+- **The archive** (`format_version` 9): `rota.json` adds `meals`, `mealItems`, `shopRuns`, `shopExtras` as `load_rota`
+  answered them.
+- The four tables are in the Realtime list a run takes back out if someone published them; deleting an edition takes them
+  (cascade).
+
+## Errors (v24)
+
+None new: a key that is no meal, a kind, a base N, a quantity, a day or a time out of range are `bad_value`; an item or a
+run's name or line missing `name_required`; a phone or an e-mail in any text `rota_contact_in_text`; a run gone `stale`.
+
+No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
+`tests/sql/rota.test.ts` (the shared cases with the food, the writers' matrix, the composite keys, `load_rota`'s shapes and
+orders, the next year), `tests/sql/food.test.ts` (the move of the items on a database that holds them, once; an item
+refused; «נשלח»'s moment; a key no meal; the cascades), `tests/sql/upgrade.test.ts` runs on eleven bases, v13–v23 (v23 =
+`abea5fc`) — a v19–v23 item moved into a run «מוצ״ש», and what v24 writes between the runs kept.

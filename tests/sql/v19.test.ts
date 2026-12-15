@@ -238,7 +238,7 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
 
   describe("the catalog", () => {
     it("is v19: four new functions — three definer, the photo's read invoker — and register_source_file with p_kind, one signature", async () => {
-      expect(await owner("select public.schema_version()")).toBe(23); // v19's functions, on the file that is v23 now
+      expect(await owner("select public.schema_version()")).toBe(24); // v19's functions, on the file that is v24 now
       const fns = (await db.query(
         `select p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || pg_get_function_result(p.oid) || ' ' || p.prosecdef || ' ' || p.provolatile::text as f
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1072,29 +1072,26 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
       });
     });
 
-    it("keeps a task or an item: a quantity cleaned whatever the kind (one line ≤ 40, no phone), a task's then dropped; the kind checked after the text", async () => {
+    it("keeps a task — v24: an item refused (the shopping list is the runs'): a quantity cleaned whatever the kind (one line ≤ 40, no phone), a task's then dropped; the kind checked after the text", async () => {
       await inTx(async (run) => {
         const add = (text: string, kind: unknown, qty: unknown) =>
           run(L, "insert into public.rota_prep_tasks (edition_id, text, kind, qty) values ($1, $2, $3, $4) returning id", [ed, text, kind, qty]);
         const t = Number((await run(L, "insert into public.rota_prep_tasks (edition_id, text) values ($1, 'משימה לדוגמה') returning id", [ed])).rows[0].id);
-        const i = Number((await add("פריט לדוגמה", "item", "  2   (לדוגמה) ")).rows[0].id);
         const t2 = Number((await add("משימה לדוגמה 2", "task", "3")).rows[0].id);
         const rows = async () => (await run("owner", "select id, kind, qty from public.rota_prep_tasks where edition_id = $1 order by id", [ed])).rows.map((r) => [Number(r.id), r.kind, r.qty]);
-        expect(await rows()).toEqual([[t, "task", null], [i, "item", "2 (לדוגמה)"], [t2, "task", null]]);
+        expect(await rows()).toEqual([[t, "task", null], [t2, "task", null]]);
+        expect(await code(add("פריט לדוגמה", "item", "  2   (לדוגמה) "))).toBe("bad_value"); // v24
         expect(await code(add("פריט לדוגמה", "thing", null))).toBe("bad_value");
         expect(await code(add("פריט לדוגמה", null, null))).toBe("bad_value");
         expect(await code(add("   ", "thing", null))).toBe("name_required"); // the text first
-        expect(await code(add("פריט לדוגמה", "item", "א".repeat(41)))).toBe("bad_value");
-        expect(await code(add("פריט לדוגמה", "item", "טל' 1234567"))).toBe("rota_contact_in_text");
         expect(await code(add("פריט לדוגמה", "task", "טל' 1234567"))).toBe("rota_contact_in_text"); // a task's too, before it is dropped
         expect(await code(add("פריט לדוגמה", "task", "א".repeat(41)))).toBe("bad_value");
         expect(await code(run(L, "update public.rota_prep_tasks set qty = 'טל'' 1234567' where id = $1", [t2]))).toBe("rota_contact_in_text");
-        // a task made an item takes a quantity; an item made a task loses it
-        await run(L, "update public.rota_prep_tasks set kind = 'item', qty = '5' where id = $1", [t]);
-        await run(L, "update public.rota_prep_tasks set kind = 'task' where id = $1", [i]);
-        expect((await rows()).slice(0, 3)).toEqual([[t, "item", "5"], [i, "task", null], [t2, "task", null]]);
+        // v24: a task is never made an item
+        expect(await code(run(L, "update public.rota_prep_tasks set kind = 'item', qty = '5' where id = $1", [t]))).toBe("bad_value");
+        expect(await rows()).toEqual([[t, "task", null], [t2, "task", null]]);
         const rota = (await val(run, B, "select public.load_rota($1)", [ed])) as { prep: Record<string, unknown>[] };
-        expect(rota.prep[0]).toEqual({ id: t, edition_id: ed, text: "משימה לדוגמה", cohort_id: null, done: false, sort: 0, kind: "item", qty: "5" }); // v23: a cohort's, never a group's
+        expect(rota.prep[0]).toEqual({ id: t, edition_id: ed, text: "משימה לדוגמה", cohort_id: null, done: false, sort: 0, kind: "task", qty: null }); // v23: a cohort's, never a group's
       });
     });
   });
@@ -1102,14 +1099,14 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
   // ---------------------------------------------------------------- the file again
 
   describe("the file run again", () => {
-    it("keeps what v19 wrote — a photo, an approval, «נשלח לדפוס», a presentation, an item, the flag — and still answers", async () => {
+    it("keeps what v19 wrote — a photo, an approval, «נשלח לדפוס», a presentation, a task, the flag — and still answers (v24: an item is a run's)", async () => {
       await commitAs(A, "select public.set_speaker_photo($1, $2, $3)", [ed, sp.alpha, photoBase64("clean")]);
       await commitAs(A, "select public.set_public_ok($1, (select version from public.approaches where id = $1), true)", [appr.alpha]);
       await commitAs(L, "select public.set_reader_sent($1, true)", [ed]);
       await commitAs(A, "select public.update_speaker($1, $2, (select version from public.speakers where id = $2), $3::jsonb)", [ed, sp.alpha, JSON.stringify({ public_bio: BIO })]);
       await commitAs(A, "select public.update_lesson($1, (select version from public.lessons where id = $1), $2::jsonb)", [lesson.a1, JSON.stringify({ public_note: "שיעור לדוגמה" })]);
       await commitAs(L, "insert into public.rota_cohorts (edition_id, letter, name, can_drive) values ($1, 'א', 'מכינה לדוגמה', true)", [ed]);
-      await commitAs(L, "insert into public.rota_prep_tasks (edition_id, text, kind, qty) values ($1, 'פריט לדוגמה', 'item', '2 (לדוגמה)')", [ed]);
+      await commitAs(L, "insert into public.rota_prep_tasks (edition_id, text, kind) values ($1, 'משימה לדוגמה', 'task')", [ed]);
       await db.query("insert into public.source_files (edition_id, lesson_id, storage_path, display_name, mime, size_bytes, kind) values ($1, $2, $3, 'מצגת.pptx', $4, 1, 'presentation')",
         [ed, lesson.b, `${ed}/${lesson.b}/${randomUUID()}-deck.pptx`, PPTX]);
       const snapshot = async () => ({

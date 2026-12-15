@@ -1,6 +1,7 @@
 // The rota views as markup (no browser): the cohorts' flags on their list (v20: «עוזרת» = helps in some duty), v20's
 // cohorts, groups and duties pages (the numbers, the meals, groups only for a helping cohort, the split, the duties'
-// order), and «מוצ״ש» as two lists — each its own count, the shopping list's quantities, and (writing) a paste of its own.
+// order), «מוצ״ש» — v24: the tasks alone, pointing to «אוכל וקניות» for the shopping —, and v24's «אוכל וקניות»: the caterer's
+// day, the runs with their computed lists, the meals with their menus, every form's fields in view (no key to press).
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -12,6 +13,7 @@ import type { RotaCtx } from "./parts";
 import { CohortsPage } from "./CohortsPage";
 import { DutiesPage } from "./DutiesPage";
 import { Groups } from "./GroupsPage";
+import { FoodPage, pastedProblem } from "./FoodPage";
 import { PrepTasks } from "./PrepTasks";
 
 function rota(): RotaData {
@@ -142,29 +144,83 @@ describe("v20: «מכינות», «קבוצות», «תורנויות»", () => 
   });
 });
 
-describe("«מוצ״ש»: two lists", () => {
-  it("the tasks and the shopping list apart, each numbered and counted by itself; an item's quantity", () => {
+describe("«מוצ״ש»: the tasks (v24: the shopping list is a run's)", () => {
+  it("the tasks numbered and counted; an old item is no task of it; the page says where the shopping went — no shopping list, no tab", () => {
     const out = html(PrepTasks, { ctx: ctx(rota()) });
     expect(out).toContain('data-prep-list="task"');
-    expect(out).toContain('data-prep-list="item"');
+    expect(out).not.toContain('data-prep-list="item"');
     expect(out).toContain("בוצעו 1 מתוך 2");
-    expect(out).toContain("נקנו 1 מתוך 2");
     expect(out.match(/data-prep="\d"/g)).toEqual(['data-prep="1"', 'data-prep="2"']);
-    expect(out.match(/data-prep-item="\d"/g)).toEqual(['data-prep-item="1"', 'data-prep-item="2"']);
-    expect(out).toContain('data-qty="2 (לדוגמה)"');
-    expect(out.match(/data-qty=/g)).toHaveLength(1); // an item without a quantity says none
-    // writing: a form and a paste per list, the shopping list's own words
-    expect(out).toContain('aria-label="פריט חדש"');
-    expect(out).toContain("הדבקת רשימת קניות");
-    expect(out).toContain("שורה לכל פריט. את הכמות כותבים אחרי טאב (כמו עמודה שנייה בגיליון).");
-    expect(out).toContain('aria-label="נקנה: פריט 2"');
+    expect(out).not.toContain("פריט לדוגמה");
+    expect(out).toContain("data-prep-shopping");
+    expect(out).toContain('href="/logistics/rota/food"');
+    expect(out).not.toMatch(/(?<![א-ת])טאב(?![א-ת])/);
+    expect(out).toContain("הדבקת רשימה");
   });
 
-  it("empty lists say so; a reader sees no form and no paste", () => {
+  it("an empty list says so; a reader sees no form and no paste", () => {
     const out = html(PrepTasks, { ctx: ctx({ ...EMPTY_ROTA }, false) });
     expect(out).toContain("עוד אין משימות.");
-    expect(out).toContain("עוד אין פריטים ברשימת הקניות.");
     expect(out).not.toContain("הדבקת רשימה");
     expect(out).not.toContain("<form");
+  });
+});
+
+/** v24: one cohort of 20 all week (no staff), Monday's dinner cooked for 10 with an item, and a run «מוצ״ש». */
+function food(): RotaData {
+  return {
+    ...EMPTY_ROTA,
+    cohorts: [{ id: 1, edition_id: 1, letter: "א", name: "מכינה לדוגמה א", trainees: 20, diet_veg: 2, diet_gf: 1, diet_both: 0, contact_name: null, sort: 1, staff: 0 }],
+    presence: [0, 1, 2, 3, 4].flatMap((day) => [0, 1, 2].map((shift) => ({ cohort_id: 1, day, shift }))) as RotaData["presence"],
+    meals: [{ id: 1, edition_id: 1, day: 1, start_min: 1140, kind: null, base_n: 10, catering_sent_at: null }],
+    mealItems: [{ id: 1, edition_id: 1, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 3, unit: "ק״ג", diet: null, sort: 1 }],
+    shopRuns: [{ id: 5, edition_id: 1, name: "מוצ״ש", day: -1, time_min: 1260 }],
+    shopExtras: [{ id: 9, edition_id: 1, run_id: 5, kind: "line", name: "שורה לדוגמה", qty: "2", unit: null, line_key: null, bought: true, sort: 1 }],
+  };
+}
+
+describe("«אוכל וקניות» (v24)", () => {
+  it("the caterer's lunches with the message and «סימון נשלח»; a run's computed list multiplied out, its own line; every meal a fold by day", () => {
+    const out = html(FoodPage, { ctx: ctx(food()) });
+    // the caterer's: every day's lunch («הצעה»), its message
+    expect(out.match(/data-catering="\d:795"/g)).toEqual(["0:795", "1:795", "2:795", "3:795", "4:795"].map((k) => `data-catering="${k}"`));
+    expect(out).toContain("ארוחת צהריים, יום שני 15.2: 20 סועדים — צמחוני/טבעוני 2 · ללא גלוטן 1 · גם וגם 0 · רגיל 17");
+    expect(out).toContain("סימון נשלח");
+    // the run: 3 × 20 / 10 = 6 ק״ג; its own line bought
+    expect(out).toContain('data-food-run="5"');
+    expect(out).toMatch(/data-shop-line="פריט לדוגמה\|ק&quot;ג" data-qty="6"/);
+    expect(out).toContain("נקנו 1 מתוך 2");
+    expect(out).toContain('data-shop-own="9"');
+    expect(out).toContain('href="/print/rota?view=shop&amp;run=5"');
+    // the meals: a fold each, by day; a lunch is the caterer's («הצעה»), the rest cooked
+    expect(out).toContain('data-food-meal="1:1140" data-kind="cook"');
+    expect(out).toContain('data-food-meal="1:795" data-kind="catering"');
+    expect(out).toContain("קייטרינג (הצעה)");
+    // «+ פריט»: its three fields, side by side, and no instruction to press a key
+    for (const label of ["פריט", "כמות", "יחידה", "למי"]) expect(out).toContain(`>${label}</label>`);
+    expect(out).not.toMatch(/(?<![א-ת])טאב(?![א-ת])/);
+  });
+
+  it("a reader sees the numbers and the lists — no form, no paste, no «סימון נשלח»", () => {
+    const out = html(FoodPage, { ctx: ctx(food(), false) });
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain("הדבקת רשימה");
+    expect(out).not.toContain("סימון נשלח");
+    expect(out).toContain("העתקה להודעה");
+  });
+
+  it("no meal rows in the grid: says so", () => {
+    const c = ctx(food());
+    c.week = { ...c.week, rows: c.week.rows.filter((r) => !/ארוח/.test(r.label)) };
+    expect(html(FoodPage, { ctx: c })).toContain("בלו״ז אין שורות ארוחה");
+  });
+
+  it("a pasted row's problem, in its own words — the item, then the quantity, then the unit", () => {
+    expect(pastedProblem({ name: "עגבניות", qty: "6", unit: "ק״ג", diet: "" })).toBeNull();
+    expect(pastedProblem({ name: " ", qty: "6", unit: "", diet: "" })).toBe("חסר שם הפריט");
+    expect(pastedProblem({ name: "פריט 000-000-0055", qty: "6", unit: "", diet: "" })).toBe("בלי טלפונים ומיילים");
+    expect(pastedProblem({ name: "פריט", qty: "", unit: "", diet: "" })).toBe("חסרה כמות");
+    expect(pastedProblem({ name: "פריט", qty: "1.234", unit: "", diet: "" })).toBe("הכמות: מספר גדול מ-0, עד שתי ספרות אחרי הנקודה");
+    expect(pastedProblem({ name: "פריט", qty: "1,5", unit: "א".repeat(21), diet: "" })).toBe("היחידה ארוכה מדי (עד 20 תווים)");
   });
 });
