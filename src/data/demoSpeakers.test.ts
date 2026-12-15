@@ -41,7 +41,7 @@ describe("the demo's speaker pool", () => {
     expect(week.approaches.some((a) => a.offered_to === 1 && a.owner_member_id !== 1)).toBe(true);
     expect(pendingSpeakers(week).length).toBe(5);
     // v14: the badge counts who agreed and waits for the instructor (speaker 56) and the one payment request
-    expect(approvalsBadge(week, { global: true, isAdmin: true, role: "admin" })).toBe(2);
+    expect(approvalsBadge(week, { global: true, isAdmin: true, role: "admin", editionRole: null })).toBe(2);
     expect(JSON.stringify(week)).not.toMatch(/טלפון לדוגמה|example\.org/); // contacts never travel with a week
   });
 

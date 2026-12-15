@@ -16,7 +16,7 @@ import { lazy, type ReactNode, Suspense, useId, useMemo, useState } from "react"
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { CommandError } from "../../data/commands";
 import type { DataPort } from "../../data/port";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { mayDecide } from "../../domain/approvals";
 import { shekels } from "../../domain/stages";
 import { DAY_NAMES, DAYS, type Day } from "../../domain/time";
@@ -53,7 +53,7 @@ const WIDE: ReadonlySet<LogisticsArea> = new Set(["rota", "staff"]);
 
 /** May this member open «לוגיסטיקה» in this edition: its logistics team and its admins. */
 export function mayLogistics(actor: Actor): boolean {
-  return actor.isAdmin || actor.role === "logistics";
+  return actor.isAdmin || isLogisticsRole(actor.role);
 }
 
 /** A pill of the strips: the areas' (navy when it is the area here) and, smaller, an area's pages (as the rota's were). */
@@ -178,7 +178,7 @@ function Payments({ port, week, actor, notify, clear, reload, label }: TabProps 
   const rows = useMemo(() => paymentRows(week), [week]);
   const t = paymentTotals(rows);
   const table = () => paymentTable(rows, week.edition.label, israelDate);
-  const mayMarkPaid = actor.isAdmin || (actor.role === "logistics" && !archivedEdition(week));
+  const mayMarkPaid = actor.isAdmin || (isLogisticsRole(actor.role) && !archivedEdition(week));
   return (
     <>
       <PaperTable table={table()} title={`${label} · שבוע וולוז'ין ${week.edition.label}`} />

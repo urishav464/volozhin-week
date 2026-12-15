@@ -25,6 +25,7 @@ import {
   type RotaShiftsSetting, type RotaStaffShift, type StaffPatch,
 } from "./rota";
 import type { MemberRow } from "./settings";
+import { isLogisticsRole } from "./types";
 
 const fail = (code: string): never => {
   throw new CommandError(code);
@@ -95,11 +96,11 @@ export class DemoRota implements RotaPort {
     return e && this.s.canSee(editionId) ? e : null;
   }
 
-  /** app.may_write_rota: an admin of the edition, or logistics while it is neither an archive nor archived. */
+  /** app.may_write_rota: an admin of the edition, or logistics (either role) while it is neither an archive nor archived. */
   private mayWrite(e: Edition | null): e is Edition {
     if (!e) return false;
     if (this.actor.role === "admin") return true;
-    return this.actor.role === "logistics" && e.kind !== "archive" && e.status !== "archived";
+    return isLogisticsRole(this.actor.role) && e.kind !== "archive" && e.status !== "archived";
   }
 
   /** RLS on a write: an edition not the caller's to write → the policy refuses (42501 → forbidden). */
@@ -117,7 +118,7 @@ export class DemoRota implements RotaPort {
   /** app.may_see_rota_contacts (≡ v20's app.may_see_cohort_contacts): a global admin, or an admin or logistics member of a real edition not archived. */
   private maySeeContacts(e: Edition): boolean {
     if (this.actor.global) return true;
-    return (this.actor.role === "admin" || this.actor.role === "logistics") && e.kind === "real" && e.status !== "archived";
+    return (this.actor.role === "admin" || isLogisticsRole(this.actor.role)) && e.kind === "real" && e.status !== "archived";
   }
 
   /** A parent row of the same edition (the composite foreign keys): gone, or another edition's → 23503 on a write → stale. */

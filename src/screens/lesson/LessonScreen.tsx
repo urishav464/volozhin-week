@@ -14,8 +14,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { personaOf } from "../../data/gate";
 import type { DataPort } from "../../data/port";
-import type { Me } from "../../data/types";
-import { mayDecide } from "../../domain/approvals";
+import { isLogisticsRole, type Me } from "../../data/types";
+import { decideNote, mayDecide } from "../../domain/approvals";
 import { lessonHandler } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { type PageStep, parseLessonSection, parsePageStep, speakerPath, speakersPath } from "../../domain/routes";
@@ -534,7 +534,7 @@ function PayStep({ ctx, port }: StepBodyProps) {
       </>
     );
   }
-  const staff = actor.isAdmin || actor.role === "logistics";
+  const staff = actor.isAdmin || isLogisticsRole(actor.role);
   const decides = mayDecide(actor, week.edition);
   return (
     <>
@@ -547,6 +547,7 @@ function PayStep({ ctx, port }: StepBodyProps) {
         </div>
       )}
       {decides && l.approval === "pending" && <Decide key={l.version} lesson={l} busy={busy} act={act} decide={cmds.decidePayments} />}
+      {!decides && staff && l.approval === "pending" && <p className="text-xs text-ink-soft" data-decide-note>{decideNote(week.edition)}</p>}
       <PaidButton {...ctx} />
       {staff && l.transport !== "none" && (
         <div className="border-t border-line pt-3">

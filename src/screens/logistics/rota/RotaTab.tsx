@@ -7,6 +7,7 @@
 // pages keeps this one read. The edition's admins write, its logistics team while it is not archived
 // (app.may_write_rota); anyone else here reads. The pages to print are «תוצרים ← תורנויות» (/print/rota), every member's.
 import { useMemo } from "react";
+import { isLogisticsRole } from "../../../data/types";
 import type { DataPort } from "../../../data/port";
 import type { Week } from "../../../domain/types";
 import { RotaLoadFailed, maySeeRotaContacts, useRota } from "../../rota/shared";
@@ -27,7 +28,7 @@ export type RotaPage = "cohorts" | "groups" | "duties" | "board" | "prep" | "sta
 
 /** app.may_write_rota in the browser: an admin of the edition, or its logistics team while it is neither an archive nor archived. */
 export function mayWriteRota(actor: Pick<Actor, "isAdmin" | "role">, week: Week): boolean {
-  return actor.isAdmin || (actor.role === "logistics" && !archivedEdition(week));
+  return actor.isAdmin || (isLogisticsRole(actor.role) && !archivedEdition(week));
 }
 
 export function RotaTab({ port, week, actor, notify, clear, reloadWeek, page }: { port: DataPort; week: Week; actor: Actor; notify: Notify; clear: () => void; reloadWeek: () => Promise<void>; page: RotaPage }) {

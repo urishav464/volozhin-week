@@ -2,14 +2,15 @@
 // frame (src/grid/RotaWeek.tsx) with the trainees' duties, the staff's shifts or the transports per shift — the cells
 // from the pure src/grid/weekViews.ts, a shift's details in src/grid/ShiftPanel.tsx. What each reads, only while it is
 // open: the duties and the staff the rota (useRota → public.load_rota: no phone), read again each time one of them is
-// opened; the transports ONE transports read (useTransports → public.get_transports_for), and that only for whom
-// public.decide_payments' rule lets decide here (mayDecide) — elsewhere the read answers nothing by rule, and the view
-// says «לא זמין במחזור הזה» as the logistics home does. Nothing is written here.
+// opened; the transports ONE transports read (useTransports → public.get_transports_for), and that only for whom the
+// read answers the edition's transports (maySeeTransports — the staff of a real live edition; v22: no longer the same
+// people as who decides) — elsewhere it answers nothing by rule, and the view says «לא זמין במחזור הזה» as the logistics
+// home does. Nothing is written here.
 import { type ReactNode, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { ShiftIndex } from "../data/rota";
 import type { DataPort } from "../data/port";
-import { mayDecide } from "../domain/approvals";
+import { maySeeTransports } from "../domain/approvals";
 import type { Day } from "../domain/time";
 import type { Week } from "../domain/types";
 import { RotaWeek } from "../grid/RotaWeek";
@@ -124,7 +125,7 @@ function TransportsView({ port, ...frame }: FrameProps & { port: DataPort }) {
 export function WeekShiftViews({ port, week, kind, actor, wide, day, onDay }: FrameProps & { port: DataPort; kind: ShiftKind; actor: Actor }) {
   const frame = { week, wide, day, onDay };
   if (kind === "transports") {
-    if (!mayDecide(actor, week.edition)) {
+    if (!maySeeTransports(actor, week.edition)) {
       return (
         <p className="rounded-xl border border-line bg-card p-4 text-sm text-ink-soft shadow-sm" data-week-view-unavailable>
           הסעות: {NOT_HERE}.

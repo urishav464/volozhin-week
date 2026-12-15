@@ -1,7 +1,7 @@
 // «אישורים» — «בקשות תשלום והסעה» (#requests): the requests waiting for a decision, for everyone the page opens to.
-// Whoever decide_payments lets decide (src/domain/approvals.ts mayDecide: a global admin; an admin or a logistics member
-// of the edition's real, live week) gets today's controls — one tap, a note to refuse, a batch; anyone else reads the
-// rows and one line why. One approval is enough, and it decides the payment and the transport together. A request is
+// Whoever decide_payments lets decide (src/domain/approvals.ts mayDecide: a global admin; v22 a «צוות לוגיסטיקה» member
+// of the edition's real, live week) gets today's controls — one tap, a note to refuse, a batch; anyone else — the
+// edition's admins and its logistics trainees among them — reads the rows and one line who decides (decideNote). One approval is enough, and it decides the payment and the transport together. A request is
 // decided at the version on screen: one changed or decided meanwhile is refused (`stale`), and the page reads again.
 // The pickup comes from ONE transports read for the page (public.get_transports_for — never one per lesson), again
 // when the pending rows change and after each decision; a failed read only leaves the pickups out.
@@ -10,7 +10,7 @@ import { Link } from "react-router";
 import type { LessonTransport } from "../../data/commands";
 import type { DataPort } from "../../data/port";
 import { STAGE_LIMITS } from "../../data/stageRules";
-import { type RequestRow, requestRows } from "../../domain/approvals";
+import { decideNote, type RequestRow, requestRows } from "../../domain/approvals";
 import { displayName } from "../../domain/names";
 import { lessonPath } from "../../domain/routes";
 import { shekels, TRANSPORT_LABEL } from "../../domain/stages";
@@ -105,7 +105,7 @@ export function Requests({
         <p className="text-ink-soft">אין בקשות שממתינות לאישור.</p>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-ink-soft">מי שמטפל/ת במרצה ביקש/ה. אישור אחד מספיק — של צוות המחזור או של הצוות הלוגיסטי — והוא מחליט על התשלום ועל ההסעה יחד.</p>
+          <p className="text-sm text-ink-soft">מי שמטפל/ת במרצה ביקש/ה. אישור אחד מספיק — של צוות לוגיסטיקה — והוא מחליט על התשלום ועל ההסעה יחד.</p>
           {decides ? (
             <>
               <Field id={noteId} label="הערה לאישור (לא חובה, גלויה לצוות)">
@@ -137,7 +137,7 @@ export function Requests({
             </>
           ) : (
             <p data-read-only className="rounded-lg bg-sand-soft px-3 py-2 text-sm">
-              אישור תשלום והסעה פתוח רק במחזור האמיתי של השנה.
+              {decideNote(week.edition)}
             </p>
           )}
           <ul aria-label="בקשות שממתינות לאישור" className="divide-y divide-sage/60 border-y border-sage/60">

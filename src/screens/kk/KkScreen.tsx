@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { KkData } from "../../data/kk";
 import type { DataPort } from "../../data/port";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { kkSessions, kkStatus } from "../../domain/kk";
 import { kkWindowState, kkWindowText } from "../../domain/kkWindow";
 import { messageDate } from "../../domain/message";
@@ -67,7 +67,7 @@ export function KkScreen({ port, me }: { port: DataPort; me: Me }) {
   const admin = actor.isAdmin;
   const registrar = mayRegisterKk(actor, week.edition);
   // the logistics screen's rule: logistics and admins — an archived edition the admins' alone
-  const books = admin || (actor.role === "logistics" && !archivedEdition(week));
+  const books = admin || (isLogisticsRole(actor.role) && !archivedEdition(week));
   const kk = data?.edition === editionId ? data.kk : null;
 
   /** One staff action: progress on its button, a toast, then the screen (and the week, for the window) read again. */

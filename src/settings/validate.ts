@@ -38,7 +38,7 @@ export function cleanGender(g: string | null | undefined): Gender | null {
 
 export function cleanNewMember(m: NewMember): NewMember {
   const email = normalizeEmail(m.email) ?? fail("bad_email");
-  if (!["admin", "content", "logistics"].includes(m.role)) fail("bad_value");
+  if (!["admin", "content", "logistics", "logistics_staff"].includes(m.role)) fail("bad_value");
   return { email, display_name: cleanName(m.display_name, 80), gender: cleanGender(m.gender), role: m.role, edition_id: m.edition_id };
 }
 

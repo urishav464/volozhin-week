@@ -5,6 +5,7 @@
 // real edition — app.may_see_contacts), and then only the rows the database
 // returns (get_contacts_for, under the contacts policy).
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { isLogisticsRole } from "../../data/types";
 import { NavLink } from "react-router";
 import type { LessonPhone } from "../../data/outputs";
 import type { DataPort } from "../../data/port";
@@ -16,7 +17,7 @@ import type { Actor } from "../weekStore";
 export function maySeeSomeContacts(actor: Actor, week: Week): boolean {
   if (actor.global) return true;
   const e = week.edition;
-  if (e.kind !== "real" || e.status === "archived" || actor.role === "logistics") return false;
+  if (e.kind !== "real" || e.status === "archived" || isLogisticsRole(actor.role)) return false;
   return week.approaches.some((a) => a.owner_member_id === actor.memberId);
 }
 

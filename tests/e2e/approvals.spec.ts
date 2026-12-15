@@ -1,5 +1,7 @@
 // «אישורים» and the transport board («לוגיסטיקה ← מרצים ← הסעות» since the logistics areas) — the reset, phase 3 — in a real browser. One approval is
-// enough, the staff's or logistics'; the vetting of speakers stays the instructor's. Demo build, every width: the
+// enough — since v22 «צוות לוגיסטיקה»'s (`?as=logistics_staff`; the mock's logistics_staff) or the instructor's: a logistics trainee
+// and an edition's admin see the requests with no buttons and one line who decides them, their badge counting nothing, and still
+// set the driver; the vetting of speakers stays the instructor's. Demo build, every width: the
 // instructor (the default demo, a global admin) asks for two payments on the lesson pages (one asked again after a «לא»),
 // decides one request in its row — its pickup beside it — and the other two as a batch, then vets the speaker who
 // agreed: the header's badge counts down to nothing; the vetting itself — who agreed first, the others folded and
@@ -235,12 +237,12 @@ test.describe("demo build — the instructor's vetting", () => {
 });
 
 test.describe("demo build — logistics", () => {
-  test("«אישורים» in the header counts the requests only; the requests with their pickups, and no vetting", async ({ page }) => {
+  test("«אישורים» in the header counts nothing (v22: a logistics trainee decides none); the requests with their pickups, no buttons, and no vetting", async ({ page }) => {
     await page.goto(`${demoUrl()}/?as=logistics`);
     // phase 4: logistics' own header — «בית» (their home, `/` sends them there), «אישורים», the week to read — and no settings
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics$`));
     await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS); // the logistics areas: six; below 1024px the row's four and «עוד»
-    await expect(badge(page)).toHaveAccessibleName("אישורים, 1 ממתין"); // not the speaker who waits for the instructor
+    await expect(badge(page)).toHaveAccessibleName("אישורים"); // v22: what this viewer may act on — nothing
     await badge(page).click();
     // the logistics areas: «אישורים» is «לוגיסטיקה ← מרצים ← בקשות», lit in the header
     await expect(page).toHaveURL(/\/logistics\/speakers\/requests$/);
@@ -248,7 +250,10 @@ test.describe("demo build — logistics", () => {
     await expect(page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "בקשות" })).toHaveAttribute("aria-current", "page");
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(1);
     await expect(request(page, "מרצה 04").locator("[data-pickup]")).toHaveText("איסוף: 06:10 · כתובת לדוגמה");
-    await expect(requestsList(page).getByRole("button", { name: "אישור הבקשה של פרופ׳ מרצה 04" })).toBeVisible();
+    // v22: the request to read — no approve, no refuse, no batch — and who decides it
+    await expect(request(page, "מרצה 04").getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     // vetting is the instructor's: not a section, not a count
     await expect(page.locator("#vetting")).toHaveCount(0);
     await expect(page.locator("[data-vetting-count]")).toHaveCount(0);
@@ -264,9 +269,35 @@ test.describe("demo build — logistics", () => {
     await expect(page.locator("[data-logistics-home]")).toBeVisible();
   });
 
+  test("v22 «צוות לוגיסטיקה»: the logistics header, «אישורים» counting the request — approved there, the badge empties; a logistics trainee's board shows it with no buttons", async ({ page }) => {
+    // a logistics trainee's board first: the request that waits, its state, and who decides it — no «אישור הבקשה»
+    await page.goto(`${demoUrl()}/logistics/speakers/transports?day=1&as=logistics`);
+    const pending = boardRow(page, lessonAt(1, 510));
+    await expect(pending).toHaveAttribute("data-state", "pending");
+    await expect(pending.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
+    await expect(pending.getByRole("button", { name: /^(אישור|דחייה)/ })).toHaveCount(0);
+    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+
+    await page.goto(`${demoUrl()}/?as=logistics_staff`);
+    await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics$`)); // the logistics persona: their home
+    await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS);
+    await expect(badge(page)).toHaveAccessibleName("אישורים, 1 ממתין"); // the request — not the speaker who waits for the instructor
+    await badge(page).click();
+    await expect(page).toHaveURL(/\/logistics\/speakers\/requests$/);
+    await expect(page.locator("[data-read-only]")).toHaveCount(0);
+    await expect(page.locator("#vetting")).toHaveCount(0);
+    await requestsList(page).getByRole("button", { name: "אישור הבקשה של פרופ׳ מרצה 04" }).click();
+    await expect(toast(page, "הבקשה אושרה")).toBeVisible();
+    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toContainText("אין בקשות שממתינות לאישור.");
+    await expect(badge(page)).toHaveAccessibleName("אישורים");
+    await focusKept(page);
+    await noSidewaysScroll(page);
+  });
+
   test("the board: the counts, a day's lanes and their text twin, an early pickup and a return; a request decided there; the driver and «סודר»", async ({ page }, info) => {
     const phone = info.project.name === "phone";
-    await page.goto(`${demoUrl()}/logistics/speakers/transports?as=logistics`);
+    // v22: decided by «צוות לוגיסטיקה» — the logistics demo, signed in as its staff member
+    await page.goto(`${demoUrl()}/logistics/speakers/transports?as=logistics_staff`);
     await expect(counts(page)).toHaveText("ממתינות לאישור 1 · אושרו 2 · סודרו 1");
     // the days, each with its count; the first day with a transport opens
     const tabs = page.getByRole("group", { name: "ימים" }).getByRole("button");
@@ -416,7 +447,7 @@ test.describe("demo build — logistics", () => {
 
 test.describe("demo build — logistics: a refusal asks once; the lesson page's driver", () => {
   test("«דחייה» asks once and «ביטול» gives the focus back; the lesson page gives the driver only once approved — the board's form, never the old one", async ({ page }) => {
-    await page.goto(`${demoUrl()}/logistics/speakers/transports?day=1&as=logistics`);
+    await page.goto(`${demoUrl()}/logistics/speakers/transports?day=1&as=logistics_staff`); // v22: «צוות לוגיסטיקה» decide
     const monday = boardRow(page, lessonAt(1, 510));
     const decide = monday.getByRole("group", { name: "החלטה על הבקשה" });
     const reject = decide.getByRole("button", { name: "דחייה" });
@@ -491,7 +522,7 @@ test.describe("demo build — a trainee", () => {
 
 // ------------------------------------------------------------------ mock build
 
-type Who = { email: string; role: "admin" | "logistics" | "content"; global: boolean; member: number };
+type Who = { email: string; role: "admin" | "logistics" | "logistics_staff" | "content"; global: boolean; member: number };
 
 /** The demo's week as edition 7, real; two requests waiting (Sunday 14:30 «מרצה 07», a payment; Monday 08:30 «מרצה 04»). */
 function realWeek() {
@@ -631,9 +662,9 @@ test.describe("mock build", () => {
     for (const fn of ["set_transport_request", "set_transport_details", "set_payment"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 
-  test("logistics: the same two calls with their own token — never set_transport_request, set_transport_details or the vetting", async ({ page }, info) => {
+  test("«צוות לוגיסטיקה» (v22): the same two calls with their own token — never set_transport_request, set_transport_details or the vetting", async ({ page }, info) => {
     desktopOnly(info);
-    const { sb, session } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
+    const { sb, session } = await signedIn(page, { email: "logistics.staff@example.org", role: "logistics_staff", global: false, member: 6 });
     await page.goto(mockUrl());
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/logistics$`)); // their home (phase 4)
     await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS); // the logistics areas: six; below 1024px the row's four and «עוד»
@@ -852,7 +883,7 @@ test.describe("mock build", () => {
 
   test("a decision someone else made first: refused as stale — one line says so, the week and the pickups are read again, and the next try goes at the new version", async ({ page }, info) => {
     desktopOnly(info);
-    const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
+    const { sb } = await signedIn(page, { email: "logistics.staff@example.org", role: "logistics_staff", global: false, member: 6 });
     // meanwhile the handler changed Monday's request: the database holds version 2
     const changed = realWeek();
     Object.assign(changed.lessons.find((l) => l.id === lessonAt(1, 510))!, { version: 2, pay_amount: 250 });
@@ -878,17 +909,58 @@ test.describe("mock build", () => {
     await expect.poll(() => sb.rpc.get("decide_payments")).toEqual([{ p_lessons: [lessonAt(1, 510)], p_versions: [2], p_decision: "approved", p_note: null }]);
   });
 
-  test("an edition's admin decides the requests, and only reads how many wait for the instructor's vetting; the badge counts the requests", async ({ page }, info) => {
+  test("an edition's admin reads the requests — no buttons, who decides them (v22) — and how many wait for the instructor's vetting; the badge counts nothing", async ({ page }, info) => {
     desktopOnly(info);
     const { sb } = await signedIn(page, { email: "staff@example.org", role: "admin", global: false, member: 1 });
     await page.goto(`${mockUrl()}/approvals`);
-    await expect(badge(page)).toHaveAccessibleName("אישורים, 2 ממתינים"); // the two requests — not the speaker who agreed
+    await expect(badge(page)).toHaveAccessibleName("אישורים"); // v18–v21: the two requests; v22: nothing this viewer decides
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(2);
-    await expect(requestsList(page).getByRole("button", { name: "אישור הבקשה של מרצה 07" })).toBeVisible();
+    await expect(requestsList(page).getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     await expect(page.locator("#vetting")).toHaveCount(0);
     await expect(page.locator("[data-vetting-count]")).toHaveText("מרצה אחד/ת שהסכים/ה מחכה לאישור המדריך/ה.");
     await expect(page.getByRole("button", { name: /^אישור מרצה/ })).toHaveCount(0);
-    expect(sb.rpc.get("vet_speakers")).toBeUndefined();
+    // the lesson page: the request to read, no decision, the line who decides
+    await page.goto(`${mockUrl()}/lesson/${lessonAt(1, 510)}?step=pay`);
+    const pay = page.locator('[data-page-step="pay"]');
+    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
+    for (const fn of ["vet_speakers", "decide_payments"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
+  });
+
+  test("a logistics trainee (v22): the requests with their pickups and no button — the badge counts nothing, the board and the lesson page decide nothing; the driver still theirs", async ({ page }, info) => {
+    desktopOnly(info);
+    const { sb, session } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
+    await page.goto(mockUrl());
+    await expect(page).toHaveURL(new RegExp(`${mockUrl()}/logistics$`));
+    await expect(badge(page)).toHaveAccessibleName("אישורים");
+    await badge(page).click();
+    await expect(request(page, "מרצה 04").locator("[data-pickup]")).toHaveText("איסוף: 08:00 · כתובת לדוגמה"); // the one transports read
+    await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(2);
+    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "סימון כל הבקשות" })).toHaveCount(0);
+    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    // the board: the pending row to read, no decision; an approved one's driver — theirs, as before
+    await page.goto(`${mockUrl()}/logistics/speakers/transports?day=1`);
+    const monday = boardRow(page, lessonAt(1, 510));
+    await expect(monday).toHaveAttribute("data-state", "pending");
+    await expect(monday.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
+    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
+    const wednesday = boardRow(page, lessonAt(3, 600));
+    await wednesday.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
+    await wednesday.getByRole("checkbox", { name: "סודר" }).check();
+    await wednesday.getByRole("button", { name: "שמירה" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")).toEqual([{ p_lesson: lessonAt(3, 600), p_fields: { arranged: true } }]);
+    // the lesson page: the request and the pickup to read, no decision
+    sb.answers.set("get_transport_details", { pickup_address: "כתובת לדוגמה", pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false });
+    await page.goto(`${mockUrl()}/lesson/${lessonAt(1, 510)}?step=pay`);
+    const pay = page.locator('[data-page-step="pay"]');
+    await expect(pay.getByRole("group", { name: "פרטי ההסעה" })).toContainText("את הנהג/ת קובעים אחרי האישור.");
+    await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
+    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    tokens(sb, session.access_token, ["set_transport_driver", "get_transports_for"]);
+    for (const fn of ["decide_payments", "set_transport_request", "set_transport_details", "set_payment", "vet_speakers"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 
   test("a trainee never sees «אישורים»: not in the header, its address lands home, nothing read for it", async ({ page }, info) => {

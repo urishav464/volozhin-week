@@ -14,7 +14,7 @@ import { linkClient, type LinkScope } from "../../src/data/links";
 import {
   answers, APPROACHES, type At, CATEGORIES, CONTACTS, contactsLine, contactsRead, type Driver, EDITION, editionLines, fallenContactsLine, fallenLine, fileLine, filePath,
   archiveLessonLine, archivePayloadOf, FOREIGN_EDITION, FOREIGN_ROOM, FOREIGN_TRAINEE, importRead, lookupRead, planLine, purgeRead, reviewLine, speakerRows,
-  kkGroupLine, type KkStepFields, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, ownerLine, photoLine, photoTag, poolLine,
+  kkGroupLine, type KkStepFields, engineActor, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, ownerLine, photoLine, photoTag, poolLine,
   publicRead, ROOMS, ROSTER, SPEAKERS, speakerLabel, prefsRow, slotLine, SLOTS, type Step, transportRead, transportRowLine, transportsLine,
 } from "./fixture";
 
@@ -216,7 +216,7 @@ export function engineDriver(): Driver {
         }
       }
       const m = MEMBERS.find((x) => x.key === step.as)!;
-      const actor = { memberId: memberId(m.key), role: m.role, global: !!m.global };
+      const actor = engineActor(m, memberId(m.key));
       // the other editions are the import's archives: across the years (returning speakers, reviews) as the database sees them
       const e = new Engine(week, actor, undefined, shared, () => archives);
       /** An engine on the archive edition of that label (the steps that name one are a global admin's). */

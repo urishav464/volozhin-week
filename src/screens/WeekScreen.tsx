@@ -12,7 +12,7 @@ import { Link, useNavigate } from "react-router";
 import { type CellTarget, CommandError, type GridRules, type LessonPatch, type ReshapeOp } from "../data/commands";
 import { handlesLogistics } from "../data/gate";
 import type { DataPort } from "../data/port";
-import type { Me } from "../data/types";
+import { isLogisticsRole, type Me } from "../data/types";
 import { byGender, displayName } from "../domain/names";
 import { newSpeakerPath, speakerPath } from "../domain/routes";
 import type { Day } from "../domain/time";
@@ -374,7 +374,7 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
 
   // The duties' lens (8.11): where its shifts lead — «לוגיסטיקה ← מכינות ותורנויות ← לוח השיבוץ» for the edition's
   // logistics and admins, the printout for everyone else — and what a dashed code is.
-  const rotaHref = handlesLogistics(me) && (actor.isAdmin || actor.role === "logistics") ? "/logistics/rota/board" : "/print/rota";
+  const rotaHref = handlesLogistics(me) && (actor.isAdmin || isLogisticsRole(actor.role)) ? "/logistics/rota/board" : "/print/rota";
   const rotaData = lens === "rota" ? rota.data : null;
   const rotaLegend = lens === "rota" && rotaData && rotaData.duties.length > 0 && (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">

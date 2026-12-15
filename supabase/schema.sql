@@ -64,10 +64,17 @@ create schema if not exists app;
 -- (deleted by the admins and logistics); מכריכה לכריכה's registration — the
 -- window, placing, the sign-up link — by the admins and logistics
 -- (app.require_kk_registrar). No new function for a browser, no new table.
+-- v22: «צוות לוגיסטיקה» — members.role takes 'logistics_staff': the staff who run
+-- the logistics see and do exactly what a logistics member does (every rule
+-- that names logistics names both: app.is_logistics_role in the definer
+-- functions, the two written out where a policy runs as the browser's role),
+-- and they alone — with a global admin — decide payments (decide_payments: an
+-- edition's admins and logistics trainees no longer do). Only a global admin
+-- names one (members_admin_write). No new function for a browser, no new table.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 21 $$;
+  as $$ select 22 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -99,13 +106,37 @@ create table if not exists public.members (
   email        text not null check (email = lower(btrim(email)) and email like '%_@_%'),
   display_name text not null default '',
   gender       text check (gender in ('m', 'f')),
-  role         text not null check (role in ('admin', 'content', 'logistics')),
+  role         text not null check (role in ('admin', 'content', 'logistics', 'logistics_staff')),
   edition_id   bigint references public.editions (id) on delete cascade,
   active       boolean not null default true,
   created_at   timestamptz not null default now()
 );
 create unique index if not exists members_email_edition_key
   on public.members (email, coalesce(edition_id, 0));
+-- v22: a fourth role, 'logistics_staff' («צוות לוגיסטיקה»). On a v21 database the
+-- check lacks it: replaced by name (the column's own check, as a fresh install
+-- names it), once.
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'public.members'::regclass and conname = 'members_role_check'
+                    and position('logistics_staff' in pg_get_constraintdef(oid)) > 0) then
+    alter table public.members drop constraint if exists members_role_check;
+    alter table public.members add constraint members_role_check check (role in ('admin', 'content', 'logistics', 'logistics_staff'));
+  end if;
+end $$;
+
+-- The two logistics roles (v22): 'logistics' — the trainees of the logistics
+-- team — and 'logistics_staff' — «צוות לוגיסטיקה», the staff who run it. They
+-- see and do the same; only decide_payments tells them apart (the staff decide).
+-- Every definer function that asks «logistics?» asks this. A policy, and an
+-- invoker predicate a policy runs, run as the browser's role, which may not
+-- execute it (no API role may): there the two are written out, and
+-- tests/sql/v22.test.ts holds every 'logistics' in a function or a policy to a
+-- 'logistics_staff' beside it. src/data/types.ts isLogisticsRole is its twin.
+create or replace function app.is_logistics_role(p_role text) returns boolean
+  language sql immutable set search_path = ''
+  as $$ select coalesce(p_role in ('logistics', 'logistics_staff'), false) $$;
 
 -- -----------------------------------------------------------------------------
 -- Identity helpers (schema app — never exposed over the API).
@@ -221,13 +252,15 @@ create policy members_admin_write on public.members
   for all to authenticated
   using (
     (select app.is_global_admin())
-    -- an edition's admin manages that edition's non-admin rows only: it can
-    -- neither create an admin nor demote or delete a fellow admin
-    or (edition_id is not null and role <> 'admin' and app.my_role(edition_id) = 'admin')
+    -- an edition's admin manages that edition's content and logistics rows only:
+    -- it can neither create an admin nor demote or delete a fellow admin — and
+    -- (v22) neither names nor changes «צוות לוגיסטיקה», who decide the payments
+    -- the edition's admins no longer do: that is a global admin's choice
+    or (edition_id is not null and role not in ('admin', 'logistics_staff') and app.my_role(edition_id) = 'admin')
   )
   with check (
     (select app.is_global_admin())
-    or (edition_id is not null and role <> 'admin' and app.my_role(edition_id) = 'admin')
+    or (edition_id is not null and role not in ('admin', 'logistics_staff') and app.my_role(edition_id) = 'admin')
   );
 
 -- -----------------------------------------------------------------------------
@@ -597,7 +630,7 @@ create or replace function app.require_editor(p_edition bigint) returns bigint
     v_ed   public.editions;
   begin
     if v_role is null then perform app.refuse('not_member'); end if;
-    if v_role = 'logistics' then perform app.refuse('forbidden'); end if;
+    if app.is_logistics_role(v_role) then perform app.refuse('forbidden'); end if;
     select * into v_ed from public.editions where id = p_edition;
     if v_ed.id is null then perform app.refuse('not_member'); end if;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
@@ -1503,23 +1536,25 @@ create table if not exists public.roster (
 -- browser's role runs a policy: no app.* function of its own for that role to
 -- execute (the lessons and the leaders it reads are the edition's team's to
 -- read). A name never carries a phone or an e-mail (app.roster_guard, below).
+-- v22: «logistics» is both logistics roles, written out (app.is_logistics_role is
+-- no API role's to run).
 alter table public.roster enable row level security;
 drop policy if exists roster_read on public.roster;
 create policy roster_read on public.roster for select to authenticated using (app.can_see_edition(edition_id));
 drop policy if exists roster_insert on public.roster;
 create policy roster_insert on public.roster for insert to authenticated with check (
   app.my_role(edition_id) = 'admin'
-  or (app.my_role(edition_id) in ('content', 'logistics')
+  or (app.my_role(edition_id) in ('content', 'logistics', 'logistics_staff')
       and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
 drop policy if exists roster_update on public.roster;
 create policy roster_update on public.roster for update to authenticated
   using (
     app.my_role(edition_id) = 'admin'
-    or (app.my_role(edition_id) in ('content', 'logistics')
+    or (app.my_role(edition_id) in ('content', 'logistics', 'logistics_staff')
         and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')))
   with check (
     app.my_role(edition_id) = 'admin'
-    or (app.my_role(edition_id) in ('content', 'logistics')
+    or (app.my_role(edition_id) in ('content', 'logistics', 'logistics_staff')
         and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')));
 drop policy if exists roster_delete on public.roster;   -- created again after the kk tables (it reads kk_leaders), below
 
@@ -2585,9 +2620,9 @@ create or replace function public.set_availability_ranges(
 --   set_payment           the handler (or an admin) asks for an amount and/or
 --                         transport → approval 'pending'; nothing asked → 'none'
 --   decide_payments       a global admin approves or rejects — one or a batch,
---                         each at the version they saw, with a note; since v18
---                         an admin or a logistics member of the lesson's own
---                         (real, live) edition as well — one approval is enough
+--                         each at the version they saw, with a note; since v22
+--                         a «צוות לוגיסטיקה» row of the lesson's own (real,
+--                         live) edition as well — one approval is enough
 --   mark_confirm_sent     «סומן כנשלח»: confirm_sent_at/by, clears needs_reconfirm
 --   set_escort            any editor: a roster trainee, self_intro, a note
 --   set_sources           any editor: kind, print_when, note, presentation URL, in_reader
@@ -2711,8 +2746,8 @@ create or replace function app.lesson_handler(p_lesson bigint) returns bigint
 
 -- Who may see (and write) a lesson's transport details: a global admin; in a
 -- real edition that is not archived, that edition's admins (v18), the content
--- member who handles the lesson — and that edition's logistics members from the
--- moment a transport is asked: while the request is pending or approved (v18;
+-- member who handles the lesson — and that edition's logistics members (v22: both
+-- logistics roles) from the moment a transport is asked: while the request is pending or approved (v18;
 -- before, only once approved), never when none is asked or it was rejected.
 -- Practice, demo and archived editions — an imported archive among them, so
 -- lesson_import_notes, which shares this predicate, is as it was — give no
@@ -2725,7 +2760,7 @@ create or replace function app.may_see_transport(p_lesson bigint) returns boolea
        where l.id = p_lesson and e.kind = 'real' and e.status <> 'archived'
          and (   app.my_role(l.edition_id) = 'admin'
               or (app.my_role(l.edition_id) = 'content' and app.lesson_handler(l.id) = app.my_member_id(l.edition_id))
-              or (app.my_role(l.edition_id) = 'logistics' and l.transport <> 'none' and l.approval in ('pending', 'approved'))))
+              or (app.is_logistics_role(app.my_role(l.edition_id)) and l.transport <> 'none' and l.approval in ('pending', 'approved'))))
   $$;
 
 drop policy if exists transport_details_read on public.transport_details;
@@ -2760,7 +2795,7 @@ create or replace function app.require_handler(p_lesson public.lessons, p_me big
   $$;
 
 -- Logistics (or an admin) of the edition: paid_at, and since v18 the driver's
--- part of a transport. Content members: forbidden.
+-- part of a transport. Content members: forbidden. (v22: either logistics role.)
 create or replace function app.require_logistics(p_edition bigint) returns bigint
   language plpgsql stable security definer set search_path = ''
   as $$
@@ -2769,7 +2804,7 @@ create or replace function app.require_logistics(p_edition bigint) returns bigin
     v_ed   public.editions;
   begin
     if v_role is null then perform app.refuse('not_member'); end if;
-    if v_role = 'content' then perform app.refuse('forbidden'); end if;
+    if not (v_role = 'admin' or app.is_logistics_role(v_role)) then perform app.refuse('forbidden'); end if;
     select * into v_ed from public.editions where id = p_edition;
     if v_ed.id is null then perform app.refuse('not_member'); end if;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
@@ -2883,10 +2918,17 @@ create or replace function public.set_payment(p_lesson bigint, p_version integer
 
 -- The decision on a request: one lesson or a batch, each at the version on the
 -- screen (an amount changed since is `stale`, never approved unseen). All or nothing.
--- Who (v18): a global admin, as before — or, lesson by lesson, an admin or a
--- logistics member of that lesson's own edition while it is real and not
--- archived. One approval is enough; approved_by is the caller's member row for
--- that edition. A content member, and staff of another edition: forbidden.
+-- Who (v22): a global admin, as before — or, lesson by lesson, a member whose own
+-- row OF that lesson's edition (members.edition_id = it — never an all-editions
+-- row, never app.my_role, which prefers one) is «צוות לוגיסטיקה»
+-- (logistics_staff), while the edition is real and not archived. One approval is
+-- enough; approved_by is the caller's member row for that edition. Anyone else —
+-- the edition's admins and its logistics trainees (who decided from v18 to v21),
+-- content, another edition's staff, an all-editions staff row: forbidden at the
+-- lesson. No gate before the lessons (the review): a member's empty batch is
+-- nothing, a bad word `bad_value` — what the browser and the engine say too.
+-- Until the transports are logistics' own, the transport asked with a payment is
+-- approved by the same decision.
 create or replace function public.decide_payments(p_lessons bigint[], p_versions integer[], p_decision text, p_note text default null)
   returns void
   language plpgsql security definer set search_path = ''
@@ -2900,10 +2942,6 @@ create or replace function public.decide_payments(p_lessons bigint[], p_versions
   begin
     if not app.is_member() then perform app.refuse('not_member'); end if;
     v_global := app.is_global_admin();
-    if not v_global and not exists (select 1 from public.members m
-                                     where m.active and m.email = app.my_email() and m.role in ('admin', 'logistics')) then
-      perform app.refuse('forbidden');
-    end if;
     if p_decision is null or p_decision not in ('approved', 'rejected')
        or coalesce(cardinality(p_lessons), 0) <> coalesce(cardinality(p_versions), 0) then
       perform app.refuse('bad_value');
@@ -2912,7 +2950,9 @@ create or replace function public.decide_payments(p_lessons bigint[], p_versions
     for x in select u.l, u.v from unnest(coalesce(p_lessons, '{}'), coalesce(p_versions, '{}')) as u(l, v) order by u.l, u.v loop
       select * into v_l from public.lessons where id = x.l for update;
       if v_l.id is null then perform app.refuse('stale'); end if;
-      if not v_global and not (coalesce(app.my_role(v_l.edition_id) in ('admin', 'logistics'), false)
+      if not v_global and not (exists (select 1 from public.members m
+                                        where m.active and m.email = app.my_email() and m.role = 'logistics_staff'
+                                          and m.edition_id = v_l.edition_id)
                                and exists (select 1 from public.editions e
                                             where e.id = v_l.edition_id and e.kind = 'real' and e.status <> 'archived')) then
         perform app.refuse('forbidden');
@@ -3630,7 +3670,7 @@ alter table public.kk_leaders enable row level security;
 drop policy if exists roster_delete on public.roster;
 create policy roster_delete on public.roster for delete to authenticated using (
   app.my_role(edition_id) = 'admin'
-  or (app.my_role(edition_id) = 'logistics'
+  or (app.my_role(edition_id) in ('logistics', 'logistics_staff')
       and exists (select 1 from public.editions e where e.id = roster.edition_id and e.kind <> 'archive' and e.status <> 'archived')
       and not exists (select 1 from public.lessons l where l.escort_roster_id = roster.id and l.kind = 'memorial')
       and not exists (select 1 from public.kk_leaders k where k.roster_id = roster.id)));
@@ -3664,7 +3704,7 @@ alter table public.book_orders enable row level security;
 -- grants, at the end).
 drop policy if exists share_links_read on public.share_links;
 create policy share_links_read on public.share_links for select to authenticated using (
-  app.my_role(edition_id) = 'admin' or (scope = 'kk_signup' and app.my_role(edition_id) = 'logistics'));
+  app.my_role(edition_id) = 'admin' or (scope = 'kk_signup' and app.my_role(edition_id) in ('logistics', 'logistics_staff')));
 drop policy if exists escort_ticks_read on public.escort_ticks;
 create policy escort_ticks_read on public.escort_ticks for select to authenticated using (
   exists (select 1 from public.lessons l where l.id = escort_ticks.lesson_id and app.can_see_edition(l.edition_id)));
@@ -4341,7 +4381,7 @@ create or replace function app.require_kk_registrar(p_edition bigint) returns vo
     if v_role is null then perform app.refuse('not_member'); end if;
     select * into v_ed from public.editions where id = p_edition;
     if v_ed.id is null then perform app.refuse('not_member'); end if;
-    if v_role not in ('admin', 'logistics') then perform app.refuse('forbidden'); end if;
+    if not (v_role = 'admin' or app.is_logistics_role(v_role)) then perform app.refuse('forbidden'); end if;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
     if v_ed.purged_at is not null then perform app.refuse('archived'); end if;
   end
@@ -4678,7 +4718,7 @@ create or replace function app.source_refusal(p_name text) returns text
     select * into v_ed from public.editions where id = m[1]::bigint;
     v_role := case when v_ed.id is null then null else app.my_role(v_ed.id) end;
     if v_role is null then return 'not_member'; end if;
-    if v_role = 'logistics' then return 'forbidden'; end if;
+    if app.is_logistics_role(v_role) then return 'forbidden'; end if;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then return 'archived'; end if;
     if m[2] = 'cover' then
       if v_role <> 'admin' then return 'forbidden'; end if;
@@ -6440,7 +6480,7 @@ create or replace function public.save_lesson_review(
     if v_l.id is null or v_l.state = 'cancelled' then perform app.refuse('stale'); end if;
     v_role := app.my_role(v_l.edition_id);
     if v_role is null then perform app.refuse('not_member'); end if;
-    if v_role = 'logistics' then perform app.refuse('forbidden'); end if;
+    if app.is_logistics_role(v_role) then perform app.refuse('forbidden'); end if;
     select * into v_ed from public.editions where id = v_l.edition_id;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
     if v_l.state <> 'closed' or v_l.kind <> 'lesson' then perform app.refuse('not_closed'); end if;
@@ -6527,7 +6567,7 @@ create or replace function public.edition_returning(p_edition bigint) returns js
     v_ed   public.editions;
   begin
     if v_role is null then perform app.refuse('not_member'); end if;
-    if v_role = 'logistics' then perform app.refuse('forbidden'); end if;
+    if app.is_logistics_role(v_role) then perform app.refuse('forbidden'); end if;
     select * into v_ed from public.editions where id = p_edition;
     return coalesce((
       select jsonb_agg(jsonb_build_object('speaker_id', t.speaker_id, 'editions', t.labels) order by t.speaker_id)
@@ -6940,10 +6980,10 @@ alter table public.rota_cohorts drop column if exists diets;
 create or replace function app.may_write_rota(p_edition bigint) returns boolean
   language sql stable security definer set search_path = ''
   as $$
-    select case app.my_role(p_edition)
-             when 'admin' then true
-             when 'logistics' then exists (select 1 from public.editions e
-                                            where e.id = p_edition and e.kind <> 'archive' and e.status <> 'archived')
+    select case
+             when app.my_role(p_edition) = 'admin' then true
+             when app.is_logistics_role(app.my_role(p_edition)) then exists (select 1 from public.editions e
+                                                                               where e.id = p_edition and e.kind <> 'archive' and e.status <> 'archived')
              else false
            end
   $$;
@@ -6958,7 +6998,7 @@ create or replace function app.may_see_rota_contacts(p_group bigint) returns boo
     select app.is_global_admin() or exists (
       select 1 from public.rota_groups g join public.editions e on e.id = g.edition_id
        where g.id = p_group and e.kind = 'real' and e.status <> 'archived'
-         and app.my_role(g.edition_id) in ('admin', 'logistics'))
+         and (app.my_role(g.edition_id) = 'admin' or app.is_logistics_role(app.my_role(g.edition_id))))
   $$;
 
 -- v20: the same rule for a cohort's staff contact's phone (rota_cohort_contacts):
@@ -6967,13 +7007,15 @@ create or replace function app.may_see_rota_contacts(p_group bigint) returns boo
 -- edition as the caller may (the policy of rota_cohort_contacts runs it as the
 -- browser's role; set_rota_contact, a definer, as the owner) — a caller who may
 -- see the phone may read both rows, and app.my_role is the caller's either way.
+-- (v22: both logistics roles, written out — app.is_logistics_role is no API
+-- role's to run, and the policy runs this as the browser's.)
 create or replace function app.may_see_cohort_contacts(p_cohort bigint) returns boolean
   language sql stable security invoker set search_path = ''
   as $$
     select app.is_global_admin() or exists (
       select 1 from public.rota_cohorts c join public.editions e on e.id = c.edition_id
        where c.id = p_cohort and e.kind = 'real' and e.status <> 'archived'
-         and app.my_role(c.edition_id) in ('admin', 'logistics'))
+         and app.my_role(c.edition_id) in ('admin', 'logistics', 'logistics_staff'))
   $$;
 
 -- Is this shift part of the week (src/domain/rota.ts rotaShiftActive —

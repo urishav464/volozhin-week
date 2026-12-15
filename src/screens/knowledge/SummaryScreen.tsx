@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { DataPort } from "../../data/port";
 import type { LessonReview, ReturningSpeaker } from "../../data/reviews";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { download, fileName, israelDay } from "../../exports/download";
 import { editionSummary, INVITE_TITLE, NO_CATEGORY, type SummaryLesson, summaryTables, tally } from "../../exports/summary";
 import { israelDate } from "../../exports/tracking";
@@ -37,7 +37,7 @@ export function SummaryScreen({ port, me }: { port: DataPort; me: Me }) {
   const [data, setData] = useState<{ edition: number; reviews: LessonReview[]; returning: ReturningSpeaker[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
-    if (editionId == null || actor.role === "logistics") return;
+    if (editionId == null || isLogisticsRole(actor.role)) return;
     setFailed(false);
     try {
       const [reviews, returning] = await Promise.all([port.reviews.ofEdition(editionId), port.reviews.returning(editionId)]);
@@ -52,7 +52,7 @@ export function SummaryScreen({ port, me }: { port: DataPort; me: Me }) {
   if (store.problem === "none") return <p className="mt-10 text-center text-ink-soft">עוד לא נפתח מחזור.</p>;
   if (store.problem === "error" || failed) return <p className="mt-10 text-center text-bad">לא הצלחנו לטעון. כדאי לרענן את הדף.</p>;
   if (!week) return <p className="mt-10 text-center text-ink-soft">טוען…</p>;
-  if (actor.role === "logistics") {
+  if (isLogisticsRole(actor.role)) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 pb-20">
         <h2 className="font-display text-2xl font-extrabold text-navy">סיכום המחזור</h2>

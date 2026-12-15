@@ -29,7 +29,11 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
     (await db.query("insert into public.grid_rows (edition_id, start_min, end_min, kind, label, days) select $1, start_min, end_min, kind, label, days from public.grid_template where start_min = 510 returning id", [elsewhere])).rows[0].id,
   );
   for (const m of MEMBERS) {
-    await db.query("insert into public.members (email, display_name, role, edition_id) values ($1, $2, $3, $4)", [m.email, m.name, m.role, m.global ? null : ed]);
+    await db.query("insert into public.members (email, display_name, role, edition_id) values ($1, $2, $3, $4)", [m.email, m.name, m.role, m.global || m.allEditions ? null : ed]);
+  }
+  // v22, the review: a member's all-editions row besides their own — after every member's own, so ids stay their places
+  for (const m of MEMBERS) {
+    if (m.alsoEverywhere) await db.query("insert into public.members (email, display_name, role, edition_id) values ($1, $2, $3, null)", [m.email, m.name, m.alsoEverywhere]);
   }
   for (const s of SPEAKERS) {
     await db.query("insert into public.speakers (name, gender, vetted, retired) values ($1, $2, $3, $4)", [s.name, s.gender, s.vetted ?? "approved", !!s.retired]);

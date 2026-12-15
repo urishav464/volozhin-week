@@ -15,7 +15,7 @@ import { useNavigate } from "react-router";
 import { CommandError } from "../../data/commands";
 import type { DataPort } from "../../data/port";
 import { checkPicked, COVER_ACCEPT } from "../../data/sourceRules";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { fallenName } from "../../domain/memorial";
 import { lessonPath } from "../../domain/routes";
 import { SOURCES_LABEL } from "../../domain/stages";
@@ -76,7 +76,7 @@ export function ReaderScreen({ port, me, embedded = false }: { port: DataPort; m
     </div>
   );
   // logistics builds, downloads and sends it to print: no cover, headers, upload or removal (the content team's and the admins')
-  const logistics = actor.role === "logistics";
+  const logistics = isLogisticsRole(actor.role);
   const reload = store.reload;
   return (
     <div className={embedded ? "space-y-4" : "mx-auto max-w-5xl space-y-4 pb-20"}>

@@ -76,6 +76,9 @@ const PEER_ADMIN = "peer.admin@example.org";
 // kk_set_window, kk_place, kk_unplace, issue_link, revoke_link, the roster's and share_links' policies — and added
 // app.require_escort_writer and app.require_kk_registrar, run inside definer functions only: no list here changed
 // (tests/sql/v21.test.ts).
+// v22 («צוות לוגיסטיקה») changed who passes inside existing functions and policies — decide_payments above all — and
+// added app.is_logistics_role, run inside definer functions only (the policies write the two roles out): no list here
+// changed (tests/sql/v22.test.ts).
 const ANON_FUNCTIONS = ["escort_pickup", "escort_tick", "escort_view", "kk_form", "kk_signup", "ping", "schedule_view"];
 const AUTH_PUBLIC_FUNCTIONS = [
   "add_memorial_plan", "add_memorial_slot", "answer_handover", "claim_speaker", "close_lesson", "create_speaker", "decide_payments", "delete_fallen",
@@ -320,7 +323,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(21);
+        expect(w.schema_version).toBe(22);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );

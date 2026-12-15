@@ -2,11 +2,12 @@
 // second for the edition's admins and content members only (it lists «איך עבר», opinions about people). Its own
 // file, so the knowledge screen does not load the summary's writers.
 import { NavLink } from "react-router";
+import { isLogisticsRole } from "../../data/types";
 import type { Actor } from "../weekStore";
 
 /** «ידע ואבני דרך» and «סיכום המחזור» — the second for the edition's admins and content members only. */
 export function KnowledgeTabs({ actor }: { actor: Actor }) {
-  const items = [{ to: "/knowledge", label: "ידע ואבני דרך" }, ...(actor.role !== "logistics" ? [{ to: "/knowledge/summary", label: "סיכום המחזור" }] : [])];
+  const items = [{ to: "/knowledge", label: "ידע ואבני דרך" }, ...(!isLogisticsRole(actor.role) ? [{ to: "/knowledge/summary", label: "סיכום המחזור" }] : [])];
   if (items.length < 2) return null;
   return (
     <nav aria-label="ידע" className="flex flex-wrap gap-1.5 print:hidden">

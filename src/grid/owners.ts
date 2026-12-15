@@ -2,6 +2,7 @@
 // handles speakers — in the team's order, from the categories' palette (each
 // dark enough for a stripe, none the gender lens's pink or blue). The reset, phase 3: each day has its pair (v18
 // day owners), and a lesson handled by someone outside it is «חריג» — never on a day with no owners.
+import { isLogisticsRole } from "../data/types";
 import { lessonHandler } from "../domain/handler";
 import type { Day } from "../domain/time";
 import { LIVE_PITCH, type Lesson, type Week } from "../domain/types";
@@ -10,7 +11,7 @@ import type { GridModel } from "./model";
 
 /** The team members who can handle a speaker (content and admins), in the team's order, each with a colour. */
 export function ownerColors(team: Week["team"]): { id: number; name: string; color: string }[] {
-  return team.filter((m) => m.role !== "logistics").map((m, i) => ({ id: m.id, name: m.display_name ?? "חבר/ת צוות", color: PALETTE[i % PALETTE.length].color }));
+  return team.filter((m) => !isLogisticsRole(m.role)).map((m, i) => ({ id: m.id, name: m.display_name ?? "חבר/ת צוות", color: PALETTE[i % PALETTE.length].color }));
 }
 
 /** Who handles a lesson: a closed lesson's handler (src/domain/handler.ts); a draft's — its first live pitch's. Null: nobody yet. */

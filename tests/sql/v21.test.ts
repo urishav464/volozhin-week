@@ -436,8 +436,8 @@ describe("v21", () => {
   });
 
   describe("the catalog", () => {
-    it("is v21; no new SECURITY DEFINER function for a browser; the two helpers in app, not executable by any API role, their search_path pinned", async () => {
-      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(21);
+    it("is v21 or later (v22 now); no new SECURITY DEFINER function for a browser; the two helpers in app, not executable by any API role, their search_path pinned", async () => {
+      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(22);
       const helpers = (await db.query(
         `select p.proname, p.prosecdef, coalesce(array_to_string(p.proconfig, ','), '') as cfg,
                 has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth, has_function_privilege('anon', p.oid, 'EXECUTE') as anon

@@ -14,6 +14,8 @@ const paths = (m: Me, editionId: number | null = 1, week = null as ReturnType<ty
 const globalAdmin = me({ global_admin: true, memberships: [{ edition_id: null, role: "admin", member_id: 1 }] });
 const editionAdmin = me({ memberships: [{ edition_id: 1, role: "admin", member_id: 3 }] });
 const logistics = me({ memberships: [{ edition_id: 1, role: "logistics", member_id: 5 }] });
+/** v22: «צוות לוגיסטיקה» — the logistics persona's header, and the requests' badge. */
+const staffOfLogistics = me({ memberships: [{ edition_id: 1, role: "logistics_staff", member_id: 6 }] });
 const trainee = me({ memberships: [{ edition_id: 1, role: "content", member_id: 2 }] });
 
 /** A week (edition 1, starting 14.2.2027) with one request waiting and one speaker who agreed and waits for the vetting. */
@@ -88,8 +90,14 @@ describe("navFor (the reset, phases 2–3)", () => {
     }
     for (const p of ["/", "/week", "/approvals", "/logisticsx", "/reader", "/logistics/speakers/requests"]) expect(sectionActive(home, p), p).toBe(false);
     for (const p of ["/logistics/speakers/requests", "/approvals"]) expect(sectionActive(approvals, p), p).toBe(true);
-    // the badge counts what logistics may decide here
-    expect(navFor(logistics, "logistics", waiting())[1]).toMatchObject({ to: "/logistics/speakers/requests", badge: 1, badgeLabel: "ממתין" });
+    // the badge counts what the viewer may decide here: v22 — «צוות לוגיסטיקה» the request, a logistics trainee nothing
+    expect(navFor(logistics, "logistics", waiting())[1]).toMatchObject({ to: "/logistics/speakers/requests", badge: 0 });
+    expect(navFor(staffOfLogistics, "logistics", waiting())[1]).toMatchObject({ to: "/logistics/speakers/requests", badge: 1, badgeLabel: "ממתין" });
+  });
+
+  it("v22: «צוות לוגיסטיקה» get the logistics header — the same items as a logistics trainee", () => {
+    expect(personaOf(staffOfLogistics, 1)).toBe("logistics");
+    expect(paths(staffOfLogistics)).toEqual(paths(logistics));
   });
 
   it("staff keep phase 3's header, «לוגיסטיקה» leading to the same home", () => {
@@ -99,11 +107,14 @@ describe("navFor (the reset, phases 2–3)", () => {
     expect(LOGISTICS_HOME).toBe("/logistics");
   });
 
-  it("the badge per viewer: a global admin the vetting and the requests; an edition's admin and logistics the requests of a live real edition", () => {
+  it("the badge per viewer: a global admin the vetting and the requests; «צוות לוגיסטיקה» the requests of a live real edition; an edition's admin and logistics nothing (v22)", () => {
     expect(badgeOf(globalAdmin, waiting())).toMatchObject({ badge: 2, badgeLabel: "ממתינים" });
-    expect(badgeOf(editionAdmin, waiting())).toMatchObject({ badge: 1, badgeLabel: "ממתין" });
-    expect(badgeOf(logistics, waiting())).toMatchObject({ badge: 1, badgeLabel: "ממתין" });
+    expect(badgeOf(staffOfLogistics, waiting())).toMatchObject({ badge: 1, badgeLabel: "ממתין" });
+    // v18–v21 these two counted the request; they see it still, and decide it no more
+    expect(badgeOf(editionAdmin, waiting())).toMatchObject({ badge: 0 });
+    expect(badgeOf(logistics, waiting())).toMatchObject({ badge: 0 });
     // a demo or practice week: nobody but a global admin decides there
+    expect(badgeOf(staffOfLogistics, waiting("demo"))).toMatchObject({ badge: 0 });
     expect(badgeOf(editionAdmin, waiting("demo"))).toMatchObject({ badge: 0 });
     expect(badgeOf(logistics, waiting("demo"))).toMatchObject({ badge: 0 });
     expect(badgeOf(globalAdmin, waiting("demo"))).toMatchObject({ badge: 2 });

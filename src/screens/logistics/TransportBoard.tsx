@@ -3,7 +3,8 @@
 // the Week) and the edition's staff shifts (useRota: port.rota.load, no phones), re-read when a board lesson's version
 // or decision changes, after every write, and (the review) on the tab's return and every two minutes (useTransports.ts). One day at a time (`?day=`): a time axis from a tablet up (BoardAxis —
 // aria-hidden) and its text twin, the list, which is the phone's whole board. A request is decided right here by whoever
-// public.decide_payments lets (mayDecide; one approval decides the payment and the transport together); an approved
+// public.decide_payments lets (mayDecide — v22 «צוות לוגיסטיקה»; one approval decides the payment and the transport
+// together; a logistics trainee or an edition's admin reads the row and who decides it, decideNote); an approved
 // transport gets its driver and «סודר» through set_transport_driver only (DriverForm — v20: with its two suggestion
 // lists, «במשמרת בשעת האיסוף» and «אחריות של מכינה», lanes.ts driverSuggestions; a cohort's contact's phone only for
 // whom maySeeRotaContacts, read on the click). Beside the day's staff shifts (v19) the cohorts whose staff can drive,
@@ -14,7 +15,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { TransportDriverPatch } from "../../data/commands";
-import { mayDecide } from "../../domain/approvals";
+import { decideNote, mayDecide } from "../../domain/approvals";
 import { lessonPath } from "../../domain/routes";
 import { shekels } from "../../domain/stages";
 import { DAY_NAMES, DAYS, type Day, fmt, fmtRange } from "../../domain/time";
@@ -136,7 +137,7 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
         <p>
           {PICKUP_ON_LESSON_PAGE} {ARRANGED_NOTE}
         </p>
-        {!deciding && counts.pending > 0 && <p>אישור תשלום והסעה פתוח רק במחזור האמיתי של השנה.</p>}
+        {!deciding && counts.pending > 0 && <p data-decide-note>{decideNote(week.edition)}</p>}
         <p>בהדפסה ובקבצים: «הסעות וצוות» — משמרות הצוות וההסעות שאושרו, לפי יום ושעה (הסעה לפני 06:30 עם הלילה שלפניה).</p>
       </div>
 

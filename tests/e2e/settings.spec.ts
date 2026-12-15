@@ -2,7 +2,8 @@
 // build, every width), a non-admin never reaches it (mock build), adding a
 // member goes out as the right REST call with the member's own token, and
 // «נקודות לשיחה» (v14) — previewed, saved, back to the instructor's text — go
-// out as set_call_template.
+// out as set_call_template. v22: «צוות לוגיסטיקה» — offered to a global admin alone (with a line that says what it is),
+// sent as logistics_staff; an edition's admin neither offers it nor touches such a row.
 import { expect, type Page, test } from "@playwright/test";
 import { demoWeek } from "../../src/data/demoWeek";
 import { DEFAULT_CALL_TEMPLATE } from "../../src/domain/callPoints";
@@ -30,7 +31,12 @@ test.describe("demo build — an admin", () => {
     await page.getByText("+ חבר/ת צוות").click();
     await page.getByLabel("כתובת Gmail").fill("  New.Member@Example.org ");
     await page.getByLabel("שם", { exact: true }).fill("חבר/ת צוות לדוגמה");
-    await page.getByRole("radio", { name: "צוות לוגיסטי" }).check();
+    // v22: «צוות לוגיסטיקה» beside «צוות לוגיסטי» (one letter apart: the names are exact), a line saying what it is
+    await expect(page.getByRole("radio", { name: "צוות לוגיסטיקה", exact: true })).toBeVisible();
+    await expect(page.getByText("צוות לוגיסטיקה: אנשי הצוות שמנהלים את הלוגיסטיקה.", { exact: false })).toBeVisible();
+    // the review: the line names the global admin, who decides too
+    await expect(page.getByText("ורק הם — והמדריך/ה של כל המחזורים — מאשרים תשלומים והסעות.", { exact: false })).toBeVisible();
+    await page.getByRole("radio", { name: "צוות לוגיסטי", exact: true }).check();
     await page.getByRole("button", { name: "הוספה לצוות" }).click();
     await expect(toast(page, "חבר/ת צוות לדוגמה נוסף/ה לצוות")).toBeVisible();
     const team = page.getByRole(wide ? "table" : "list", { name: "צוות המחזור" });
@@ -286,6 +292,13 @@ test.describe("mock build", () => {
     expect(posts[0].auth).toBe(`Bearer ${session.access_token}`);
     expect(posts[0].body).toEqual({ email: "new.member@example.org", display_name: "חבר/ת צוות לדוגמה", gender: "f", role: "content", edition_id: 7 });
     expect(posts[0].prefer).toContain("return=representation");
+    // v22: «צוות לוגיסטיקה» goes out as its role
+    await page.getByLabel("כתובת Gmail").fill("staff.member@example.org");
+    await page.getByLabel("שם", { exact: true }).fill("צוות לוגיסטיקה לדוגמה");
+    await page.getByRole("radio", { name: "צוות לוגיסטיקה", exact: true }).check();
+    await page.getByRole("button", { name: "הוספה לצוות" }).click();
+    await expect.poll(() => sb.writes.filter((w) => w.table === "members").length).toBe(2);
+    expect(sb.writes.filter((w) => w.table === "members")[1].body).toMatchObject({ email: "staff.member@example.org", role: "logistics_staff", edition_id: 7 });
     // the list is read again after the write (the edition's rows, then the all-editions rows)
     await expect.poll(() => sb.calls.filter((c) => c.path === "/rest/v1/members" && c.method === "GET").length).toBeGreaterThanOrEqual(4);
     expect(sb.calls.find((c) => c.path === "/rest/v1/members" && c.method === "GET")?.query.get("edition_id")).toBe("eq.7");
@@ -300,6 +313,7 @@ test.describe("mock build", () => {
       { id: 3, email: "edition.admin@example.org", display_name: "", gender: null, role: "admin", edition_id: 7, active: true },
       { id: 4, email: "peer.admin@example.org", display_name: "מדריך/ה נוסף/ת לדוגמה", gender: null, role: "admin", edition_id: 7, active: true },
       { id: 5, email: "member@example.org", display_name: "חבר/ת צוות לדוגמה", gender: null, role: "content", edition_id: 7, active: true },
+      { id: 6, email: "logistics.staff@example.org", display_name: "צוות לוגיסטיקה לדוגמה", gender: null, role: "logistics_staff", edition_id: 7, active: true },
     ]);
     sb.answers.set("team", [
       { id: 1, display_name: "מדריך/ה לכל המחזורים", gender: null, role: "admin" },
@@ -321,6 +335,11 @@ test.describe("mock build", () => {
     await page.getByText("+ חבר/ת צוות").click();
     await expect(page.getByRole("radio", { name: "צוות תוכן" })).toBeVisible();
     await expect(page.getByRole("radio", { name: "מדריך/ה של המחזור" })).toHaveCount(0);
+    // v22: nor «צוות לוגיסטיקה», who decide the payments — nor a handle on such a row (members_admin_write)
+    await expect(page.getByRole("radio", { name: "צוות לוגיסטי", exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "צוות לוגיסטיקה", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /צוות לוגיסטיקה לדוגמה/ })).toHaveCount(0);
+    await expect(page.getByText("שורה של מדריך/ה או של צוות לוגיסטיקה משנה רק מי שמדריך/ה בכל המחזורים.")).toBeVisible();
     await expect(page.getByRole("button", { name: "עריכת חבר/ת צוות לדוגמה" })).toBeVisible();
     await expect(page.getByRole("button", { name: /מדריך\/ה נוסף\/ת לדוגמה/ })).toHaveCount(0);
     // the all-editions admin appears by name only (public.team), read-only

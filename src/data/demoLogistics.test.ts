@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { photoToBase64 } from "../domain/photo";
 import { CommandError } from "./commands";
 import { demoPhotoBytes } from "./demoPhoto";
-import { DEMO_LOGISTICS, DEMO_TRAINEE, DemoPort } from "./demoPort";
+import { DEMO_LOGISTICS, DEMO_LOGISTICS_STAFF, DEMO_TRAINEE, DemoPort } from "./demoPort";
 import { DEMO_GUEST_BIOS, DEMO_GUEST_NOTE, demoLogisticsStart } from "./demoWeek";
 import { Engine } from "./engine";
 import { personaOf } from "./gate";
@@ -22,6 +22,8 @@ const code = async (p: Promise<unknown>) => {
 };
 
 const logisticsDemo = () => new DemoPort(DEMO_LOGISTICS, { logistics: true });
+/** `?as=logistics_staff` (v22). */
+const staffDemo = () => new DemoPort(DEMO_LOGISTICS_STAFF, { logistics: true, logisticsStaff: true });
 
 describe("the logistics demo", () => {
   it("signs in as «לוגיסטיקה (הדגמה)»: logistics, member 5, of edition 1", async () => {
@@ -49,14 +51,21 @@ describe("the logistics demo", () => {
     expect(JSON.stringify(week)).not.toMatch(/pickup_min|כתובת לדוגמה/); // never in a Week
   });
 
-  it("decides a request, then sets its driver — never before the approval", async () => {
+  it("v22: never decides a request — «צוות לוגיסטיקה» does; reads it as before", async () => {
     const port = logisticsDemo();
+    const monday = (await port.loadWeek(1)).lessons.find((l) => l.kind === "lesson" && l.state === "closed" && l.day === 1 && l.start_min === 510)!;
+    expect(await code(port.commands(1).decidePayments([{ lesson_id: monday.id, version: monday.version }], "approved", null))).toBe("forbidden");
+    expect((await port.commands(1).transports()).find((t) => t.lesson_id === monday.id)).toMatchObject({ approval: "pending", pickup_min: 370 });
+  });
+
+  it("«צוות לוגיסטיקה» (`?as=logistics_staff`) decides a request, then sets its driver — never before the approval", async () => {
+    const port = staffDemo();
     const cmds = port.commands(1);
     const monday = (await port.loadWeek(1)).lessons.find((l) => l.kind === "lesson" && l.state === "closed" && l.day === 1 && l.start_min === 510)!;
     expect(monday.approval).toBe("pending");
     expect(await code(cmds.setTransportDriver(monday.id, { driver_name: "נהג/ת לדוגמה" }))).toBe("transport_hidden");
     await cmds.decidePayments([{ lesson_id: monday.id, version: monday.version }], "approved", null);
-    expect((await port.loadWeek(1)).lessons.find((l) => l.id === monday.id)).toMatchObject({ approval: "approved", approved_by: 5 });
+    expect((await port.loadWeek(1)).lessons.find((l) => l.id === monday.id)).toMatchObject({ approval: "approved", approved_by: 6 });
     await cmds.setTransportDriver(monday.id, { driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: true });
     expect((await cmds.transports()).find((t) => t.lesson_id === monday.id)).toMatchObject({ driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: true, pickup_min: 370 });
     // a second answer on the same version is stale: one approval decides
@@ -70,6 +79,25 @@ describe("the logistics demo", () => {
     expect(staff.find((s) => s.day === 1 && s.start_min === 390)).toMatchObject({ end_min: 720, member_id: null, name: "איש/אשת צוות לדוגמה ב׳" });
     expect(staff.find((s) => s.day === 3 && s.start_min === 510)).toMatchObject({ end_min: 870, member_id: 5 });
     expect(staff.every((s) => !("kind" in s))).toBe(true);
+  });
+});
+
+describe("`?as=logistics_staff` (v22): the logistics demo, signed in as its «צוות לוגיסטיקה» member", () => {
+  it("signs in as «צוות לוגיסטיקה (הדגמה)»: logistics_staff, member 6, of edition 1 — the logistics persona; the team has six", async () => {
+    const port = staffDemo();
+    const w = await port.whoami();
+    if (w.status !== "ok") throw new Error(w.status);
+    expect(w).toMatchObject({ email: "demo@example.org", display_name: "צוות לוגיסטיקה (הדגמה)", global_admin: false });
+    expect(w.memberships).toEqual([{ edition_id: 1, role: "logistics_staff", member_id: 6 }]);
+    expect(personaOf(w, 1)).toBe("logistics");
+    const week = await port.loadWeek(1);
+    expect(week.edition.kind).toBe("real");
+    expect(week.team.map((t) => t.role)).toEqual(["admin", "content", "content", "content", "logistics", "logistics_staff"]);
+    expect(new Set(port.members.map((m) => m.email)).size).toBe(port.members.length);
+    // the logistics demo's own seeding: the board's pickups and the logistics member's shift
+    expect((await port.commands(1).transports()).map((t) => t.pickup_min)).toEqual([435, 370, 525]);
+    // and every other demo keeps its five
+    for (const other of [new DemoPort(), logisticsDemo(), new DemoPort(DEMO_TRAINEE, { trainee: true })]) expect((await other.loadWeek(1)).team).toHaveLength(5);
   });
 });
 

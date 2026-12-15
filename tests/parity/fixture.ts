@@ -2,16 +2,46 @@
 import { PHOTO_DATA_PREFIX, photoFromBase64, photoToBase64 } from "../../src/domain/photo";
 import { type PhotoFixture, photoName } from "../../src/testing/photos";
 
-export type ActorKey = "admin" | "A" | "B" | "L" | "E";
+export type ActorKey = "admin" | "A" | "B" | "L" | "E" | "S" | "SA" | "M";
 
-/** `global`: an admin of every edition (members.edition_id null); everyone else belongs to the scenario's edition. */
-export const MEMBERS: { key: ActorKey; email: string; role: "admin" | "content" | "logistics"; name: string; global?: true }[] = [
+/**
+ * `global`: an admin of every edition (members.edition_id null); everyone else belongs to the scenario's edition — but
+ * (v22, the review) `allEditions`: the member's one row is an all-editions one (edition_id null), not an admin's; and
+ * `alsoEverywhere`: besides the edition's own row, an all-editions row of that role, which app.my_role picks first.
+ * The SQL driver inserts those extra rows after every member's own, so a member's id is still its place here.
+ */
+export const MEMBERS: {
+  key: ActorKey;
+  email: string;
+  role: "admin" | "content" | "logistics" | "logistics_staff";
+  name: string;
+  global?: true;
+  allEditions?: true;
+  alsoEverywhere?: "content";
+}[] = [
   { key: "admin", email: "admin@example.org", role: "admin", name: "מדריך", global: true },
   { key: "A", email: "a@example.org", role: "content", name: "חניך א" },
   { key: "B", email: "b@example.org", role: "content", name: "חניך ב" },
   { key: "L", email: "l@example.org", role: "logistics", name: "לוגיסטיקה" },
   { key: "E", email: "e@example.org", role: "admin", name: "אדמין המחזור" }, // this edition's admin only
+  { key: "S", email: "s@example.org", role: "logistics_staff", name: "צוות לוגיסטיקה" }, // v22: decides payments; else as L
+  // v22, the review: a staff row decides only in its own edition
+  { key: "SA", email: "sa@example.org", role: "logistics_staff", name: "צוות לוגיסטיקה בכל המחזורים", allEditions: true },
+  { key: "M", email: "m@example.org", role: "logistics_staff", name: "צוות לוגיסטיקה כאן, תוכן בכל המחזורים", alsoEverywhere: "content" },
 ];
+
+/**
+ * The engine's actor for a member (`Actor`, src/data/engine.ts): `role` is app.my_role's answer — an all-editions row
+ * first for anyone not an admin —, `editionRole` the role of the member's row OF the edition (null: none), when the two differ.
+ */
+export function engineActor(m: (typeof MEMBERS)[number], memberId: number) {
+  return {
+    memberId,
+    role: m.alsoEverywhere ?? m.role,
+    global: !!m.global,
+    ...(m.allEditions ? { editionRole: null } : m.alsoEverywhere ? { editionRole: m.role } : {}),
+  };
+}
 
 export const ROOMS = [
   { name: "בית מדרש", sort: 1, is_default: true },

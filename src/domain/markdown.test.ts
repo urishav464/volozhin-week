@@ -76,12 +76,17 @@ describe("markdown-lite", () => {
     expect(line).not.toContain("ולצוות הלוגיסטי אחרי האישור");
   });
 
-  it("«עזרה» after the reset's phase 3: one approval by the staff or logistics, the transport board's driver, no «המרצים שלי»", () => {
+  it("«עזרה» after the reset's phase 3 (v22: «צוות לוגיסטיקה» approve): one approval, the transport board's driver, no «המרצים שלי»", () => {
     const guide = readFileSync(new URL("../../docs/GUIDE.he.md", import.meta.url), "utf8");
     const pay = guide.split("\n").find((l) => l.startsWith("- **תשלום והסעה:**"));
-    expect(pay).toContain("צוות המחזור או הצוות הלוגיסטי");
+    expect(pay).toContain("צוות לוגיסטיקה מאשרים");
     expect(pay).toContain("אישור אחד מספיק");
+    expect(pay).not.toContain("צוות המחזור או הצוות הלוגיסטי"); // v18–v21
     expect(pay).not.toContain("המדריך/ה מאשר/ת");
+    // v22: the role, where everyone reads who signs in as what; who approves, where the requests are
+    expect(intro(guide, "כניסה").join("\n")).toContain("**צוות לוגיסטיקה** (אנשי הצוות שמנהלים את הלוגיסטיקה");
+    expect(intro(guide, "אישורים").join("\n")).toContain("«את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים»");
+    expect(guide).not.toContain("של צוות המחזור או של הצוות הלוגיסטי");
     // the header as each persona sees it (since phase 5 in each persona's own intro), and the pages that replaced the
     // old sheet and «המרצים שלי»
     const header = intro(guide, "לצוות המחזור").find((l) => l.startsWith("- **בראש המסך:**"));

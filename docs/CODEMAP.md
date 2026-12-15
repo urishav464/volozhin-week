@@ -580,10 +580,24 @@ the heading the paragraph names.
   placing, no link of any scope (`archived`). A name never carries a contact: `app.roster_guard` ≡ `cleanTraineeName`
   (`src/settings/validate.ts`). Tests: `tests/sql/v21.test.ts`,
   `tests/parity/scenariosV21.ts`, `src/data/demoV21.test.ts`; CONTRACT «v21».
+- **«צוות לוגיסטיקה» (schema v22, 15.12):** `members.role` takes `logistics_staff` (`Role`, `src/data/types.ts`) — logistics
+  in every rule, and alone (with a global admin) deciding payments. ONE «logistics?»: `app.is_logistics_role` in the definer
+  functions, the two roles written out in the policies and `app.may_see_cohort_contacts` (the browser's role runs them; the
+  helper is no API role's), `isLogisticsRole` everywhere in `src` — `src/data/roles.test.ts` fails on a role compared to
+  `"logistics"` by hand, `tests/sql/v22.test.ts` on a `'logistics'` with no `'logistics_staff'` beside it. The persona is
+  `logistics` (`personaOf`), the header's label «צוות לוגיסטיקה» (`ROLE_LABEL`, `topRole`). `decide_payments` ≡
+  `Engine.decidePayments` ≡ `mayDecide` (`src/domain/approvals.ts`: a global admin; a `logistics_staff` row OF the
+  lesson's real live edition — never an all-editions row or `app.my_role`'s answer: `Actor.editionRole` in the engine
+  and in `actorIn`; no gate before the lessons); reading the edition's transports is `maySeeTransports` — the board, the logistics home (`TasksInput.seesTransports`)
+  and «השבוע ← הסעות» ask it, not `mayDecide`; a viewer with no buttons reads `decideNote`. Only a global admin names one:
+  `members_admin_write` ≡ `GLOBAL_ONLY_ROLES` (`DemoSettings.mayManage`, TeamTab's `RoleField` and `manageable`). The demo:
+  `?as=logistics_staff` (`DEMO_LOGISTICS_STAFF`, member 6, `DemoOptions.logisticsStaff`). Tests: `tests/sql/v22.test.ts`,
+  `tests/parity/scenariosV22.ts`, `src/data/roles.test.ts`, `src/domain/approvals.test.ts`, e2e `approvals.spec.ts`,
+  `settings.spec.ts`, `logistics-home.spec.ts`; CONTRACT «v22». DECISIONS «גרסה 22».
 - **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties
-  and the staff, `useTransports` for the transports and only when `mayDecide` (else `NOT_HERE`, «לא זמין במחזור הזה»).
+  and the staff, `useTransports` for the transports and only when `maySeeTransports` (v22; `mayDecide` before — else `NOT_HERE`, «לא זמין במחזור הזה»).
   The frame is the lens's `src/grid/RotaWeek.tsx`, now `cells: ShiftCells` (`kind` duties | staff | transports; `href`
   for the lens on «/», `onShift` here). The pure model `src/grid/weekViews.ts` — `dutyCells` (the lens's cells without
   its staff line), `staffCells` (`staffOfShift`, exported from `src/exports/rota.ts`), `transportCells` (`transportLanes`,

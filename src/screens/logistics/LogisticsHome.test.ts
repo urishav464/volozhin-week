@@ -19,7 +19,7 @@ function html<P extends object>(el: FunctionComponent<P>, props: P): string {
 
 describe("the home's markup", () => {
   it("five areas, every page of each its link, each task with its state and line under its page", () => {
-    const { line, areas } = logisticsTasks({ week: emptyWeek(), rota: null, kk: { groups: [], leaders: [], signups: [], orders: [] }, transports: null, mayDecide: false }, "2027-01-24T10:00:00Z");
+    const { line, areas } = logisticsTasks({ week: emptyWeek(), rota: null, kk: { groups: [], leaders: [], signups: [], orders: [] }, transports: null, seesTransports: false }, "2027-01-24T10:00:00Z");
     expect(line).toBe("בעוד 21 ימים");
     const out = html(TaskAreas, { areas });
     expect([...out.matchAll(/data-home-area="(\w+)"/g)].map((m) => m[1])).toEqual(["speakers", "rota", "staff", "trainees", "prints"]);

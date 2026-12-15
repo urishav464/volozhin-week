@@ -4,6 +4,7 @@
 // any); and the small parts the logistics screens and «תוצרים ← תורנויות» draw with: a group's chip, a shift's label.
 // A head's phone is personal data — the drivers' rule (LogisticsScreen's «כולל כתובות וטלפונים», outputs' usePhones).
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { isLogisticsRole } from "../../data/types";
 import { CommandError } from "../../data/commands";
 import type { DataPort } from "../../data/port";
 import { isCohortContact, isHeadContact, type RotaContactRow, type RotaData, type ShiftIndex } from "../../data/rota";
@@ -22,7 +23,7 @@ import type { Actor } from "../weekStore";
  */
 export function maySeeRotaContacts(actor: Pick<Actor, "global" | "role">, edition: Pick<Edition, "kind" | "status">): boolean {
   if (actor.global) return true;
-  return (actor.role === "admin" || actor.role === "logistics") && edition.kind === "real" && edition.status !== "archived";
+  return (actor.role === "admin" || isLogisticsRole(actor.role)) && edition.kind === "real" && edition.status !== "archived";
 }
 
 export interface RotaState {

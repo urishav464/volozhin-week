@@ -9,6 +9,8 @@ const ME: Actor = { memberId: 1, role: "content" };
 const OTHER: Actor = { memberId: 2, role: "content" };
 const ADMIN: Actor = { memberId: 9, role: "admin" };
 const LOGISTICS: Actor = { memberId: 5, role: "logistics" };
+/** v22: «צוות לוגיסטיקה» — logistics in everything, and the payments' decision. */
+const STAFF: Actor = { memberId: 6, role: "logistics_staff" };
 
 function code(fn: () => unknown): string {
   try {
@@ -995,33 +997,88 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     }
   });
 
-  it("approvals: a global admin, or an admin or logistics of the lesson's real, live edition — one is enough; approved_by is whoever gave it", () => {
+  it("approvals (v22): a global admin, or «צוות לוגיסטיקה» of the lesson's real, live edition — one is enough; approved_by is whoever gave it", () => {
     const { e, id, l, as, decide } = closedByMe();
     expect(code(() => decide("approved", ME))).toBe("forbidden"); // a trainee, the handler included
     expect(code(() => decide("approved", OTHER))).toBe("forbidden");
-    decide("approved", LOGISTICS);
-    expect(l()).toMatchObject({ approval: "approved", approved_by: LOGISTICS.memberId, updated_by: LOGISTICS.memberId, approval_note: null });
-    expect(code(() => decide("approved", ADMIN))).toBe("stale"); // already decided: one approval is enough
+    // v18–v21 the edition's admin and logistics decided; v22: never
+    expect(code(() => decide("approved", LOGISTICS))).toBe("forbidden");
+    expect(code(() => decide("rejected", ADMIN))).toBe("forbidden");
+    decide("approved", STAFF);
+    expect(l()).toMatchObject({ approval: "approved", approved_by: STAFF.memberId, updated_by: STAFF.memberId, approval_note: null });
+    expect(code(() => decide("approved", GLOBAL))).toBe("stale"); // already decided: one approval is enough
     e.setPayment(id, l().version, 300, "round_trip");
-    as(ADMIN).decidePayments([{ lesson_id: id, version: l().version }], "rejected", "  נימוק   לדוגמה ");
-    expect(l()).toMatchObject({ approval: "rejected", approved_by: ADMIN.memberId, approval_note: "נימוק לדוגמה" });
+    as(STAFF).decidePayments([{ lesson_id: id, version: l().version }], "rejected", "  נימוק   לדוגמה ");
+    expect(l()).toMatchObject({ approval: "rejected", approved_by: STAFF.memberId, approval_note: "נימוק לדוגמה" });
     e.setPayment(id, l().version, 300, "round_trip");
     decide("approved", GLOBAL);
     expect(l()).toMatchObject({ approval: "approved", approved_by: GLOBAL.memberId });
   });
 
-  it("approvals refuse in order: a trainee at once; a bad decision or note; then, lesson by lesson, a missing one, the edition, the version", () => {
+  it("v22: «צוות לוגיסטיקה» answers as logistics everywhere but the decision — the pickup, the list, the driver, «שולם», the grid, the reviews, the sources, the links", () => {
+    const { e, id, l, as } = closedByMe();
+    e.setTransportRequest(id, { pickup_address: "כתובת לדוגמה", pickup_min: 435 });
+    const same = (label: string, f: (x: Engine) => unknown) => {
+      const run = (actor: Actor) => {
+        try {
+          return JSON.stringify(f(as(actor)) ?? null);
+        } catch (err) {
+          return err instanceof CommandError ? `refused:${err.code}` : `raw:${String(err)}`;
+        }
+      };
+      expect(run(STAFF), label).toBe(run(LOGISTICS));
+    };
+    const transports = () => same("transportsOf", (x) => x.transportsOf().map((t) => t.lesson_id));
+    transports();
+    same("transportOf", (x) => x.transportOf(id)?.pickup_address);
+    same("setTransportDriver before the approval", (x) => x.setTransportDriver(id, { arranged: true }));
+    same("setPaid before the approval", (x) => x.setPaid(id, true));
+    same("setPayment", (x) => x.setPayment(id, l().version, 100, "none"));
+    same("propose", (x) => x.propose(addSpeaker(w, "m").id, cell(2, 510, 600)));
+    same("reviewsOf", (x) => x.reviewsOf());
+    same("returning", (x) => x.returning());
+    same("links", (x) => x.links());
+    same("sourceRefusal", (x) => x.sourceRefusal(`${w.edition.id}/${id}/00000000-0000-4000-8000-000000000000-a.pdf`));
+    as(STAFF).decidePayments([{ lesson_id: id, version: l().version }], "approved");
+    transports();
+    expect(as(STAFF).transportsOf().map((t) => t.lesson_id)).toEqual([id]);
+    expect(code(() => as(STAFF).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true }))).toBe("ok");
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_phone: "555 0100 99" }))).toBe("ok");
+    expect(code(() => as(STAFF).setPayment(id, l().version, 100, "none"))).toBe("forbidden");
+    expect(as(STAFF).sourceRefusal(`${w.edition.id}/${id}/00000000-0000-4000-8000-000000000000-a.pdf`)).toBe("forbidden");
+  });
+
+  it("the review: the decision asks the member's row OF the edition (editionRole) — an all-editions staff row decides nothing; the edition's staff row decides, whatever app.my_role says", () => {
+    const { l, as, decide } = closedByMe();
+    // an all-editions «צוות לוגיסטיקה» row only: app.my_role says logistics_staff, the edition has no row of theirs
+    const everywhere: Actor = { memberId: 11, role: "logistics_staff", editionRole: null };
+    expect(code(() => decide("approved", everywhere))).toBe("forbidden");
+    expect(code(() => as(everywhere).decidePayments([], "approved"))).toBe("ok");
+    // the other way round — a staff row everywhere, a content row here: not theirs to decide here
+    expect(code(() => decide("rejected", { memberId: 13, role: "logistics_staff", editionRole: "content" }))).toBe("forbidden");
+    // an all-editions content row (app.my_role's answer) and this edition's staff row: decides here, as that row
+    const mixed: Actor = { memberId: 12, role: "content", editionRole: "logistics_staff" };
+    decide("approved", mixed);
+    expect(l()).toMatchObject({ approval: "approved", approved_by: 12 });
+  });
+
+  it("approvals refuse in order (the review: no gate before the lessons): a bad decision or note; then, lesson by lesson, a missing one, who and the edition, the version", () => {
     const { e, id, l, as } = closedByMe();
     const item = () => [{ lesson_id: id, version: l().version }];
-    expect(code(() => as(ME).decidePayments(item(), "maybe" as never))).toBe("forbidden"); // who before the decision
-    expect(code(() => as(LOGISTICS).decidePayments(item(), "maybe" as never))).toBe("bad_value");
-    expect(code(() => as(LOGISTICS).decidePayments(item(), "approved", "א".repeat(301)))).toBe("bad_value");
-    expect(code(() => as(LOGISTICS).decidePayments([{ lesson_id: 9999, version: 1 }], "approved"))).toBe("stale");
-    expect(code(() => as(LOGISTICS).decidePayments([{ lesson_id: id, version: l().version - 1 }], "approved"))).toBe("stale");
+    for (const actor of [ME, LOGISTICS, ADMIN, STAFF]) {
+      expect(code(() => as(actor).decidePayments(item(), "maybe" as never)), actor.role).toBe("bad_value"); // the word first
+      expect(code(() => as(actor).decidePayments([], "approved")), actor.role).toBe("ok"); // nothing to decide: nothing
+      expect(code(() => as(actor).decidePayments([{ lesson_id: 9999, version: 1 }], "approved")), actor.role).toBe("stale");
+    }
+    for (const actor of [ME, LOGISTICS, ADMIN]) expect(code(() => as(actor).decidePayments([{ lesson_id: id, version: l().version - 1 }], "approved")), actor.role).toBe("forbidden"); // who, before the version
+    expect(code(() => as(STAFF).decidePayments(item(), "maybe" as never))).toBe("bad_value");
+    expect(code(() => as(STAFF).decidePayments(item(), "approved", "א".repeat(301)))).toBe("bad_value");
+    expect(code(() => as(STAFF).decidePayments([{ lesson_id: 9999, version: 1 }], "approved"))).toBe("stale");
+    expect(code(() => as(STAFF).decidePayments([{ lesson_id: id, version: l().version - 1 }], "approved"))).toBe("stale");
     // outside a real, live edition only a global admin decides — said before the version is looked at, after a missing lesson
     for (const change of [{ kind: "practice" as const }, { kind: "demo" as const }, { kind: "real" as const, status: "archived" as const }]) {
       Object.assign(e.week.edition, { kind: "real", status: "planning" }, change);
-      for (const actor of [LOGISTICS, ADMIN]) {
+      for (const actor of [STAFF]) {
         expect(code(() => as(actor).decidePayments([{ lesson_id: id, version: l().version - 1 }], "approved"))).toBe("forbidden");
         expect(code(() => as(actor).decidePayments([{ lesson_id: 9999, version: 1 }], "approved"))).toBe("stale");
         expect(code(() => as(actor).decidePayments([], "approved"))).toBe("ok"); // nothing to decide: nothing refused
