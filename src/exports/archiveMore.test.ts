@@ -51,7 +51,7 @@ describe("the archive's 5ב-2 files", () => {
     const files = archiveFiles({ week: w, extras, more, schemaVersion: 11, exportedAt: AT });
     expect(Object.keys(files).sort()).toEqual(["README.txt", "edition.json", "kk.json", "memorial.json", PERSONAL_FILE, "sources.json", "speakers.json", "tracking.xlsx"].sort());
     const json = (k: string) => JSON.parse(strFromU8(files[k]));
-    expect(json("edition.json")).toMatchObject({ format_version: 7, escort_ticks: [{ lesson_id: 1, item: "met" }] });
+    expect(json("edition.json")).toMatchObject({ format_version: 8, escort_ticks: [{ lesson_id: 1, item: "met" }] });
     // v14: availability per slot, as the Week holds it
     expect(json("edition.json").slot_availability).toEqual(w.slotAvailability);
     expect(json("edition.json")).not.toHaveProperty("availability");
@@ -225,7 +225,7 @@ describe("the archive's «תורנויות» (v16)", () => {
       ],
       duties: [{ id: 1, edition_id: 1, name: "מטבח", description: null, need_morning: 1, need_afternoon: 1, need_night: 1, min_people: null, sort: 1 }],
       assignments: [{ id: 1, edition_id: 1, day: 1, shift: 0, duty_id: 1, group_id: 11, source: "hand" }],
-      prep: [{ id: 1, edition_id: 1, text: "משימת הכנה לדוגמה", group_id: null, done: false, sort: 1 }],
+      prep: [{ id: 1, edition_id: 1, text: "משימת הכנה לדוגמה", cohort_id: 1, done: false, sort: 1 }],
     };
   }
   const base: ArchiveMore = { kk: null, fallen: [], fallenContacts: [], sources: null };
@@ -243,12 +243,16 @@ describe("the archive's «תורנויות» (v16)", () => {
     expect(json.cohorts[0]).toMatchObject({ trainees: 15, diet_veg: 3, diet_gf: 2, diet_both: 1, contact_name: "איש/אשת קשר לדוגמה" });
     expect(Object.keys(json.cohorts[0])).not.toContain("phone");
     expect(json.cohortDuties).toEqual([{ cohort_id: 1, duty_id: 1 }]);
+    // v23 (format 8): the staff's six on every cohort — written out as TBD when the port had none — and a task's cohort
+    expect(json.cohorts[0]).toMatchObject({ staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null });
+    expect(json.prep).toEqual([{ id: 1, edition_id: 1, text: "משימת הכנה לדוגמה", cohort_id: 1, done: false, sort: 1, kind: "task", qty: null }]);
+    expect(json.prep[0]).not.toHaveProperty("group_id");
     expect(json.assignments).toEqual(rota().assignments);
     expect(json.shifts).toBeNull(); // last year's: settings.rota_shifts absent
     for (const [name, bytes] of Object.entries(files)) if (!name.endsWith(".xlsx")) expect(strFromU8(bytes), name).not.toMatch(/טלפון שדלף|head_phone/);
     expect(files[PERSONAL_FILE]).toBeUndefined(); // no phone given: no personal-data file
     expect(strFromU8(files["README.txt"])).toContain("rota.json: התורנויות");
-    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(7);
+    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(8);
     // not read (an older caller): no rota.json, and the README says so
     const none = archiveFiles({ week: w, extras, more: base, schemaVersion: 16, exportedAt: AT });
     expect(none["rota.json"]).toBeUndefined();
@@ -258,11 +262,14 @@ describe("the archive's «תורנויות» (v16)", () => {
   it("write v19's keys out: every cohort's can_drive and every preparation's kind and qty — absent read as the defaults, a task's qty null", () => {
     const w = demoWeek();
     const r = rota(); // a port from before v19: no flag, no kind, no qty
-    r.cohorts.push({ id: 2, edition_id: 1, letter: "נ", name: "מכינה לדוגמה נ", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 2, can_drive: true });
+    r.cohorts.push({
+      id: 2, edition_id: 1, letter: "נ", name: "מכינה לדוגמה נ", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 2, can_drive: true,
+      staff: 3, staff_diet_veg: 1, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 1, staff_lodge_f: 2, // v23
+    });
     r.prep.push(
-      { id: 2, edition_id: 1, text: "פריט לדוגמה", group_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
-      { id: 3, edition_id: 1, text: "פריט לדוגמה בלי כמות", group_id: null, done: false, sort: 3, kind: "item" },
-      { id: 4, edition_id: 1, text: "משימה לדוגמה", group_id: null, done: false, sort: 4, kind: "task", qty: "כמות שלא נשמרת" },
+      { id: 2, edition_id: 1, text: "פריט לדוגמה", cohort_id: 2, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" }, // v23: an item's cohort is never written
+      { id: 3, edition_id: 1, text: "פריט לדוגמה בלי כמות", cohort_id: null, done: false, sort: 3, kind: "item" },
+      { id: 4, edition_id: 1, text: "משימה לדוגמה", cohort_id: null, done: false, sort: 4, kind: "task", qty: "כמות שלא נשמרת" },
     );
     const files = archiveFiles({ week: w, extras, more: { ...base, rota: r, rotaPhones: [] }, schemaVersion: 19, exportedAt: AT });
     const json = JSON.parse(strFromU8(files["rota.json"]));
@@ -270,12 +277,14 @@ describe("the archive's «תורנויות» (v16)", () => {
       ["א", false, false, false],
       ["נ", true, false, false],
     ]);
-    expect(json.prep.map((t: { id: number; kind: string; qty: string | null; done: boolean }) => [t.id, t.kind, t.qty, t.done])).toEqual([
-      [1, "task", null, false],
-      [2, "item", "2 (לדוגמה)", true],
-      [3, "item", null, false],
-      [4, "task", null, false],
+    expect(json.prep.map((t: { id: number; kind: string; qty: string | null; done: boolean; cohort_id: number | null }) => [t.id, t.kind, t.qty, t.done, t.cohort_id])).toEqual([
+      [1, "task", null, false, 1],
+      [2, "item", "2 (לדוגמה)", true, null],
+      [3, "item", null, false, null],
+      [4, "task", null, false, null],
     ]);
+    // v23: a cohort's staff numbers as they are
+    expect(json.cohorts[1]).toMatchObject({ staff: 3, staff_diet_veg: 1, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 1, staff_lodge_f: 2 });
     expect(strFromU8(files["README.txt"])).toContain("ורשימת הקניות עם הכמויות");
   });
 

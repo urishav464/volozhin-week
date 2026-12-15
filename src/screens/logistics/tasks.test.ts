@@ -28,7 +28,7 @@ const leads = (): RotaStaffShift[] =>
   [0, 1, 2, 3, 4].map((day, i) => ({ id: 100 + i, edition_id: 1, day: day as Day, start_min: 390, end_min: 1830, member_id: null, name: "איש/אשת צוות לדוגמה", cohort_id: null, note: null }));
 /** v20: every cohort given helps in every duty given (the duties a cohort helps in). */
 const helping = (cohorts: number[], duties: number[]): RotaData["cohortDuties"] => cohorts.flatMap((cohort_id) => duties.map((duty_id) => ({ cohort_id, duty_id })));
-const prep = (id: number, done: boolean, extra: Partial<RotaPrepTask> = {}): RotaPrepTask => ({ id, edition_id: 1, text: `משימה לדוגמה ${id}`, group_id: null, done, sort: id, ...extra });
+const prep = (id: number, done: boolean, extra: Partial<RotaPrepTask> = {}): RotaPrepTask => ({ id, edition_id: 1, text: `משימה לדוגמה ${id}`, cohort_id: null, done, sort: id, ...extra });
 
 /** v20: the three diet numbers typed (0 is a number, not TBD). */
 const DIETS = { diet_veg: 0, diet_gf: 0, diet_both: 0 } as const;

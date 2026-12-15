@@ -128,8 +128,11 @@ describe("תורנויות (v16)", () => {
     const ids: Ids = { MISSING: MISSING_ID };
     for (const c of ROTA_FIXTURE.cohorts) {
       ids[c.ref] = await num(run, "owner",
-        "insert into public.rota_cohorts (edition_id, letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name, sort) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id",
-        [edition, c.letter, c.name, c.trainees, c.diet_veg, c.diet_gf, c.diet_both, c.contact_name, c.sort]);
+        `insert into public.rota_cohorts (edition_id, letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name, sort,
+                                          staff, staff_diet_veg, staff_diet_gf, staff_diet_both, staff_lodge_m, staff_lodge_f)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
+        [edition, c.letter, c.name, c.trainees, c.diet_veg, c.diet_gf, c.diet_both, c.contact_name, c.sort,
+         c.staff, c.staff_diet_veg, c.staff_diet_gf, c.staff_diet_both, c.staff_lodge_m, c.staff_lodge_f]);
     }
     for (const d of ROTA_FIXTURE.duties) {
       ids[d.ref] = await num(run, "owner",
@@ -156,7 +159,7 @@ describe("תורנויות (v16)", () => {
     const ids = await fixture(run, edition);
     await run("owner", "insert into public.rota_presence (edition_id, cohort_id, day, shift) values ($1, $2, 1, 0)", [edition, ids.A]);
     ids.S = await num(run, "owner", "insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name) values ($1, 1, 510, 780, 'איש/אשת צוות לדוגמה') returning id", [edition]);
-    ids.P = await num(run, "owner", "insert into public.rota_prep_tasks (edition_id, text, group_id, sort) values ($1, 'הכנה לדוגמה', $2, 1) returning id", [edition, ids.G1]);
+    ids.P = await num(run, "owner", "insert into public.rota_prep_tasks (edition_id, text, cohort_id, sort) values ($1, 'הכנה לדוגמה', $2, 1) returning id", [edition, ids.A]); // v23: a cohort's
     return ids;
   }
 
@@ -175,8 +178,10 @@ describe("תורנויות (v16)", () => {
   async function perform(run: Run, who: string, edition: number, ids: Ids, c: RotaCase): Promise<string> {
     switch (c.op) {
       case "addCohort": {
-        // the columns the case gives (v19 can_drive, v20 the numbers and the contact's name; absent: the columns' defaults), a null sent as null
-        const extra = (["trainees", "diet_veg", "diet_gf", "diet_both", "contact_name", "can_drive"] as const).filter((k) => k in c.args);
+        // the columns the case gives (v19 can_drive, v20 the numbers and the contact's name, v23 the staff's; absent: the columns' defaults), a null sent as null
+        const extra = ([
+          "trainees", "diet_veg", "diet_gf", "diet_both", "contact_name", "can_drive", "staff", "staff_diet_veg", "staff_diet_gf", "staff_diet_both", "staff_lodge_m", "staff_lodge_f",
+        ] as const).filter((k) => k in c.args);
         const cols = ["edition_id", "letter", "name", "sort", ...extra];
         const values = [edition, c.args.letter, c.args.name, c.args.sort ?? 0, ...extra.map((k) => c.args[k])];
         return attempt("rota_cohorts", run(who, `insert into public.rota_cohorts (${cols.join(", ")}) values (${cols.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, values));
@@ -245,6 +250,15 @@ describe("תורנויות (v16)", () => {
       }
       case "splitCohort":
         return attempt("rota_groups", run(who, "select public.rota_split_cohort($1, $2, $3::integer[])", [edition, ids[c.ref], c.args]));
+      // v23: as SupabaseRota sends them — the cohort on every row of ONE insert (raw: an item's too, the guard clears it), or set on one row
+      case "addPrepFor": {
+        const last = await num(run, who, "select coalesce(max(sort), 0) from public.rota_prep_tasks where edition_id = $1", [edition]);
+        return attempt("rota_prep_tasks", run(who,
+          "insert into public.rota_prep_tasks (edition_id, text, kind, cohort_id, sort) select $1, t.text, $3, $4, $5 + t.o from unnest($2::text[]) with ordinality as t(text, o) returning id",
+          [edition, c.args, c.kind, c.cohort == null ? null : ids[c.cohort], last]));
+      }
+      case "setPrepCohort":
+        return attempt("rota_prep_tasks", run(who, "update public.rota_prep_tasks set cohort_id = $2 where id = $1 returning id", [ids.P, c.cohort == null ? null : ids[c.cohort]]), { row: true });
     }
   }
 
@@ -264,6 +278,9 @@ describe("תורנויות (v16)", () => {
     out.staff_update = await attempt("rota_staff_shifts", run(who, "update public.rota_staff_shifts set note = 'הערה לבדיקה' where id = $1 returning id", [ids.S]), { row: true });
     out.prep_insert = await attempt("rota_prep_tasks", run(who, "insert into public.rota_prep_tasks (edition_id, text, sort) values ($1, 'משימה לבדיקה', 5) returning id", [edition]));
     out.prep_update = await attempt("rota_prep_tasks", run(who, "update public.rota_prep_tasks set done = true where id = $1 returning id", [ids.P]), { row: true });
+    // v23: a cohort's staff numbers, and a task given to another cohort — the same writers (app.may_write_rota)
+    out.cohort_staff_update = await attempt("rota_cohorts", run(who, "update public.rota_cohorts set staff = 3, staff_lodge_m = 1, staff_lodge_f = 2 where id = $1 returning id", [ids.N]), { row: true });
+    out.prep_cohort_update = await attempt("rota_prep_tasks", run(who, "update public.rota_prep_tasks set cohort_id = $2 where id = $1 returning id", [ids.P, ids.N]), { row: true });
     // v20: the duties a cohort helps in — an insert, a delete (one that is not a cohort-with-groups' last)
     out.cohort_duty_insert = await attempt("rota_cohort_duties", run(who, "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3) returning cohort_id", [edition, ids.N, ids.D2]));
     out.cohort_duty_delete = await attempt("rota_cohort_duties", run(who, "delete from public.rota_cohort_duties where cohort_id = $1 and duty_id = $2 returning cohort_id", [ids.A, ids.D2]), DELETE);
@@ -315,7 +332,7 @@ describe("תורנויות (v16)", () => {
       it(`as logistics in a live real edition: ${c.name} → ${c.expect}`, async () => {
         await inTx(async (run) => {
           const ids = await fixture(run, ed.live);
-          if (c.op === "updatePrep") {
+          if (c.op === "updatePrep" || c.op === "setPrepCohort") {
             ids.P = await num(run, "owner", "insert into public.rota_prep_tasks (edition_id, text, kind, qty, sort) values ($1, 'פריט לדוגמה', $2, '1', 1) returning id", [ed.live, c.kind]);
           }
           const before = await state(run, ed.live);
@@ -324,6 +341,11 @@ describe("תורנויות (v16)", () => {
           // v19: what the guard wrote — the edition's whole list of preparations, in order
           if ((c.op === "addPrepRows" || c.op === "updatePrep") && c.prep) {
             expect((await run("owner", "select text, kind, qty from public.rota_prep_tasks where edition_id = $1 order by sort, id", [ed.live])).rows).toEqual(c.prep);
+          }
+          // v23: each row's cohort afterwards
+          if ((c.op === "addPrepFor" || c.op === "setPrepCohort") && c.cohorts) {
+            const after = (await run("owner", "select cohort_id from public.rota_prep_tasks where edition_id = $1 order by sort, id", [ed.live])).rows.map((r) => (r.cohort_id == null ? null : Number(r.cohort_id)));
+            expect(after).toEqual(c.cohorts.map((x) => (x == null ? null : ids[x])));
           }
           // v20 (the last review): what the demo runner holds the cases to, on SQL too — the cohort's duties afterwards, and
           // its groups after a split (no heads; none of the old groups' assignments or heads' phones left on the cohort)
@@ -582,10 +604,16 @@ describe("תורנויות (v16)", () => {
           { diet_gf: 1, diet_both: 2 }, { trainees: 5, diet_veg: 4, diet_gf: 3, diet_both: 1 }, { trainees: 6, diet_veg: 4, diet_gf: 3, diet_both: 1 },
           { trainees: 1, diet_veg: 400, diet_gf: 400 }, { trainees: null, diet_veg: 400, diet_gf: 400, diet_both: 0 }, { contact_name: "  איש/אשת   קשר " }, { contact_name: "   " },
           { contact_name: "א".repeat(81) }, { contact_name: "א".repeat(80) }, { contact_name: "טל' 1234567", trainees: 2000 }, { trainees: 2000, diet_veg: 1, diet_both: 5 },
+          // v23: the staff's six — the ranges, the diets' rule against the staff, the lodging, and the order between the rules
+          { staff: 5, staff_diet_veg: 2, staff_diet_gf: 1, staff_diet_both: 1, staff_lodge_m: 3, staff_lodge_f: 2 }, { staff: 1001 }, { staff_lodge_m: -1 },
+          { staff_diet_veg: 1, staff_diet_both: 2 }, { staff: 2, staff_diet_gf: 3 }, { staff: 3, staff_diet_veg: 2, staff_diet_gf: 2, staff_diet_both: 0 },
+          { staff: 2, staff_lodge_m: 3 }, { staff: 4, staff_lodge_m: 3, staff_lodge_f: 2 }, { staff: 5, staff_lodge_m: 3, staff_lodge_f: 2 }, { staff_lodge_m: 400, staff_lodge_f: 400 },
+          { diet_veg: 1, diet_both: 2, staff: 1, staff_lodge_m: 2 }, { staff: 1, staff_diet_veg: 2, staff_lodge_m: 2 }, { diet_veg: 1, diet_both: 2, staff_diet_gf: 1001 },
         ] as Record<string, number | string | null>[]) {
           const cols = Object.keys(c);
           const r = await run(L, `insert into public.rota_cohorts (edition_id, letter, name${cols.map((k) => `, ${k}`).join("")}) values ($1, 'ש', 'מכינה לבדיקה'${cols.map((_, i) => `, $${i + 2}`).join("")})
-                                  returning contact_name, trainees, diet_veg, diet_gf, diet_both`, [ed.live, ...cols.map((k) => c[k])]).catch((e) => e);
+                                  returning contact_name, trainees, diet_veg, diet_gf, diet_both, staff, staff_diet_veg, staff_diet_gf, staff_diet_both, staff_lodge_m, staff_lodge_f`,
+                                [ed.live, ...cols.map((k) => c[k])]).catch((e) => e);
           const sql = r instanceof Error ? { code: portCode(r, "rota_cohorts") } : { ok: r.rows[0] };
           expect(sql, JSON.stringify(c)).toEqual(ts(() => cleanCohortFields(c as never)));
           if ("ok" in sql) await run("owner", "delete from public.rota_cohorts where letter = 'ש' and edition_id = $1", [ed.live]);
@@ -655,14 +683,15 @@ describe("תורנויות (v16)", () => {
         expect(await attempt("rota_groups", run(L, "update public.rota_groups set number = 2 where id = $1 returning id", [ids.G1]))).toBe("rota_group_taken");
         expect(await attempt("rota_cohorts", run(L, "update public.rota_cohorts set letter = 'א' where id = $1 returning id", [ids.N]))).toBe("rota_letter_taken");
         const t = await num(run, L, "insert into public.rota_prep_tasks (edition_id, text) values ($1, '  לסדר   את החדר ') returning id", [ed.live]);
-        expect((await run("owner", "select text, done, sort, group_id from public.rota_prep_tasks where id = $1", [t])).rows[0]).toEqual({ text: "לסדר את החדר", done: false, sort: 0, group_id: null });
+        expect((await run("owner", "select text, done, sort, cohort_id from public.rota_prep_tasks where id = $1", [t])).rows[0]).toEqual({ text: "לסדר את החדר", done: false, sort: 0, cohort_id: null });
         expect(await attempt("rota_prep_tasks", run(L, "update public.rota_prep_tasks set text = '  ' where id = $1 returning id", [t]))).toBe("name_required");
       });
     });
 
-    it("deleting: a cohort with groups is kept (in_use); without, it takes its presence and staff shifts; a group takes its assignments and head's phone, and leaves its tasks; a duty its assignments", async () => {
+    it("deleting: a cohort with groups is kept (in_use); without, it takes its presence and staff shifts and (v23) leaves its tasks without a cohort; a group takes its assignments and head's phone; a duty its assignments", async () => {
       await inTx(async (run) => {
         const ids = await fuller(run, ed.live);
+        const pn = await num(run, "owner", "insert into public.rota_prep_tasks (edition_id, text, cohort_id, sort) values ($1, 'הכנה של נ', $2, 2) returning id", [ed.live, ids.N]);
         await run("owner", "insert into public.rota_presence (edition_id, cohort_id, day, shift) values ($1, $2, 1, 0), ($1, $2, 1, 1)", [ed.live, ids.N]);
         await run("owner", "insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, cohort_id) values ($1, 1, 510, 780, $2)", [ed.live, ids.N]);
         await run(L, "select public.set_rota_contact('group', $1, $2)", [ids.G1, PHONE]);
@@ -671,10 +700,11 @@ describe("תורנויות (v16)", () => {
         expect(await attempt("rota_cohorts", run(L, "delete from public.rota_cohorts where id = $1 returning id", [ids.N]), DELETE)).toBe("ok");
         expect(await num(run, "owner", "select count(*) from public.rota_presence where cohort_id = $1", [ids.N])).toBe(0);
         expect(await num(run, "owner", "select count(*) from public.rota_staff_shifts where cohort_id is not null")).toBe(0);
+        expect((await run("owner", "select text, cohort_id from public.rota_prep_tasks where id = $1", [pn])).rows).toEqual([{ text: "הכנה של נ", cohort_id: null }]); // v23: set null
         expect(await attempt("rota_groups", run(L, "delete from public.rota_groups where id = $1 returning id", [ids.G1]), DELETE)).toBe("ok");
         expect(await num(run, "owner", "select count(*) from public.rota_assignments where group_id = $1", [ids.G1])).toBe(0);
         expect(await num(run, "owner", "select count(*) from public.rota_group_contacts where group_id = $1", [ids.G1])).toBe(0);
-        expect((await run("owner", "select text, group_id from public.rota_prep_tasks where id = $1", [ids.P])).rows).toEqual([{ text: "הכנה לדוגמה", group_id: null }]);
+        expect((await run("owner", "select text, cohort_id::integer as cohort_id from public.rota_prep_tasks where id = $1", [ids.P])).rows).toEqual([{ text: "הכנה לדוגמה", cohort_id: ids.A }]); // v23: the cohort's, untouched by its group
         expect(await attempt("rota_duties", run(L, "delete from public.rota_duties where id = $1 returning id", [ids.D2]), DELETE)).toBe("ok");
         expect(await num(run, "owner", "select count(*) from public.rota_assignments where edition_id = $1", [ed.live])).toBe(0);
         expect(await attempt("rota_cohorts", run(L, "delete from public.rota_cohorts where id = $1 returning id", [ids.A]), DELETE)).toBe("in_use"); // G2 still
@@ -695,8 +725,9 @@ describe("תורנויות (v16)", () => {
           ["a group moved to its cohort", "rota_groups", "update public.rota_groups set cohort_id = $2 where id = $1 returning id", [ids.G1, there.N]],
           ["a staff shift of its cohort", "rota_staff_shifts", "insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, cohort_id) values ($1, 2, 510, 600, $2) returning id", [ed.live, there.N]],
           ["a staff shift moved to its cohort", "rota_staff_shifts", "update public.rota_staff_shifts set name = null, cohort_id = $2 where id = $1 returning id", [ids.S, there.N]],
-          ["a preparation for its group", "rota_prep_tasks", "insert into public.rota_prep_tasks (edition_id, text, group_id) values ($1, 'הכנה לבדיקה', $2) returning id", [ed.live, there.G1]],
-          ["a preparation moved to its group", "rota_prep_tasks", "update public.rota_prep_tasks set group_id = $2 where id = $1 returning id", [ids.P, there.G1]],
+          // v23: a preparation is a cohort's
+          ["a preparation for its cohort", "rota_prep_tasks", "insert into public.rota_prep_tasks (edition_id, text, cohort_id) values ($1, 'הכנה לבדיקה', $2) returning id", [ed.live, there.N]],
+          ["a preparation moved to its cohort", "rota_prep_tasks", "update public.rota_prep_tasks set cohort_id = $2 where id = $1 returning id", [ids.P, there.N]],
           ["presence of its cohort", "rota_presence", "insert into public.rota_presence (edition_id, cohort_id, day, shift) values ($1, $2, 2, 0) returning cohort_id", [ed.live, there.A]],
           // v20: a cohort helping in another edition's duty, or another edition's cohort in this one's
           ["a cohort here helping in its duty", "rota_cohort_duties", "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3) returning cohort_id", [ed.live, ids.Z, there.D1]],
@@ -777,14 +808,17 @@ describe("תורנויות (v16)", () => {
           expect(rota.cohorts.every((c) => "contact_name" in c)).toBe(true);
           // the shape, record by record (src/data/rota.ts)
           // v20: the numbers and the contact's name — no helps_rota, no diets
-          expect(Object.keys(rota.cohorts[0]).sort()).toEqual(["can_drive", "contact_name", "diet_both", "diet_gf", "diet_veg", "edition_id", "id", "letter", "name", "sort", "trainees"]);
+          expect(Object.keys(rota.cohorts[0]).sort()).toEqual([
+            "can_drive", "contact_name", "diet_both", "diet_gf", "diet_veg", "edition_id", "id", "letter", "name", "sort",
+            "staff", "staff_diet_both", "staff_diet_gf", "staff_diet_veg", "staff_lodge_f", "staff_lodge_m", "trainees", // v23: the staff's
+          ]);
           expect(Object.keys(rota.presence[0]).sort()).toEqual(["cohort_id", "day", "shift"]);
           expect(Object.keys(rota.cohortDuties[0]).sort()).toEqual(["cohort_id", "duty_id"]);   // v20
           expect(Object.keys(rota.groups[0]).sort()).toEqual(["cohort_id", "edition_id", "head_name", "id", "number", "size"]);
           expect(Object.keys(rota.duties[0]).sort()).toEqual(["description", "edition_id", "id", "min_people", "name", "need_afternoon", "need_morning", "need_night", "sort"]);
           expect(Object.keys(rota.assignments[0]).sort()).toEqual(["day", "duty_id", "edition_id", "group_id", "id", "shift", "source"]);
           expect(Object.keys(rota.staff[0]).sort()).toEqual(["cohort_id", "day", "edition_id", "end_min", "id", "member_id", "name", "note", "start_min"]);   // v20: no kind
-          expect(Object.keys(rota.prep[0]).sort()).toEqual(["done", "edition_id", "group_id", "id", "kind", "qty", "sort", "text"]);   // v19: a task or an item
+          expect(Object.keys(rota.prep[0]).sort()).toEqual(["cohort_id", "done", "edition_id", "id", "kind", "qty", "sort", "text"]);   // v19: a task or an item; v23: a cohort's, no group
           // the order: cohorts by sort, letter; groups by cohort, number; duties by sort; assignments by day, shift, duty, group; staff by day, start; prep by sort
           expect(rota.cohorts.map((c) => c.letter)).toEqual(["א", "נ", "ב"]);
           expect(rota.cohorts[0]).toMatchObject({ trainees: 23, diet_veg: 4, diet_gf: 3, diet_both: 2, contact_name: "איש/אשת קשר לדוגמה" });
@@ -925,13 +959,14 @@ describe("תורנויות (v16)", () => {
       });
     });
 
-    it("start_edition carries exactly the duties, the preparations (no group, not done), the shifts and (v20) the cohorts with the duties they help in — and its dry run counts them", async () => {
+    it("start_edition carries exactly the duties, the preparations (v23: a task's cohort by its letter; not done), the shifts and (v20) the cohorts with the duties they help in — never (v23) their staff's numbers — and its dry run counts them", async () => {
       await inTx(async (run) => {
         await run("owner", "update public.editions set status = 'archived' where id = $1", [other]); // the live edition is the one carried from
         const ids = await fuller(run, ed.live);
         await run(L, "insert into public.rota_duties (edition_id, name, description, need_morning, need_afternoon, need_night, min_people, sort) values ($1, 'בית מדרש', 'תיאור לדוגמה', 4, 4, 4, 20, 0)", [ed.live]);
         await run(L, "update public.rota_prep_tasks set done = true where id = $1", [ids.P]);
         await run(L, "insert into public.rota_prep_tasks (edition_id, text, sort) values ($1, 'הכנה לדוגמה אחרונה', 9), ($1, 'הכנה לדוגמה ראשונה', 0)", [ed.live]);
+        await run(L, "update public.rota_prep_tasks set cohort_id = $2 where edition_id = $1 and sort = 9", [ed.live, ids.N]); // v23: «נ»'s
         // v19: an item of the shopping list, bought, with its quantity — carried as an item, its quantity kept, not bought
         await run(L, "insert into public.rota_prep_tasks (edition_id, text, sort, kind, qty, done) values ($1, 'פריט לדוגמה', 5, 'item', '2 (לדוגמה)', true)", [ed.live]);
         await run(L, "select public.set_rota_contact('group', $1, $2)", [ids.G1, PHONE]);
@@ -940,20 +975,27 @@ describe("תורנויות (v16)", () => {
         const preview = (await val(run, ADMIN, "select public.start_edition_preview(false)")) as Record<string, unknown>;
         expect(preview).toMatchObject({ carry_from: { id: ed.live }, rota_duties: 3, rota_prep_tasks: 4, rota_shifts: true, rota_cohorts: 3, rota_cohort_duties: 3 });
         const duties = "select name, description, need_morning, need_afternoon, need_night, min_people, sort from public.rota_duties where edition_id = $1 order by sort, id";
-        const prep = "select text, sort, group_id, done, kind, qty from public.rota_prep_tasks where edition_id = $1 order by sort, id";
+        // v23: a task's cohort by its letter (the new edition's own cohort of that letter)
+        const prep = "select t.text, t.sort, c.letter, t.done, t.kind, t.qty from public.rota_prep_tasks t left join public.rota_cohorts c on c.id = t.cohort_id where t.edition_id = $1 order by t.sort, t.id";
         const was = { duties: (await run("owner", duties, [ed.live])).rows, prep: (await run("owner", prep, [ed.live])).rows };
         const next = await num(run, ADMIN, "select public.start_edition('תשפ\"ח', null)");
         expect((await run("owner", duties, [next])).rows).toEqual(was.duties);
-        expect((await run("owner", prep, [next])).rows).toEqual(was.prep.map((t) => ({ ...t, group_id: null, done: false })));
+        expect(was.prep.map((t) => t.letter)).toEqual([null, "א", null, "נ"]);
+        expect((await run("owner", prep, [next])).rows).toEqual(was.prep.map((t) => ({ ...t, done: false })));
+        expect(await num(run, "owner", "select count(*) from public.rota_prep_tasks t join public.rota_cohorts c on c.id = t.cohort_id where t.edition_id = $1 and c.edition_id <> $1", [next])).toBe(0);
         expect(await val(run, "owner", "select settings -> 'rota_shifts' from public.editions where id = $1", [next])).toEqual(shifts);
         for (const t of ["rota_presence", "rota_groups", "rota_assignments", "rota_staff_shifts"]) {
           expect(await num(run, "owner", `select count(*) from public.${t} where edition_id = $1`, [next]), t).toBe(0);
         }
-        // v20: the cohorts — letter, name, «יכול להסיע», order; never their numbers or contact — and their duties, by name and letter
-        expect((await run("owner", "select letter, name, sort, can_drive, trainees, contact_name from public.rota_cohorts where edition_id = $1 order by sort, id", [next])).rows).toEqual([
-          { letter: "א", name: "מכינה לדוגמה א", sort: 1, can_drive: false, trainees: null, contact_name: null },
-          { letter: "נ", name: "מכינה לדוגמה נ", sort: 2, can_drive: false, trainees: null, contact_name: null },
-          { letter: "ז", name: "מכינה לדוגמה ז", sort: 3, can_drive: false, trainees: null, contact_name: null },
+        // v20: the cohorts — letter, name, «יכול להסיע», order; never their numbers or contact (v23: nor their staff's) — and their duties, by name and letter
+        expect((await run("owner", "select staff, staff_lodge_m from public.rota_cohorts where id = $1", [ids.A])).rows).toEqual([{ staff: 4, staff_lodge_m: 2 }]);
+        const cohorts = `select letter, name, sort, can_drive, trainees, contact_name,
+                                num_nonnulls(staff, staff_diet_veg, staff_diet_gf, staff_diet_both, staff_lodge_m, staff_lodge_f) as staff_known
+                           from public.rota_cohorts where edition_id = $1 order by sort, id`;
+        expect((await run("owner", cohorts, [next])).rows).toEqual([
+          { letter: "א", name: "מכינה לדוגמה א", sort: 1, can_drive: false, trainees: null, contact_name: null, staff_known: 0 },
+          { letter: "נ", name: "מכינה לדוגמה נ", sort: 2, can_drive: false, trainees: null, contact_name: null, staff_known: 0 },
+          { letter: "ז", name: "מכינה לדוגמה ז", sort: 3, can_drive: false, trainees: null, contact_name: null, staff_known: 0 },
         ]);
         const helps = "select c.letter || ':' || d.name as x from public.rota_cohort_duties x join public.rota_cohorts c on c.id = x.cohort_id join public.rota_duties d on d.id = x.duty_id where x.edition_id = $1 order by 1";
         expect((await run("owner", helps, [next])).rows).toEqual((await run("owner", helps, [ed.live])).rows);

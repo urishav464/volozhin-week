@@ -12,16 +12,21 @@
 // Two writes need the edition's row besides: «מתי בקמפוס» inserts only the shifts the week has (rotaSlots needs the
 // edition's opening, close and cuts — read once, `editions` by id, then ONE insert), and a pasted list of preparations
 // goes after the last (its `sort` read once, then ONE insert).
+//
+// v23: a cohort's staff numbers by their columns (the six; the rule between them on a whole set before the wire, the
+// guard's otherwise), and a preparation's cohort (`cohort_id` — the tasks of one insert given to one cohort) in place of
+// its group.
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { rotaSlots } from "../domain/rota";
 import type { Edition } from "../domain/types";
 import { CommandError } from "./commands";
 import {
-  checkCohortCounts, cleanCohortFields, cleanCohortName, cleanContactName, cleanCount, cleanDay, cleanDescription, cleanDutyIds, cleanDutyName, cleanGroupNumber,
+  checkCohortCounts, checkStaffCounts, cleanCohortFields, cleanCohortName, cleanContactName, cleanCount, cleanDay, cleanDescription, cleanDutyIds, cleanDutyName, cleanGroupNumber,
   cleanGroupSize, cleanHeadName, cleanHeadPhone, cleanLetter, cleanFlag, cleanMinPeople, cleanNeed, cleanNote, cleanPrepKind, cleanPrepRows, cleanPrepText,
   cleanQty, cleanShift, cleanShifts, cleanSplitSizes, cleanStaffName, cleanStaffTimes, cleanStaffWho, type CohortPatch, type DutyPatch, type GroupPatch,
   type NewAssignment, type NewCohort, type NewDuty, type NewGroup, type NewPrepRow, type NewStaffShift, type PrepKind, type PrepPatch, type PresenceScope,
-  type RotaContactRow, type RotaContactTarget, type RotaData, type RotaGroup, type RotaPort, type RotaShiftsSetting, type ShiftIndex, type StaffPatch,
+  type RotaContactRow, type RotaContactTarget, type RotaData, type RotaGroup, type RotaPort, type RotaShiftsSetting, type ShiftIndex, STAFF_NUMBERS,
+  type StaffCounts, type StaffPatch,
 } from "./rota";
 import { callRpc } from "./supabaseCommands";
 import { refusal } from "./supabaseSettings";
@@ -68,7 +73,11 @@ function readRota(d: Record<string, unknown[] | undefined>): RotaData {
       id: num(c.id), edition_id: num(c.edition_id), letter: String(c.letter), name: String(c.name),
       // v20: the meals' numbers and the staff contact's name (null = TBD)
       trainees: numOrNull(c.trainees), diet_veg: numOrNull(c.diet_veg), diet_gf: numOrNull(c.diet_gf), diet_both: numOrNull(c.diet_both),
-      contact_name: strOrNull(c.contact_name), sort: num(c.sort ?? 0),
+      contact_name: strOrNull(c.contact_name),
+      // v23: the staff's six (null = TBD)
+      staff: numOrNull(c.staff), staff_diet_veg: numOrNull(c.staff_diet_veg), staff_diet_gf: numOrNull(c.staff_diet_gf), staff_diet_both: numOrNull(c.staff_diet_both),
+      staff_lodge_m: numOrNull(c.staff_lodge_m), staff_lodge_f: numOrNull(c.staff_lodge_f),
+      sort: num(c.sort ?? 0),
       // v19 — a row from before reads as the column's default
       can_drive: c.can_drive === true,
     })),
@@ -88,7 +97,7 @@ function readRota(d: Record<string, unknown[] | undefined>): RotaData {
       name: strOrNull(s.name), cohort_id: numOrNull(s.cohort_id), note: strOrNull(s.note),
     })),
     prep: rows("prep").map((t) => ({
-      id: num(t.id), edition_id: num(t.edition_id), text: String(t.text), group_id: numOrNull(t.group_id), done: t.done === true, sort: num(t.sort ?? 0),
+      id: num(t.id), edition_id: num(t.edition_id), text: String(t.text), cohort_id: numOrNull(t.cohort_id), done: t.done === true, sort: num(t.sort ?? 0),
       kind: t.kind === "item" ? "item" : "task", qty: strOrNull(t.qty),
     })),
   };
@@ -121,17 +130,19 @@ export class SupabaseRota implements RotaPort {
 
   /**
    * A patch is cleaned field by field, in the guard's order; the rule between the four numbers on the patch when it has
-   * all four (the screen's form sends them together) — else the guard holds it on the row.
+   * all four (the screen's form sends them together) — else the guard holds it on the row; v23 the same for the staff's
+   * six (checkStaffCounts), after.
    */
   async updateCohort(id: number, patch: CohortPatch): Promise<void> {
     const p: Record<string, unknown> = {};
     if (patch.letter !== undefined) p.letter = cleanLetter(patch.letter);
     if (patch.name !== undefined) p.name = cleanCohortName(patch.name);
     if (patch.contact_name !== undefined) p.contact_name = cleanContactName(patch.contact_name);
-    for (const k of ["trainees", "diet_veg", "diet_gf", "diet_both"] as const) if (patch[k] !== undefined) p[k] = cleanCount(patch[k]);
+    for (const k of ["trainees", "diet_veg", "diet_gf", "diet_both", ...STAFF_NUMBERS] as const) if (patch[k] !== undefined) p[k] = cleanCount(patch[k]);
     if (["trainees", "diet_veg", "diet_gf", "diet_both"].every((k) => k in p)) {
       checkCohortCounts(p as { trainees: number | null; diet_veg: number | null; diet_gf: number | null; diet_both: number | null });
     }
+    if (STAFF_NUMBERS.every((k) => k in p)) checkStaffCounts(p as StaffCounts);
     if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
     if (patch.can_drive !== undefined) p.can_drive = cleanFlag(patch.can_drive);
     await one(this.sb.from("rota_cohorts").update(p).eq("id", id).select("id"), "rota_letter_taken");
@@ -311,14 +322,16 @@ export class SupabaseRota implements RotaPort {
 
   // ------------------------------------------------------------------ preparations
 
-  async addPrepTasks(editionId: number, items: NewPrepRow[], kind: PrepKind = "task"): Promise<void> {
+  async addPrepTasks(editionId: number, items: NewPrepRow[], kind: PrepKind = "task", cohortId: number | null = null): Promise<void> {
     const vs = cleanPrepRows(items, kind);
     if (vs.length === 0) return;
     // the edition's last, whatever its kind: the two lists share the numbering
     const { data, error } = await this.sb.from("rota_prep_tasks").select("sort").eq("edition_id", editionId).order("sort", { ascending: false }).limit(1);
     if (error) throw refusal(error);
     const last = Number((data as { sort: unknown }[] | null)?.[0]?.sort ?? 0);
-    const rows = vs.map((v, i) => ({ edition_id: editionId, ...v, group_id: null, done: false, sort: last + 1 + i }));
+    // v23: the tasks' cohort (an item's null — the guard would clear it anyway)
+    const cohort = vs[0].kind === "task" ? cohortId : null;
+    const rows = vs.map((v, i) => ({ edition_id: editionId, ...v, cohort_id: cohort, done: false, sort: last + 1 + i }));
     const { error: e2 } = await this.sb.from("rota_prep_tasks").insert(rows).select("id");
     if (e2) throw rotaRefusal(e2, "duplicate", "stale");
   }
@@ -332,7 +345,8 @@ export class SupabaseRota implements RotaPort {
       const qty = cleanQty(patch.qty);
       p.qty = p.kind === "task" ? null : qty;
     }
-    if (patch.group_id !== undefined) p.group_id = patch.group_id;
+    // v23: a task's cohort (the guard clears an item's; one not the edition's → 23503 → stale)
+    if (patch.cohort_id !== undefined) p.cohort_id = patch.cohort_id;
     if (patch.done !== undefined) p.done = cleanBool(patch.done);
     if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
     await one(this.sb.from("rota_prep_tasks").update(p).eq("id", id).select("id"));

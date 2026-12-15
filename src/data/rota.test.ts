@@ -7,7 +7,7 @@ import {
   checkCohortCounts, cleanCohortFields, cleanCohortName, cleanContactName, cleanCount, cleanDay, cleanDescription, cleanDutyIds, cleanDutyName, cleanGroupNumber,
   cleanGroupSize, cleanHeadName, cleanHeadPhone, cleanLetter, cleanMinPeople, cleanNeed, cleanNote, cleanPrepText, cleanShift, cleanShifts, cleanSplitSizes, cleanStaffName,
   cleanStaffTimes, cleanStaffWho, isCohortContact, isHeadContact, LAST_YEAR_DUTIES, parsePrepList, ROTA_LIMITS, cleanFlag, cleanPrepKind, cleanPrepRows, cleanQty,
-  parsePrepItems, prepKindOf,
+  checkStaffCounts, parsePrepItems, prepKindOf, staffCountsOf,
 } from "./rota";
 
 const code = (f: () => unknown) => {
@@ -59,12 +59,40 @@ describe("the cohorts' and groups' fields", () => {
     expect(code(() => checkCohortCounts({ trainees: null, diet_veg: 400, diet_gf: 400, diet_both: 0 }))).toBe("ok");
     expect(code(() => checkCohortCounts({ trainees: 40, diet_veg: 30, diet_gf: 30, diet_both: null }))).toBe("ok"); // «גם וגם» 20 or more would fit
     // the whole row, in the guard's order: the contact's name first, then the numbers, then the rule
-    expect(cleanCohortFields({})).toEqual({ contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null });
+    expect(cleanCohortFields({})).toEqual({
+      contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null,
+      staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null, // v23
+    });
     expect(cleanCohortFields({ contact_name: "  איש/אשת קשר  לדוגמה ", trainees: 8 })).toMatchObject({ contact_name: "איש/אשת קשר לדוגמה", trainees: 8 });
     expect(code(() => cleanCohortFields({ contact_name: "טל' 1234567", trainees: 2000 }))).toBe("rota_contact_in_text");
     expect(code(() => cleanCohortFields({ trainees: 2000, diet_veg: 1, diet_both: 5 }))).toBe("bad_value");
     expect(code(() => cleanContactName("א".repeat(81)))).toBe("bad_value");
     expect(cleanContactName("   ")).toBeNull();
+  });
+
+  it("v23: the cohort's staff — each 0–1000 or null (TBD); its diets by the trainees' rule against the staff, then lodging ≤ the staff", () => {
+    const none = { staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null };
+    const all = { staff: 5, staff_diet_veg: 2, staff_diet_gf: 1, staff_diet_both: 1, staff_lodge_m: 3, staff_lodge_f: 2 };
+    expect(checkStaffCounts(none)).toEqual(none);
+    expect(checkStaffCounts(all)).toEqual(all); // 2 + 1 − 1 ≤ 5; 3 + 2 = 5
+    expect(code(() => checkStaffCounts({ ...none, staff_diet_veg: 1, staff_diet_both: 2 }))).toBe("rota_staff_diets_exceed"); // both > veg
+    expect(code(() => checkStaffCounts({ ...none, staff_diet_gf: 1, staff_diet_both: 2 }))).toBe("rota_staff_diets_exceed"); // both > gf
+    expect(code(() => checkStaffCounts({ ...none, staff: 2, staff_diet_gf: 3 }))).toBe("rota_staff_diets_exceed"); // one above the staff, at once
+    expect(code(() => checkStaffCounts({ ...all, staff: 2, staff_lodge_m: 0, staff_lodge_f: 0 }))).toBe("ok"); // 2 + 1 − 1 = 2
+    expect(code(() => checkStaffCounts({ ...all, staff: 1, staff_lodge_m: 0, staff_lodge_f: 0 }))).toBe("rota_staff_diets_exceed"); // 2 > 1
+    expect(code(() => checkStaffCounts({ ...none, staff: 4, staff_lodge_m: 5 }))).toBe("rota_lodging_exceed"); // the women TBD: still never fits
+    expect(code(() => checkStaffCounts({ ...none, staff: 4, staff_lodge_m: 3, staff_lodge_f: 2 }))).toBe("rota_lodging_exceed");
+    expect(code(() => checkStaffCounts({ ...none, staff: 4, staff_lodge_m: 3, staff_lodge_f: 1 }))).toBe("ok");
+    expect(code(() => checkStaffCounts({ ...none, staff_lodge_m: 400, staff_lodge_f: 400 }))).toBe("ok"); // the staff TBD: nothing to hold
+    // the diets' rule before the lodging's
+    expect(code(() => checkStaffCounts({ ...none, staff: 1, staff_diet_veg: 2, staff_lodge_m: 2 }))).toBe("rota_staff_diets_exceed");
+    // the whole row, in the guard's order: every number's range (the ten), then the trainees' rule, then the staff's
+    expect(code(() => cleanCohortFields({ diet_veg: 1, diet_both: 2, staff_lodge_f: 1001 }))).toBe("bad_value");
+    expect(code(() => cleanCohortFields({ diet_veg: 1, diet_both: 2, staff: 1, staff_lodge_m: 2 }))).toBe("rota_diets_exceed");
+    expect(code(() => cleanCohortFields({ staff_lodge_m: 0.5 }))).toBe("bad_value");
+    expect(cleanCohortFields(all)).toMatchObject(all);
+    // a row from before v23: TBD
+    expect(staffCountsOf({})).toEqual(none);
   });
 
   it("v20: the duties a cohort helps in — a set of ids; the split's sizes — 1–99 groups of 0–200", () => {

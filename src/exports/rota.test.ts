@@ -4,6 +4,8 @@
 // phone when they are off), the kitchen, the food sums (v20: a cohort's own trainees and its three diet numbers — «מהם גם
 // וגם» counted once; TBD where unknown), on campus, the loads, the preparations,
 // the workbook's sheet names, the formula guard on every cell of the files, and the same answer whatever the order.
+// v23: the meals with the cohorts' staff and Ein Prat's on shift («הצעה», each name once, counted regular), the food per
+// cohort with its staff, the lodging per night × cohort, and Saturday night by cohort — its page and its WhatsApp text.
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { RotaData, RotaStaffShift } from "../data/rota";
@@ -14,8 +16,10 @@ import { addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
 import { toCsv } from "./csv";
 import { scheduleEntries } from "./designer";
 import {
-  BAND_FILL, campusTable, cohortTotal, DIET_HEADERS, dietsOf, daySheet, foodTable, groupSchedule, groupScheduleInputs, groupWeek, headsTable, kitchenDutyId, kitchenSheet,
-  loadsTable, MEAL_HEADERS, mealCounts, mealDay, mealsTable, phonesOf, prepCounts, prepInOrder, prepTable, rotaBoardTable, rotaWorkbook, SHEET, shiftOfStart, shiftText, shoppingTable, stackTables, STAFF_LABEL, staffTable,
+  BAND_FILL, campusTable, cohortPrepHeading, cohortPrepTable, cohortPrepText, cohortTitle, cohortTotal, DIET_HEADERS, dietsOf, daySheet, EIN_PRAT_HEADER, einPratStaffAt, foodTable,
+  groupSchedule, groupScheduleInputs, groupWeek, headsTable, kitchenDutyId, kitchenSheet, loadsTable, lodgingNights, lodgingTable, MEAL_HEADERS, mealCounts, mealDay, mealsTable,
+  NO_COHORT, nightName, phonesOf, prepByCohort, prepCounts, prepInOrder, prepTable, rotaBoardTable, rotaWorkbook, SHEET, shiftOfStart, shiftText, shoppingTable, stackTables,
+  STAFF_LABEL, staffDietsOf, staffTable,
 } from "./rota";
 import type { Table } from "./table";
 import { toXlsx, xlsxParts } from "./xlsx";
@@ -24,16 +28,23 @@ const PHONE_1 = "טלפון לדוגמה 1";
 const PHONE_3 = "טלפון לדוגמה 3";
 
 /**
- * Cohorts א (two groups, all week; 15 trainees, 2 «צמחוני/טבעוני»), ב (one group of unknown size, never marked; every
- * number TBD), נ (one group, Monday and Tuesday; 5 trainees, 2 vegetarian, 1 gluten-free, 1 of them both).
+ * Cohorts א (two groups, all week; 15 trainees, 2 «צמחוני/טבעוני»; v23 3 staff, 1 of them vegetarian, a man and a woman
+ * who need lodging), ב (one group of unknown size, never marked; every number TBD), נ (one group, Monday and Tuesday; 5
+ * trainees, 2 vegetarian, 1 gluten-free, 1 of them both; v23 2 staff, both women who need lodging).
  */
 function rota(): RotaData {
   const all = [0, 1, 2, 3, 4].flatMap((day) => [0, 1, 2].map((shift) => ({ cohort_id: 1, day, shift })));
   return {
     cohorts: [
-      { id: 1, edition_id: 1, letter: "א", name: "מכינה לדוגמה א", trainees: 15, diet_veg: 2, diet_gf: 0, diet_both: 0, contact_name: null, sort: 1 },
+      {
+        id: 1, edition_id: 1, letter: "א", name: "מכינה לדוגמה א", trainees: 15, diet_veg: 2, diet_gf: 0, diet_both: 0, contact_name: null, sort: 1,
+        staff: 3, staff_diet_veg: 1, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 1, staff_lodge_f: 1,
+      },
       { id: 2, edition_id: 1, letter: "ב", name: "מכינה לדוגמה ב", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 2 },
-      { id: 3, edition_id: 1, letter: "נ", name: "מכינה לדוגמה נ", trainees: 5, diet_veg: 2, diet_gf: 1, diet_both: 1, contact_name: null, sort: 3 },
+      {
+        id: 3, edition_id: 1, letter: "נ", name: "מכינה לדוגמה נ", trainees: 5, diet_veg: 2, diet_gf: 1, diet_both: 1, contact_name: null, sort: 3,
+        staff: 2, staff_diet_veg: 0, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 0, staff_lodge_f: 2,
+      },
     ],
     cohortDuties: [1, 2, 3].flatMap((cohort_id) => [1, 2].map((duty_id) => ({ cohort_id, duty_id }))),
     presence: [...all, ...[1, 2].flatMap((day) => [0, 1, 2].map((shift) => ({ cohort_id: 3, day, shift })))].filter((p) => !(p.day === 4 && p.shift === 2)) as RotaData["presence"],
@@ -63,8 +74,8 @@ function rota(): RotaData {
       { id: 3, edition_id: 1, day: 1, start_min: 1350, end_min: 1830, member_id: null, name: null, cohort_id: 3, note: null },
     ],
     prep: [
-      { id: 2, edition_id: 1, text: "משימת הכנה לדוגמה ב", group_id: 11, done: true, sort: 2 },
-      { id: 1, edition_id: 1, text: "משימת הכנה לדוגמה א", group_id: null, done: false, sort: 1 },
+      { id: 2, edition_id: 1, text: "משימת הכנה לדוגמה ב", cohort_id: 1, done: true, sort: 2 },
+      { id: 1, edition_id: 1, text: "משימת הכנה לדוגמה א", cohort_id: null, done: false, sort: 1 },
     ],
   };
 }
@@ -282,7 +293,7 @@ describe("the kitchen, the food and the campus", () => {
     expect(kitchenSheet(data, w.edition, w.rows, 2).name).toBe("לו״ז נקיון");
   });
 
-  it("v20: counts the food for trainees only — a cohort's own trainees (never its groups' sizes), its meals by diet, TBD where unknown", () => {
+  it("v20: counts the food per cohort — a cohort's own trainees (never its groups' sizes) and (v23) its own staff, their meals by diet, TBD where unknown", () => {
     expect(cohortTotal(data, 1)).toBe(15);
     expect(cohortTotal(data, 2)).toBeNull();
     expect(cohortTotal({ cohorts: [{ ...data.cohorts[0], trainees: 40 }] }, 1)).toBe(40); // its own field, not 8 + 7
@@ -290,14 +301,17 @@ describe("the kitchen, the food and the campus", () => {
     expect(dietsOf(data.cohorts).regular).toBeNull(); // ב is TBD: so is every sum it is part of
     const t = foodTable(data);
     expect(t.name).toBe("תזונה לפי מכינה");
-    expect(t.headers).toEqual(["מכינה (חניכים בלבד)", "חניכים", ...DIET_HEADERS]);
+    expect(t.headers).toEqual(["מכינה", "חניכים", "צוות המכינה", "יחד", ...DIET_HEADERS]);
     expect(DIET_HEADERS).toEqual(["צמחוני/טבעוני בלבד", "ללא גלוטן בלבד", "גם וגם", "רגיל"]);
     expect(t.rows).toEqual([
-      ["מכינה לדוגמה א", "15", "2", "0", "0", "13"],
-      ["מכינה לדוגמה ב", "TBD", "TBD", "TBD", "TBD", "TBD"],
-      ["מכינה לדוגמה נ", "5", "1", "0", "1", "3"],
-      ["סה״כ", "TBD", "TBD", "TBD", "TBD", "TBD"],
+      ["מכינה לדוגמה א", "15", "3", "18", "3", "0", "0", "15"],
+      ["מכינה לדוגמה ב", "TBD", "TBD", "TBD", "TBD", "TBD", "TBD", "TBD"],
+      ["מכינה לדוגמה נ", "5", "2", "7", "1", "0", "1", "5"],
+      ["סה״כ", "TBD", "TBD", "TBD", "TBD", "TBD", "TBD", "TBD"],
     ]);
+    // v23: the staff's own split, «מהם גם וגם» counted once as the trainees'
+    expect(staffDietsOf([data.cohorts[0], data.cohorts[2]])).toEqual({ trainees: 5, veg_only: 1, gf_only: 0, both: 0, regular: 4 });
+    expect(staffDietsOf([data.cohorts[1]]).trainees).toBeNull(); // a cohort from before v23: TBD
   });
 
   it("v20: the meals of each day — the grid's meal rows the week has, each in the shift it starts in, the cohorts on campus then", () => {
@@ -312,22 +326,32 @@ describe("the kitchen, the food and the campus", () => {
     const at = (day: number, start: number) => meals.find((m) => m.day === day && m.start === start)!;
     expect(at(0, 795).cohorts.map((c) => c.letter)).toEqual(["א"]);
     expect(at(0, 795).counts).toEqual({ trainees: 15, veg_only: 2, gf_only: 0, both: 0, regular: 13 });
-    // Monday: א and נ — «מהם גם וגם» counted once
+    // v23: its staff, Ein Prat's on shift (the 08:30–14:30 one), and everyone — Ein Prat's as regular
+    expect(at(0, 795).cohortStaff).toEqual({ trainees: 3, veg_only: 1, gf_only: 0, both: 0, regular: 2 });
+    expect(at(0, 795).einPrat).toEqual(["איש/אשת צוות לדוגמה"]);
+    expect(at(0, 795).total).toEqual({ trainees: 19, veg_only: 3, gf_only: 0, both: 0, regular: 16 });
+    // Monday: א and נ — «מהם גם וגם» counted once; נ's whole-staff shift is not Ein Prat's (its staff are its own number)
     expect(at(1, 420).cohorts.map((c) => c.letter)).toEqual(["א", "נ"]);
     expect(at(1, 420).counts).toEqual({ trainees: 20, veg_only: 3, gf_only: 0, both: 1, regular: 16 });
+    expect(at(1, 420).cohortStaff).toEqual({ trainees: 5, veg_only: 1, gf_only: 0, both: 0, regular: 4 });
+    expect(at(1, 420).einPrat).toEqual([]);
+    expect(at(1, 420).total).toEqual({ trainees: 25, veg_only: 4, gf_only: 0, both: 1, regular: 20 });
     // Wednesday: ב is there and its numbers are TBD — so is every sum it is part of
     expect(at(3, 795).counts).toEqual({ trainees: null, veg_only: null, gf_only: null, both: null, regular: null });
+    expect(at(3, 795).total).toEqual({ trainees: null, veg_only: null, gf_only: null, both: null, regular: null });
     // Thursday's lunch: א only (נ is Monday and Tuesday)
     expect(at(4, 795).counts.trainees).toBe(15);
+    expect(at(4, 795).total.trainees).toBe(18);
 
     const t = mealsTable(d, w.edition, w.rows);
     expect(t.name).toBe(SHEET.food);
     expect(t.headers).toEqual([...MEAL_HEADERS]);
-    expect(MEAL_HEADERS).toEqual(["יום", "ארוחה", "מכינות בקמפוס", "חניכים", ...DIET_HEADERS]);
-    expect(t.rows[0]).toEqual(["ראשון 14.2", `ארוחת צהריים / חבורות ${LRM}13:15–14:15`, "מכינה לדוגמה א", "15", "2", "0", "0", "13"]);
+    expect(MEAL_HEADERS).toEqual(["יום", "ארוחה", "מכינות בקמפוס", "חניכים", "צוות מכינות", "צוות עין פרת (הצעה)", "סה״כ", ...DIET_HEADERS]);
+    expect(EIN_PRAT_HEADER).toContain("הצעה");
+    expect(t.rows[0]).toEqual(["ראשון 14.2", `ארוחת צהריים / חבורות ${LRM}13:15–14:15`, "מכינה לדוגמה א", "15", "3", "1", "19", "3", "0", "0", "16"]);
     expect(t.rows[2].slice(0, 2)).toEqual(["ליל ראשון–שני", `ארוחת חצות וניגונים / חבורות ${LRM}00:00–00:30`]); // the night's, of the day before
-    expect(t.rows[3]).toEqual(["שני 15.2", `ארוחת בוקר / חבורות ${LRM}07:00–08:00`, "מכינה לדוגמה א, מכינה לדוגמה נ", "20", "3", "0", "1", "16"]);
-    expect(t.rows.find((r) => r[0] === "רביעי 17.2")!.slice(2)).toEqual(["מכינה לדוגמה א, מכינה לדוגמה ב", "TBD", "TBD", "TBD", "TBD", "TBD"]);
+    expect(t.rows[3]).toEqual(["שני 15.2", `ארוחת בוקר / חבורות ${LRM}07:00–08:00`, "מכינה לדוגמה א, מכינה לדוגמה נ", "20", "5", "0", "25", "4", "0", "1", "20"]);
+    expect(t.rows.find((r) => r[0] === "רביעי 17.2")!.slice(2)).toEqual(["מכינה לדוגמה א, מכינה לדוגמה ב", "TBD", "TBD", "0", "TBD", "TBD", "TBD", "TBD", "TBD"]);
     expect(mealDay({ start_date: null }, { day: 2, start: 795 })).toBe("שלישי"); // the week's date TBD: the day alone
   });
 
@@ -372,11 +396,12 @@ describe("the kitchen, the food and the campus", () => {
     expect(meals.every((m) => Object.values(m.counts).every((v) => v == null))).toBe(true);
     const t = mealsTable(data, w.edition, w.rows);
     expect(t.rows[0][2]).toBe("מכינה לדוגמה א · לא סומן מתי בקמפוס: מכינה לדוגמה ב");
-    expect(t.rows[0].slice(3)).toEqual(["TBD", "TBD", "TBD", "TBD", "TBD"]);
+    // the trainees and the cohorts' staff TBD, Ein Prat's on shift still known (1), the total and its diets TBD
+    expect(t.rows[0].slice(3)).toEqual(["TBD", "TBD", "1", "TBD", "TBD", "TBD", "TBD", "TBD"]);
     // every cohort marked, nobody on campus at that meal: «אין מכינות בקמפוס», and 0 — a fact, not a guess
     const one = { cohorts: [data.cohorts[2]], presence: data.presence.filter((p) => p.cohort_id === 3) };
     const sunday = mealsTable(one, w.edition, w.rows).rows[0];
-    expect(sunday.slice(2)).toEqual(["אין מכינות בקמפוס", "0", "0", "0", "0", "0"]);
+    expect(sunday.slice(2)).toEqual(["אין מכינות בקמפוס", "0", "0", "0", "0", "0", "0", "0", "0"]);
     // a cohort marked nowhere and nobody else: named alone
     expect(mealsTable({ cohorts: [data.cohorts[1]], presence: [] }, w.edition, w.rows).rows[0][2]).toBe("לא סומן מתי בקמפוס: מכינה לדוגמה ב");
     // a grid with no meal row: no row
@@ -403,19 +428,26 @@ describe("the kitchen, the food and the campus", () => {
       ["ראשון", `${LRM}14:30–22:30`, "שם לדוגמה", "הקפצת מרצה (לדוגמה)"],
       ["שני", `${LRM}22:30–06:30`, "צוות מכינה לדוגמה נ", ""],
     ]);
-    expect(prepTable(data)).toMatchObject({ name: "מוצ״ש", rows: [["1", "משימת הכנה לדוגמה א", "", ""], ["2", "משימת הכנה לדוגמה ב", "א1", "בוצע"]] });
+    // v23: by cohort, each numbered in its cohort's list, «בלי מכינה» last
+    expect(prepTable(data)).toMatchObject({
+      name: "מוצ״ש",
+      headers: ["מכינה", "#", "משימה", "בוצע"],
+      rows: [["מכינה לדוגמה א", "1", "משימת הכנה לדוגמה ב", "בוצע"], [NO_COHORT, "1", "משימת הכנה לדוגמה א", ""]],
+    });
   });
 
   it("v19: the tasks and the shopping list apart — each numbered by its own place, the shared numbering never shown", () => {
     const d = rota();
     d.prep.push(
-      { id: 5, edition_id: 1, text: "פריט לדוגמה ב", group_id: null, done: true, sort: 5, kind: "item", qty: "2 (לדוגמה)" },
-      { id: 3, edition_id: 1, text: "פריט לדוגמה א", group_id: null, done: false, sort: 3, kind: "item", qty: null },
-      { id: 4, edition_id: 1, text: "משימת הכנה לדוגמה ג", group_id: null, done: false, sort: 4, kind: "task", qty: null },
+      { id: 5, edition_id: 1, text: "פריט לדוגמה ב", cohort_id: null, done: true, sort: 5, kind: "item", qty: "2 (לדוגמה)" },
+      { id: 3, edition_id: 1, text: "פריט לדוגמה א", cohort_id: null, done: false, sort: 3, kind: "item", qty: null },
+      { id: 4, edition_id: 1, text: "משימת הכנה לדוגמה ג", cohort_id: null, done: false, sort: 4, kind: "task", qty: null },
     );
     expect(prepInOrder(d, "task").map((t) => t.id)).toEqual([1, 2, 4]); // a row from before v19 (no kind) is a task
     expect(prepInOrder(d, "item").map((t) => t.id)).toEqual([3, 5]);
-    expect(prepTable(d).rows.map((r) => r.slice(0, 2))).toEqual([["1", "משימת הכנה לדוגמה א"], ["2", "משימת הכנה לדוגמה ב"], ["3", "משימת הכנה לדוגמה ג"]]);
+    expect(prepTable(d).rows.map((r) => r.slice(0, 3))).toEqual([
+      ["מכינה לדוגמה א", "1", "משימת הכנה לדוגמה ב"], [NO_COHORT, "1", "משימת הכנה לדוגמה א"], [NO_COHORT, "2", "משימת הכנה לדוגמה ג"],
+    ]);
     expect(shoppingTable(d)).toMatchObject({
       name: "קניות מוצ״ש",
       headers: ["#", "פריט", "כמות", "נקנה"],
@@ -424,6 +456,90 @@ describe("the kitchen, the food and the campus", () => {
     expect(prepCounts(d)).toEqual({ tasks: 3, tasksDone: 1, items: 2, itemsBought: 1 });
     expect(prepCounts({ prep: [] })).toEqual({ tasks: 0, tasksDone: 0, items: 0, itemsBought: 0 });
     expect(shoppingTable(rota()).rows).toEqual([]);
+  });
+});
+
+describe("v23: the staff at the meals, the lodging, Saturday night by cohort", () => {
+  const w = week();
+  const data = rota();
+
+  it("Ein Prat's staff at a meal: each name once (as names are compared), a shift that overlaps it — never one that only touches it, never a cohort's whole staff", () => {
+    const staff = [
+      { id: 1, edition_id: 1, day: 1, start_min: 390, end_min: 800, member_id: 5, name: "איש/אשת צוות לדוגמה", cohort_id: null, note: null },
+      { id: 2, edition_id: 1, day: 1, start_min: 780, end_min: 900, member_id: null, name: " איש/אשת צוות לדוגמה", cohort_id: null, note: null }, // the same name again
+      { id: 3, edition_id: 1, day: 1, start_min: 855, end_min: 1000, member_id: null, name: "שם לדוגמה ב", cohort_id: null, note: null }, // from the meal's end: not there
+      { id: 4, edition_id: 1, day: 1, start_min: 700, end_min: 795, member_id: null, name: "שם לדוגמה ג", cohort_id: null, note: null }, // until its start: not there
+      { id: 5, edition_id: 1, day: 1, start_min: 790, end_min: 860, member_id: null, name: null, cohort_id: 1, note: null }, // a cohort's staff: its own number
+      { id: 6, edition_id: 1, day: 2, start_min: 790, end_min: 860, member_id: null, name: "שם לדוגמה ד", cohort_id: null, note: null }, // another day
+      { id: 7, edition_id: 1, day: 1, start_min: 830, end_min: 840, member_id: null, name: "שם לדוגמה ה", cohort_id: null, note: null },
+    ] as RotaStaffShift[];
+    expect(einPratStaffAt({ staff }, 1, 795, 855)).toEqual(["איש/אשת צוות לדוגמה", "שם לדוגמה ה"]);
+    // ב marked on Wednesday only (every cohort marked somewhere): Monday's numbers are known
+    const marked = [...data.presence, ...[0, 1, 2].map((shift) => ({ cohort_id: 2, day: 3, shift }) as RotaData["presence"][number])];
+    const lunch = mealCounts({ ...data, presence: marked, staff }, w.edition, w.rows).find((m) => m.day === 1 && m.start === 795)!;
+    expect(lunch.einPrat).toHaveLength(2);
+    // א and נ on Monday: 20 trainees, 5 of their staff, 2 of Ein Prat's — every diet of Ein Prat's «רגיל»
+    expect(lunch.total).toEqual({ trainees: 27, veg_only: 4, gf_only: 0, both: 1, regular: 22 });
+    // no staff key at all (a caller with only the cohorts): none of Ein Prat's
+    expect(mealCounts({ cohorts: data.cohorts, presence: data.presence }, w.edition, w.rows).every((m) => m.einPrat.length === 0)).toBe(true);
+  });
+
+  it("the lodging: every night the week has, the cohorts there at night with their staff who need lodging, the night's sums — TBD while unknown", () => {
+    // ב marked Monday night only, its numbers TBD
+    const d = { ...data, presence: [...data.presence, { cohort_id: 2, day: 1, shift: 2 } as RotaData["presence"][number]] };
+    const nights = lodgingNights(d, w.edition);
+    // Sunday to Wednesday nights; Thursday closes at 19:00 — no night
+    expect(nights.map((n) => n.label)).toEqual(["ליל ראשון–שני", "ליל שני–שלישי", "ליל שלישי–רביעי", "ליל רביעי–חמישי"]);
+    expect(nightName(4)).toBe("ליל חמישי");
+    expect(nights[0]).toMatchObject({ day: 0, men: 1, women: 1 });
+    expect(nights[0].rows.map((r) => [r.cohort.letter, r.men, r.women])).toEqual([["א", 1, 1]]);
+    expect(nights[1].rows.map((r) => [r.cohort.letter, r.men, r.women])).toEqual([["א", 1, 1], ["ב", null, null], ["נ", 0, 2]]);
+    expect([nights[1].men, nights[1].women]).toEqual([null, null]); // ב TBD
+    expect([nights[2].men, nights[2].women]).toEqual([1, 3]); // א and נ on Tuesday night
+    const t = lodgingTable(d, w.edition);
+    expect(t.name).toBe(SHEET.lodging);
+    expect(t.headers).toEqual(["לילה", "מכינה", "גברים", "נשים", "יחד"]);
+    expect(t.rows.slice(0, 2)).toEqual([["ליל ראשון–שני", "מכינה לדוגמה א", "1", "1", "2"], ["ליל ראשון–שני", "סה״כ", "1", "1", "2"]]);
+    expect(t.rows.filter((r) => r[0] === "ליל שני–שלישי")).toEqual([
+      ["ליל שני–שלישי", "מכינה לדוגמה א", "1", "1", "2"],
+      ["ליל שני–שלישי", "מכינה לדוגמה ב", "TBD", "TBD", "TBD"],
+      ["ליל שני–שלישי", "מכינה לדוגמה נ", "0", "2", "2"],
+      ["ליל שני–שלישי", "סה״כ", "TBD", "TBD", "TBD"],
+    ]);
+    expect(t.fills!.filter((f) => f === BAND_FILL)).toHaveLength(4); // a band per night's sum
+    // a cohort marked nowhere: every night's sums TBD, and it is named
+    const unmarked = lodgingTable(data, w.edition);
+    expect(unmarked.rows[1]).toEqual(["ליל ראשון–שני", "סה״כ (לא סומן מתי בקמפוס: מכינה לדוגמה ב)", "TBD", "TBD", "TBD"]);
+    // a night with no cohort on campus: a known nought
+    const none = lodgingTable({ cohorts: [data.cohorts[2]], presence: data.presence.filter((p) => p.cohort_id === 3) }, w.edition);
+    expect(none.rows[0]).toEqual(["ליל ראשון–שני", "אין מכינות בקמפוס", "0", "0", "0"]);
+  });
+
+  it("Saturday night by cohort: each cohort's list (one with none too), «בלי מכינה» last; its page and its WhatsApp text, numbered in its list", () => {
+    const d = rota();
+    d.prep.push(
+      { id: 6, edition_id: 1, text: "משימה לדוגמה של א", cohort_id: 1, done: false, sort: 0, kind: "task", qty: null },
+      { id: 7, edition_id: 1, text: "פריט לדוגמה", cohort_id: null, done: false, sort: 8, kind: "item", qty: "2" },
+      { id: 8, edition_id: 1, text: "משימה של מכינה שנמחקה", cohort_id: 99, done: false, sort: 9, kind: "task", qty: null },
+    );
+    const lists = prepByCohort(d);
+    expect(lists.map((g) => [g.cohort?.letter ?? null, g.tasks.map((t) => t.id)])).toEqual([["א", [6, 2]], ["ב", []], ["נ", []], [null, [1, 8]]]);
+    expect(prepByCohort({ cohorts: data.cohorts, prep: [] }).map((g) => g.cohort?.letter)).toEqual(["א", "ב", "נ"]); // no «בלי מכינה» when none
+    expect(cohortTitle("עלי")).toBe("מכינת עלי");
+    expect(cohortTitle("מכינה לדוגמה א")).toBe("מכינה לדוגמה א");
+    expect(cohortTitle("מכינת עלי")).toBe("מכינת עלי");
+    expect(cohortTitle("מכינותא")).toBe("מכינת מכינותא");
+    expect(cohortPrepHeading({ name: "עלי" })).toBe("מה על מכינת עלי לעשות במוצ״ש");
+    expect(cohortPrepText(d, 1, "תשפ\"ז")).toBe(
+      ["מה על מכינה לדוגמה א לעשות במוצ״ש (שבוע וולוז'ין תשפ\"ז):", "1. משימה לדוגמה של א", "2. משימת הכנה לדוגמה ב (בוצע)"].join("\n"),
+    );
+    expect(cohortPrepText(d, 3)).toBe("מה על מכינה לדוגמה נ לעשות במוצ״ש:\nאין משימות.");
+    expect(cohortPrepText(d, 99)).toBe("");
+    expect(cohortPrepText(d, 1)).not.toMatch(/פריט|בלי מכינה/); // its tasks only — never an item, never another cohort's
+    const page = cohortPrepTable(d, 1);
+    expect(page).toMatchObject({ name: "מה על מכינה לדוגמה א לעשות במוצ״ש", headers: ["#", "משימה", "בוצע"] });
+    expect(page.rows).toEqual([["1", "משימה לדוגמה של א", ""], ["2", "משימת הכנה לדוגמה ב", "בוצע"]]);
+    expect(cohortPrepTable(d, 3).rows).toEqual([]);
   });
 });
 
@@ -436,7 +552,7 @@ describe("the files", () => {
     const names = tables.map((t) => t.name);
     expect(names).toEqual([
       "לוח התורנויות", "לו״ז א1", "לו״ז א2", "לו״ז ב1", "לו״ז נ1", "יום ראשון", "יום שני", "יום שלישי", "יום רביעי", "יום חמישי", "מטבח", "ראשי קבוצות", "משמרות צוות",
-      "מוצ״ש", "קניות מוצ״ש", "אוכל", "תזונה לפי מכינה", "מי בקמפוס", "עומס",
+      "מוצ״ש", "קניות מוצ״ש", "אוכל", "תזונה לפי מכינה", "לינה", "מי בקמפוס", "עומס",
     ]);
     expect(names.join("")).not.toContain('"');
     expect(names.find((n) => n.startsWith("מוצ"))).toBe("מוצ״ש");

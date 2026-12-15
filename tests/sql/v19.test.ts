@@ -238,7 +238,7 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
 
   describe("the catalog", () => {
     it("is v19: four new functions — three definer, the photo's read invoker — and register_source_file with p_kind, one signature", async () => {
-      expect(await owner("select public.schema_version()")).toBe(22); // v19's functions, on the file that is v22 now
+      expect(await owner("select public.schema_version()")).toBe(23); // v19's functions, on the file that is v23 now
       const fns = (await db.query(
         `select p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || pg_get_function_result(p.oid) || ' ' || p.prosecdef || ' ' || p.provolatile::text as f
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1064,7 +1064,10 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
         expect((await run(A, "update public.rota_cohorts set can_drive = false where id = $1 returning id", [c])).rowCount).toBe(0); // content: the policy's no
         const rota = (await val(run, B, "select public.load_rota($1)", [ed])) as { cohorts: Record<string, unknown>[] };
         expect(rota.cohorts).toEqual([
-          { id: c, edition_id: ed, letter: "א", name: "מכינה לדוגמה", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 0, can_drive: true },
+          {
+            id: c, edition_id: ed, letter: "א", name: "מכינה לדוגמה", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 0, can_drive: true,
+            staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null, // v23
+          },
         ]);
       });
     });
@@ -1091,7 +1094,7 @@ describe("schema v19 — the logistics home, and what the guests' site reads", (
         await run(L, "update public.rota_prep_tasks set kind = 'task' where id = $1", [i]);
         expect((await rows()).slice(0, 3)).toEqual([[t, "item", "5"], [i, "task", null], [t2, "task", null]]);
         const rota = (await val(run, B, "select public.load_rota($1)", [ed])) as { prep: Record<string, unknown>[] };
-        expect(rota.prep[0]).toEqual({ id: t, edition_id: ed, text: "משימה לדוגמה", group_id: null, done: false, sort: 0, kind: "item", qty: "5" });
+        expect(rota.prep[0]).toEqual({ id: t, edition_id: ed, text: "משימה לדוגמה", cohort_id: null, done: false, sort: 0, kind: "item", qty: "5" }); // v23: a cohort's, never a group's
       });
     });
   });

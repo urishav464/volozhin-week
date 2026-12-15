@@ -121,6 +121,9 @@ export const ERRORS: Record<string, string> = {
   // v20
   cohort_not_helping: "המכינה לא עוזרת באף תורנות, ולכן אין לה קבוצות. מסמנים לה תורנות קודם.",
   rota_diets_exceed: "המספרים לא מסתדרים: «מהם גם וגם» לא יכול להיות יותר מ«צמחוני/טבעוני» או מ«ללא גלוטן», ויחד הם לא יותר ממספר החניכים.",
+  // v23: the cohort's staff
+  rota_staff_diets_exceed: "המספרים של צוות המכינה לא מסתדרים: «מהם גם וגם» לא יכול להיות יותר מ«צמחוני/טבעוני» או מ«ללא גלוטן», ויחד הם לא יותר מהצוות שמגיע.",
+  rota_lodging_exceed: "מי שצריכים לינה לא יכולים להיות יותר מהצוות שמגיע: הגברים, הנשים וגם שניהם יחד.",
 };
 
 export function errorMessage(code: string | null | undefined): string {

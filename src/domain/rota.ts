@@ -157,6 +157,14 @@ export function dietSplit(c: Pick<RotaCohort, "trainees" | "diet_veg" | "diet_gf
   };
 }
 
+/**
+ * v23: the cohort's own staff's meals by diet («צוות המכינה» — the same rule as the trainees': «מהם גם וגם» counted once);
+ * `trainees` here is how many staff come. A number absent (a row from before v23) is TBD.
+ */
+export function staffDietSplit(c: Partial<Pick<RotaCohort, "staff" | "staff_diet_veg" | "staff_diet_gf" | "staff_diet_both">>): DietSplit {
+  return dietSplit({ trainees: c.staff ?? null, diet_veg: c.staff_diet_veg ?? null, diet_gf: c.staff_diet_gf ?? null, diet_both: c.staff_diet_both ?? null });
+}
+
 /** The cohorts' order everywhere they are listed: their `sort`, then the letter, then the id. */
 export function byCohortOrder(a: Pick<RotaCohort, "sort" | "letter" | "id">, b: Pick<RotaCohort, "sort" | "letter" | "id">): number {
   return a.sort - b.sort || (a.letter < b.letter ? -1 : a.letter > b.letter ? 1 : 0) || a.id - b.id;

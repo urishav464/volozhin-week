@@ -2,7 +2,9 @@
 // roster, to print or download — the board, a schedule per group (all or one: one A4 landscape page each, GroupSheet),
 // a page per day, the kitchen's, the heads, the staff's shifts, מוצ"ש–ראשון (the tasks, and the shopping list on a page of
 // its own — v19), the food, who is on campus, the loads. v20: the food page is FoodSheet (a row per day × meal, then per cohort) and the
-// staff's shifts StaffSheet (the day × grid-rows schedule, never a transport) — src/screens/outputs/rota/.
+// staff's shifts StaffSheet (the day × grid-rows schedule, never a transport) — src/screens/outputs/rota/. v23: the
+// food counts the cohorts' staff and Ein Prat's («הצעה»); «לינה» (a night × cohort, the cohorts' staff who need lodging);
+// «מוצ״ש–ראשון» by cohort, and one cohort's page alone (`cohort` — the prep page's «הדפסה» beside each cohort).
 // Each is a builder of src/exports/rota.ts: the screen, the paper and the files are one list. «הורדת xlsx (כל
 // הגיליונות)» writes all of them, a sheet each; «הורדת CSV» the page on screen. Made in this browser, nothing uploaded.
 // The heads' phones are personal data: «כולל טלפונים של ראשי הקבוצות» only for an edition's logistics and admins in a
@@ -18,8 +20,8 @@ import type { Week } from "../../domain/types";
 import { csvBytes } from "../../exports/csv";
 import { CSV_MIME, download, fileName, israelDay } from "../../exports/download";
 import {
-  campusTable, daySheet, groupSchedule, groupScheduleInputs, groupWeek, type HeadPhones, headsTable, kitchenDutyId, kitchenSheet, loadsTable, prepTable,
-  rotaBoardTable, rotaWorkbook, shoppingTable, stackTables,
+  campusTable, cohortPrepHeading, cohortPrepTable, cohortsInOrder, daySheet, groupSchedule, groupScheduleInputs, groupWeek, type HeadPhones, headsTable,
+  kitchenDutyId, kitchenSheet, loadsTable, lodgingTable, prepTable, rotaBoardTable, rotaWorkbook, shoppingTable, stackTables,
 } from "../../exports/rota";
 import type { Table } from "../../exports/table";
 import { israelDate } from "../../exports/tracking";
@@ -30,12 +32,12 @@ import { EditionSelect, useToast } from "../speakers/parts";
 import { HeadPhonesToggle, isEmptyRota, maySeeRotaContacts, RotaLoadFailed, useHeadPhones, useRota } from "../rota/shared";
 import { actorIn, useWeekStore } from "../weekStore";
 import { GroupSheet } from "./GroupSheet";
-import { FoodSheet, foodTables } from "./rota/FoodSheet";
+import { FoodSheet, foodTables, LODGING_HINT } from "./rota/FoodSheet";
 import { StaffSheet, staffTables } from "./rota/StaffSheet";
 import { TableView } from "./rota/TableView";
 import { OutputsTabs, PrintSetup, SELECT } from "./parts";
 
-export type RotaView = "board" | "groups" | "day" | "kitchen" | "heads" | "staff" | "prep" | "food" | "campus" | "loads";
+export type RotaView = "board" | "groups" | "day" | "kitchen" | "heads" | "staff" | "prep" | "food" | "lodging" | "campus" | "loads";
 
 export const ROTA_VIEWS: readonly [RotaView, string][] = [
   ["board", "לוח התורנויות"],
@@ -46,15 +48,16 @@ export const ROTA_VIEWS: readonly [RotaView, string][] = [
   ["staff", "משמרות צוות"],
   ["prep", "מוצ״ש–ראשון"],
   ["food", "כמויות אוכל"],
+  ["lodging", "לינה"],
   ["campus", "מי בקמפוס"],
   ["loads", "עומס"],
 ];
 
 /** On a phone, how many leading cells make a row's card heading («בוקר 06:30–14:30 · מטבח»). */
-const CARD_KEYS: Partial<Record<RotaView, number>> = { board: 2, day: 2, kitchen: 2, staff: 2, campus: 2 };
+const CARD_KEYS: Partial<Record<RotaView, number>> = { board: 2, day: 2, kitchen: 2, staff: 2, lodging: 2, campus: 2 };
 
 /** Printed across the page: the wide ones. */
-const LANDSCAPE: Record<RotaView, boolean> = { board: true, groups: true, day: true, kitchen: true, heads: false, staff: true, prep: false, food: true, campus: true, loads: true };
+const LANDSCAPE: Record<RotaView, boolean> = { board: true, groups: true, day: true, kitchen: true, heads: false, staff: true, prep: false, food: true, lodging: false, campus: true, loads: true };
 
 /** The views a head's phone may appear in (with «כולל טלפונים» on). */
 const WITH_PHONES: ReadonlySet<RotaView> = new Set(["day", "heads"]);
@@ -116,9 +119,12 @@ export function RotaScreen({ port, me }: { port: DataPort; me: Me }) {
   const kitchenDefault = kitchenDutyId(data) ?? data.duties[0]?.id ?? null;
   const dutyParam = Number(params.get("duty"));
   const duty = data.duties.some((d) => d.id === dutyParam) ? dutyParam : kitchenDefault;
+  // v23: one cohort's Saturday night alone (the prep page's «הדפסה»)
+  const cohortParam = Number(params.get("cohort"));
+  const oneCohort = view === "prep" ? (data.cohorts.find((c) => c.id === cohortParam) ?? null) : null;
 
   // the page on screen, as tables (the groups' are drawn by GroupSheet; their CSV is their table)
-  const tables: Table[] = tablesOf(view, week, data, phones, { group: oneGroup?.groupId ?? null, day: oneDay, duty, groups });
+  const tables: Table[] = tablesOf(view, week, data, phones, { group: oneGroup?.groupId ?? null, day: oneDay, duty, groups, cohort: oneCohort?.id ?? null });
   const csvTable = tables.length === 1 ? tables[0] : stackTables(`${viewLabel} · ${label}`, tables);
   const empty = tables.every((t) => t.rows.length === 0);
   const csvPhones = phones != null && WITH_PHONES.has(view);
@@ -132,11 +138,12 @@ export function RotaScreen({ port, me }: { port: DataPort; me: Me }) {
 
   return (
     <div className="mx-auto max-w-[110rem] space-y-4 pb-20">
-      <PrintSetup landscape={LANDSCAPE[view]} title={`${viewLabel} · שבוע וולוז'ין ${label}`}>
+      <PrintSetup landscape={LANDSCAPE[view]} title={oneCohort ? `${cohortPrepHeading(oneCohort)} · שבוע וולוז'ין ${label}` : `${viewLabel} · שבוע וולוז'ין ${label}`}>
         <p className="text-sm">
           {printed}
           {csvPhones ? " · כולל טלפונים של ראשי הקבוצות: מידע אישי" : ""}
-          {view === "food" ? " · חניכים בלבד" : ""}
+          {view === "food" ? " · חניכים, צוות המכינות וצוות עין פרת (הצעה)" : ""}
+          {view === "lodging" ? " · צוות המכינות" : ""}
         </p>
       </PrintSetup>
       {header}
@@ -197,6 +204,21 @@ export function RotaScreen({ port, me }: { port: DataPort; me: Me }) {
                 </select>
               </div>
             )}
+            {view === "prep" && data.cohorts.length > 0 && (
+              <div className="flex min-w-0 flex-col">
+                <label htmlFor="rota-cohort" className="text-sm font-bold text-ink">
+                  מכינה
+                </label>
+                <select id="rota-cohort" value={oneCohort ? String(oneCohort.id) : ""} onChange={(e) => pick("cohort", e.target.value || null)} className={SELECT}>
+                  <option value="">כל המשימות ורשימת הקניות</option>
+                  {cohortsInOrder(data).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {view === "kitchen" && data.duties.length > 1 && (
               <div className="flex min-w-0 flex-col">
                 <label htmlFor="rota-duty" className="text-sm font-bold text-ink">
@@ -223,7 +245,10 @@ export function RotaScreen({ port, me }: { port: DataPort; me: Me }) {
             </div>
           </div>
           {heads.on && !WITH_PHONES.has(view) && <p className="text-sm text-ink-soft print:hidden">הטלפונים מופיעים בדף לכל יום, ברשימת ראשי הקבוצות ובקובץ ה-xlsx.</p>}
-          {view === "food" && <p className="text-sm text-ink-soft print:hidden">חניכים בלבד: הצוות והאורחים לא נספרים. מכינה שעוד לא ידוע כמה חניכים יש בה — TBD, וכך גם כל סכום שהיא חלק ממנו.</p>}
+          {view === "food" && (
+            <p className="text-sm text-ink-soft print:hidden">האורחים לא נספרים. מכינה שעוד לא ידוע כמה חניכים או אנשי צוות יש בה — TBD, וכך גם כל סכום שהיא חלק ממנו.</p>
+          )}
+          {view === "lodging" && <p className="text-sm text-ink-soft print:hidden">{LODGING_HINT}</p>}
           {view === "kitchen" && duty == null && <p className="text-sm text-ink-soft print:hidden">עוד אין תורנויות.</p>}
 
           <div data-rota-view={view} className="space-y-4">
@@ -256,7 +281,7 @@ function tablesOf(
   week: Week,
   data: RotaData,
   phones: HeadPhones,
-  o: { group: number | null; day: Day | null; duty: number | null; groups: ReturnType<typeof groupScheduleInputs> },
+  o: { group: number | null; day: Day | null; duty: number | null; groups: ReturnType<typeof groupScheduleInputs>; cohort: number | null },
 ): Table[] {
   const e = week.edition;
   switch (view) {
@@ -273,9 +298,11 @@ function tablesOf(
     case "staff":
       return staffTables(week, data);
     case "prep":
-      return [prepTable(data), shoppingTable(data)];
+      return o.cohort != null ? [cohortPrepTable(data, o.cohort)] : [prepTable(data), shoppingTable(data)];
     case "food":
       return foodTables(week, data);
+    case "lodging":
+      return [lodgingTable(data, e)];
     case "campus":
       return [campusTable(data, e)];
     case "loads":

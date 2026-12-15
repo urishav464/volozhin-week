@@ -14,20 +14,26 @@
 //   daySheet        one day: per shift its staff and each duty's groups, the heads (and their phones if given)
 //   kitchenSheet    one duty (the caller's pick; «מטבח» by default, kitchenDutyId) in every shift: who, how many,
 //                   the trainees on campus, their diets, the meals of the shift
-//   headsTable · staffTable · prepTable (the tasks) · shoppingTable (v19: the shopping list, its quantities) ·
+//   headsTable · staffTable · prepTable (the tasks, v23 by cohort) · shoppingTable (v19: the shopping list, its
+//                   quantities) · cohortPrepTable / cohortPrepText (v23: one cohort's Saturday night — a page, and the
+//                   text to paste into WhatsApp, «מה על מכינת X לעשות במוצ״ש») ·
 //   mealsTable      v20 «כמויות אוכל»: a row per day × meal (the grid's fixed rows whose label is a meal's, as the
 //                   kitchen sheet finds them), the cohorts on campus in the shift the meal starts in, their trainees
-//                   and the four diet columns — mealCounts is its model (the cohorts page draws the same rows)
-//   foodTable (per cohort, «חניכים בלבד»: its trainees and its meals by diet) · campusTable · loadsTable
+//                   and — v23 — their staff, Ein Prat's staff on shift then («הצעה»), the total and the four diet
+//                   columns of the total — mealCounts is its model (the cohorts page draws the same rows)
+//   foodTable (per cohort: its trainees, v23 its staff, and their meals by diet) · lodgingTable (v23: a night × cohort,
+//                   the cohort's staff who need lodging, men and women) · campusTable · loadsTable
 //   rotaWorkbook    all of them, a sheet each, for «הורדת xlsx (כל הגיליונות)» (v20: the staff's schedule is
 //                   src/exports/staffSchedule.ts's — the day × grid rows sheet, never a transport)
 //
 // Nothing here fills in a number nobody entered: a cohort whose trainees are TBD is TBD, and so is every sum it is part
 // of. v20: a cohort's trainees are its own field (never the groups' sizes), its diets three numbers (dietSplit:
-// «צמחוני/טבעוני» only, «ללא גלוטן» only, both, the regular rest); a staff shift has no kind.
+// «צמחוני/טבעוני» only, «ללא גלוטן» only, both, the regular rest); a staff shift has no kind. v23: a cohort's staff are
+// its own numbers too (how many, their diets, who needs lodging) — TBD until typed; Ein Prat's staff at a meal are the
+// people whose staff shift overlaps it (a suggestion: «הצעה»), their diets unknown and so counted as regular.
 import { isHeadContact, type PrepKind, prepKindOf, type RotaAssignment, type RotaCohort, type RotaContactRow, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaStaffShift, type ShiftIndex } from "../data/rota";
 import { nameKey } from "../domain/nameKey";
-import { type DietSplit, dietSplit, groupCode, loadsOf, presenceMarked, presentAt, ROTA_DAYS, rotaShiftActive, rotaShiftRange, rotaShiftsOf, rotaSlots, SHIFTS, shiftBounds, staffOn, type RotaSlot } from "../domain/rota";
+import { type DietSplit, dietSplit, groupCode, loadsOf, presenceMarked, presentAt, ROTA_DAYS, rotaShiftActive, rotaShiftRange, rotaShiftsOf, rotaSlots, SHIFTS, shiftBounds, staffDietSplit, staffOn, type RotaSlot } from "../domain/rota";
 import { DAY_NAMES, type Day, dateOf, fmtRange, LRM, nightLabel, overlaps, shortDate } from "../domain/time";
 import type { Edition, GridRow, Week } from "../domain/types";
 import { rowActive } from "../grid/layout";
@@ -61,6 +67,7 @@ export const SHEET = {
   shopping: "קניות מוצ״ש",
   food: "אוכל",
   foodCohorts: "תזונה לפי מכינה",
+  lodging: "לינה",
   campus: "מי בקמפוס",
   loads: "עומס",
 } as const;
@@ -538,14 +545,75 @@ export function prepCounts(data: Pick<RotaData, "prep">): { tasks: number; tasks
   return { tasks: tasks.length, tasksDone: tasks.filter((t) => t.done).length, items: items.length, itemsBought: items.filter((t) => t.done).length };
 }
 
-/** The Saturday-night tasks, numbered by their place in the list (the shopping list is shoppingTable). */
+/** v23: one cohort's Saturday-night list — its tasks, by the cohort, or those with none yet. */
+export interface CohortPrep {
+  /** null: «בלי מכינה» (no cohort yet). */
+  cohort: RotaCohort | null;
+  /** Its tasks in the list's order; a task's number is its place here (the screen, the page and the text agree). */
+  tasks: RotaPrepTask[];
+}
+
+/** «בלי מכינה»: the tasks no cohort was given yet. */
+export const NO_COHORT = "בלי מכינה";
+
+/**
+ * v23 «מחולק לתוכניות (המכינות שבאות) ולא לקבוצות» (the owner's words): the tasks by cohort — every cohort in its order
+ * (one with no task too: empty), then those with no cohort (only when there are some; a task whose cohort is not in
+ * the list counts as none).
+ */
+export function prepByCohort(data: Pick<RotaData, "cohorts" | "prep">): CohortPrep[] {
+  const cohorts = cohortsInOrder(data);
+  const known = new Set(cohorts.map((c) => c.id));
+  const tasks = prepInOrder(data, "task");
+  const out: CohortPrep[] = cohorts.map((c) => ({ cohort: c, tasks: tasks.filter((t) => t.cohort_id === c.id) }));
+  const none = tasks.filter((t) => t.cohort_id == null || !known.has(t.cohort_id));
+  if (none.length > 0) out.push({ cohort: null, tasks: none });
+  return out;
+}
+
+/** «מכינת עלי» — a cohort's name as a sentence says it: its own name when it already starts with «מכינה»/«מכינת». */
+export function cohortTitle(name: string): string {
+  return /^מכינ[הת](\s|$)/.test(name) ? name : `מכינת ${name}`;
+}
+
+/** v23: the heading of a cohort's Saturday night — «מה על מכינת X לעשות במוצ״ש». */
+export function cohortPrepHeading(c: Pick<RotaCohort, "name">): string {
+  return `מה על ${cohortTitle(c.name)} לעשות במוצ״ש`;
+}
+
+/**
+ * v23 «לייצא במהירות מהאפליקציה למכינה מסוימת מה עליה לעשות» (the owner's words): one cohort's tasks as a text to paste
+ * into WhatsApp — the heading (and the week's label), then a line per task, numbered by its place in the cohort's list,
+ * «(בוצע)» after one done. Plain text: no phone ever (the guard refuses one in a task), nothing but the tasks.
+ */
+export function cohortPrepText(data: Pick<RotaData, "cohorts" | "prep">, cohortId: number, editionLabel?: string | null): string {
+  const c = data.cohorts.find((x) => x.id === cohortId);
+  if (!c) return "";
+  const tasks = prepByCohort(data).find((g) => g.cohort?.id === cohortId)?.tasks ?? [];
+  const head = `${cohortPrepHeading(c)}${editionLabel ? ` (שבוע וולוז'ין ${editionLabel})` : ""}:`;
+  const lines = tasks.length === 0 ? ["אין משימות."] : tasks.map((t, i) => `${i + 1}. ${t.text}${t.done ? " (בוצע)" : ""}`);
+  return [head, ...lines].join("\n");
+}
+
+/** v23: one cohort's page («הדפסה» beside its list): its tasks, numbered by their place in its list. */
+export function cohortPrepTable(data: Pick<RotaData, "cohorts" | "prep">, cohortId: number): Table {
+  const c = data.cohorts.find((x) => x.id === cohortId);
+  const tasks = prepByCohort(data).find((g) => g.cohort?.id === cohortId)?.tasks ?? [];
+  return {
+    name: c ? cohortPrepHeading(c) : SHEET.prep,
+    headers: ["#", "משימה", "בוצע"],
+    widths: [5, 70, 10],
+    rows: tasks.map((t, i) => [String(i + 1), t.text, t.done ? "בוצע" : ""]),
+  };
+}
+
+/** The Saturday-night tasks (v23: by cohort, each numbered by its place in its cohort's list — the shopping list is shoppingTable). */
 export function prepTable(data: RotaData): Table {
-  const code = codes(data);
   return {
     name: SHEET.prep,
-    headers: ["#", "משימה", "קבוצה", "בוצע"],
-    widths: [5, 60, 10, 10],
-    rows: prepInOrder(data, "task").map((t, i) => [String(i + 1), t.text, t.group_id != null ? (code.get(t.group_id) ?? "") : "", t.done ? "בוצע" : ""]),
+    headers: ["מכינה", "#", "משימה", "בוצע"],
+    widths: [24, 5, 60, 10],
+    rows: prepByCohort(data).flatMap((g) => g.tasks.map((t, i) => [g.cohort?.name ?? NO_COHORT, String(i + 1), t.text, t.done ? "בוצע" : ""])),
   };
 }
 
@@ -574,24 +642,72 @@ export interface MealCount {
   cohorts: RotaCohort[];
   /**
    * The cohorts not marked on campus in any shift of the week (presence_unknown): whether they eat here is not known —
-   * never assumed either way, so while one is left every number of every meal is TBD.
+   * never assumed either way, so while one is left every number of every meal is TBD (Ein Prat's staff aside).
    */
   unmarked: RotaCohort[];
   /** Their trainees and meals by diet, added up (dietsOf): TBD where a cohort's number is, and everywhere while `unmarked`. */
   counts: DietSplit;
+  /** v23: their own staff («צוות המכינות») by diet (staffDietsOf; `trainees` is how many): TBD as `counts` is. */
+  cohortStaff: DietSplit;
+  /**
+   * v23: Ein Prat's staff then — each name once (nameKey) of the staff shifts of the day whose hours overlap the meal (a
+   * cohort's whole staff is the cohort's, counted above). A suggestion («הצעה»): who is on shift is not who eats.
+   */
+  einPrat: string[];
+  /**
+   * v23: everyone — trainees, the cohorts' staff and Ein Prat's — by diet (`trainees` is the total). Ein Prat's diets
+   * are not known: they are counted as regular. TBD where a part is.
+   */
+  total: DietSplit;
 }
 
 const UNKNOWN: DietSplit = { trainees: null, veg_only: null, gf_only: null, both: null, regular: null };
+
+/** v23: the given cohorts' own staff by diet, added up (staffDietSplit of each) — a column TBD while one of them is. */
+export function staffDietsOf(cohorts: readonly Pick<RotaCohort, "staff" | "staff_diet_veg" | "staff_diet_gf" | "staff_diet_both">[]): DietSplit {
+  const parts = cohorts.map(staffDietSplit);
+  const add = (k: keyof DietSplit) => sumOrTbd(parts.map((p) => p[k]));
+  return { trainees: add("trainees"), veg_only: add("veg_only"), gf_only: add("gf_only"), both: add("both"), regular: add("regular") };
+}
+
+/** v23: two DietSplits added up, and `extra` people of no known diet as regular — TBD where either side is. */
+function addDiets(a: DietSplit, b: DietSplit, extra = 0): DietSplit {
+  const add = (x: number | null, y: number | null, plus = 0) => (x == null || y == null ? null : x + y + plus);
+  return {
+    trainees: add(a.trainees, b.trainees, extra), veg_only: add(a.veg_only, b.veg_only), gf_only: add(a.gf_only, b.gf_only), both: add(a.both, b.both),
+    regular: add(a.regular, b.regular, extra),
+  };
+}
+
+/**
+ * v23: Ein Prat's staff on a day between two minutes — every staff shift of a person (a team member or a name as typed;
+ * a cohort's whole staff is the cohort's own number) whose hours overlap [start, end), each name once (nameKey), in
+ * the order their shifts begin. The meals count them as a suggestion («הצעה»).
+ */
+export function einPratStaffAt(data: Pick<RotaData, "staff">, day: Day, start: number, end: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const s of staffInOrder(data)) {
+    if (s.day !== day || s.cohort_id != null || !s.name || !overlaps(s.start_min, s.end_min, start, end)) continue;
+    const key = nameKey(s.name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s.name);
+  }
+  return out;
+}
 
 /**
  * v20 «כמויות אוכל לכל יום» (the owner's words): per day, each meal — the grid's fixed rows whose label is a meal's
  * («ארוח», as the kitchen sheet finds them), active that day (rowActive: Sunday from the opening, Thursday to the close)
  * — with the cohorts marked on campus in the shift the meal starts in, and their trainees by diet: «צמחוני/טבעוני»
- * only, «ללא גלוטן» only, both, the regular rest (dietSplit — «מהם גם וגם» counted once). Trainees only: the staff and
- * the guests are not counted. Nothing is filled in: a cohort whose number is TBD makes the meal's sum TBD, and a cohort
- * not marked anywhere makes every meal TBD. A night meal (after midnight) is the night's, of the day before.
+ * only, «ללא גלוטן» only, both, the regular rest (dietSplit — «מהם גם וגם» counted once). v23 (the owner's «גם הוא צריך
+ * להספר בכמויות»): beside them the same cohorts' own staff (their own numbers and diets) and Ein Prat's staff on shift
+ * during the meal (einPratStaffAt — «הצעה», their diets unknown: counted as regular), and the total of the three by
+ * diet. Nothing is filled in: a cohort whose number is TBD makes the meal's sum TBD, and a cohort not marked anywhere
+ * makes every meal TBD. A night meal (after midnight) is the night's, of the day before.
  */
-export function mealCounts(data: Pick<RotaData, "cohorts" | "presence">, edition: RotaEdition, rows: readonly GridRow[]): MealCount[] {
+export function mealCounts(data: Pick<RotaData, "cohorts" | "presence"> & Partial<Pick<RotaData, "staff">>, edition: RotaEdition, rows: readonly GridRow[]): MealCount[] {
   const cohorts = cohortsInOrder(data);
   const unmarked = cohorts.filter((c) => !presenceMarked(data, c.id));
   const meals = [...rows].filter(isMeal).sort((a, b) => a.start_min - b.start_min || a.end_min - b.end_min || a.id - b.id);
@@ -601,7 +717,13 @@ export function mealCounts(data: Pick<RotaData, "cohorts" | "presence">, edition
       .map((r): MealCount => {
         const shift = shiftOfStart(edition, day, r.start_min);
         const here = cohorts.filter((c) => presentAt(data, c.id, day, shift));
-        return { day, start: r.start_min, end: r.end_min, label: r.label, shift, cohorts: here, unmarked, counts: unmarked.length > 0 ? UNKNOWN : dietsOf(here) };
+        const counts = unmarked.length > 0 ? UNKNOWN : dietsOf(here);
+        const cohortStaff = unmarked.length > 0 ? UNKNOWN : staffDietsOf(here);
+        const einPrat = einPratStaffAt({ staff: data.staff ?? [] }, day, r.start_min, r.end_min);
+        return {
+          day, start: r.start_min, end: r.end_min, label: r.label, shift, cohorts: here, unmarked, counts, cohortStaff, einPrat,
+          total: addDiets(counts, cohortStaff, einPrat.length),
+        };
       }),
   );
 }
@@ -621,48 +743,126 @@ export function mealCohorts(m: Pick<MealCount, "cohorts" | "unmarked">): string 
   return [here, open].filter(Boolean).join(" · ");
 }
 
-/** The headers of the food page's meals table (mealsTable), DIET_HEADERS after the trainees. */
-export const MEAL_HEADERS = ["יום", "ארוחה", "מכינות בקמפוס", "חניכים", ...DIET_HEADERS] as const;
+/** v23: Ein Prat's staff column's header — a suggestion, said in the header itself (the screen, the paper, the file). */
+export const EIN_PRAT_HEADER = "צוות עין פרת (הצעה)";
+
+/** The headers of the food page's meals table (mealsTable): v23 the three groups of people and their total, then DIET_HEADERS of the total. */
+export const MEAL_HEADERS = ["יום", "ארוחה", "מכינות בקמפוס", "חניכים", "צוות מכינות", EIN_PRAT_HEADER, "סה״כ", ...DIET_HEADERS] as const;
 
 /**
  * v20 «כמויות אוכל»: mealCounts as a table — a row per day × meal: the day, the meal and its hours, the cohorts
- * counted, the trainees, the four meal columns (TBD where unknown). /print/rota's food page, the xlsx's «אוכל» and the
- * cohorts page («קבוצות ומכינות») draw these rows.
+ * counted, the trainees, v23 the cohorts' staff, Ein Prat's staff («הצעה»), the total, and the four meal columns of the
+ * total (TBD where unknown; Ein Prat's staff as regular). /print/rota's food page, the xlsx's «אוכל» and the cohorts page
+ * («מכינות») draw these rows.
  */
-export function mealsTable(data: Pick<RotaData, "cohorts" | "presence">, edition: RotaEdition & Partial<Pick<Edition, "start_date">>, rows: readonly GridRow[]): Table {
+export function mealsTable(
+  data: Pick<RotaData, "cohorts" | "presence"> & Partial<Pick<RotaData, "staff">>,
+  edition: RotaEdition & Partial<Pick<Edition, "start_date">>,
+  rows: readonly GridRow[],
+): Table {
   return {
     name: SHEET.food,
     headers: [...MEAL_HEADERS],
-    widths: [16, 36, 36, 9, 14, 14, 10, 10],
+    widths: [16, 34, 34, 9, 10, 12, 9, 14, 14, 10, 10],
     landscape: true,
     rows: mealCounts(data, edition, rows).map((m) => [
       mealDay(edition, m),
       `${m.label || "TBD"} ${LRM}${fmtRange(m.start, m.end)}`,
       mealCohorts(m),
       num(m.counts.trainees),
-      ...dietCells(m.counts),
+      num(m.cohortStaff.trainees),
+      String(m.einPrat.length),
+      num(m.total.trainees),
+      ...dietCells(m.total),
     ]),
   };
 }
 
 /**
- * Per cohort, trainees only («חניכים בלבד» — the staff and guests are not counted): its trainees (v20: its own field;
- * TBD while unknown) and its meals by diet (dietSplit — «צמחוני/טבעוני» only, «ללא גלוטן» only, both, regular); a last
- * row adds them up (TBD while one of them is). Who is on campus when is mealsTable's.
+ * Per cohort (v23: its trainees AND its own staff — Ein Prat's staff are per meal, mealsTable's): its trainees (v20: its
+ * own field; TBD while unknown), its staff, the two together, and their meals by diet (dietSplit of each, added —
+ * «צמחוני/טבעוני» only, «ללא גלוטן» only, both, regular); a last row adds them up (TBD while one of them is). Who is on
+ * campus when is mealsTable's.
  */
 export function foodTable(data: Pick<RotaData, "cohorts">): Table {
   const cohorts = cohortsInOrder(data);
-  const rows = cohorts.map((c) => [c.name, num(cohortTotal(data, c.id)), ...dietCells(dietSplit(c))]);
-  if (cohorts.length) {
-    const all = dietsOf(cohorts);
-    rows.push(["סה״כ", num(all.trainees), ...dietCells(all)]);
-  }
+  const row = (name: string, trainees: DietSplit, staff: DietSplit) => {
+    const both = addDiets(trainees, staff);
+    return [name, num(trainees.trainees), num(staff.trainees), num(both.trainees), ...dietCells(both)];
+  };
+  const rows = cohorts.map((c) => row(c.name, dietSplit(c), staffDietSplit(c)));
+  if (cohorts.length) rows.push(row("סה״כ", dietsOf(cohorts), staffDietsOf(cohorts)));
   return {
     name: SHEET.foodCohorts,
-    headers: ["מכינה (חניכים בלבד)", "חניכים", ...DIET_HEADERS],
-    widths: [28, 9, 16, 16, 10, 10],
+    headers: ["מכינה", "חניכים", "צוות המכינה", "יחד", ...DIET_HEADERS],
+    widths: [28, 9, 12, 9, 16, 16, 10, 10],
     rows,
   };
+}
+
+// ------------------------------------------------------------------ לינה
+
+/** v23: one night of the week — the night shift of a day the week has (rotaSlots), «ליל ראשון–שני». */
+export interface LodgingNight {
+  day: Day;
+  label: string;
+  /** Each cohort marked on campus that night, its staff who need lodging (null = TBD). */
+  rows: { cohort: RotaCohort; men: number | null; women: number | null }[];
+  /** The night's sums — TBD while one cohort's number is, or while a cohort is marked nowhere at all. */
+  men: number | null;
+  women: number | null;
+}
+
+/** «ליל ראשון–שני»; Thursday's night (when the week has it) «ליל חמישי». */
+export function nightName(day: Day): string {
+  return nightLabel(day, 1440) ?? `ליל ${DAY_NAMES[day]}`;
+}
+
+/**
+ * v23 «בנים בנות שזקוקים ללינה» (the owner's words): every night of the week (a night shift the week has), the cohorts
+ * marked on campus in it and their own staff who need lodging — men and women (staff_lodge_m / _f) — and the night's
+ * sums. Ein Prat's staff need none («צוות שיש פה יש לו מקום לישון»), and the trainees are not counted here. Nothing is
+ * filled in: a cohort's number TBD makes the night's sum TBD, and a cohort marked nowhere makes every night's sums TBD
+ * (mealCounts' rule).
+ */
+export function lodgingNights(data: Pick<RotaData, "cohorts" | "presence">, edition: RotaEdition): LodgingNight[] {
+  const cohorts = cohortsInOrder(data);
+  const unmarked = cohorts.some((c) => !presenceMarked(data, c.id));
+  return rotaSlots(edition)
+    .filter((s) => s.shift === 2)
+    .map(({ day }): LodgingNight => {
+      const here = cohorts.filter((c) => presentAt(data, c.id, day, 2));
+      const rows = here.map((c) => ({ cohort: c, men: c.staff_lodge_m ?? null, women: c.staff_lodge_f ?? null }));
+      return {
+        day,
+        label: nightName(day),
+        rows,
+        men: unmarked ? null : sumOrTbd(rows.map((r) => r.men)),
+        women: unmarked ? null : sumOrTbd(rows.map((r) => r.women)),
+      };
+    });
+}
+
+/**
+ * v23 «לינה»: lodgingNights as a table — per night a row per cohort on campus (its men, its women, the two), then the
+ * night's «סה״כ» (a band); «אין מכינות בקמפוס» for a night with none. /print/rota's lodging page, the xlsx's «לינה» and
+ * the cohorts page draw these rows.
+ */
+export function lodgingTable(data: Pick<RotaData, "cohorts" | "presence">, edition: RotaEdition): Table {
+  const unmarked = cohortsInOrder(data).filter((c) => !presenceMarked(data, c.id));
+  const rows: string[][] = [];
+  const fills: (string | null)[] = [];
+  const both = (m: number | null, f: number | null) => num(m == null || f == null ? null : m + f);
+  for (const n of lodgingNights(data, edition)) {
+    for (const r of n.rows) {
+      rows.push([n.label, r.cohort.name, num(r.men), num(r.women), both(r.men, r.women)]);
+      fills.push(null);
+    }
+    const open = unmarked.length > 0 ? `סה״כ (לא סומן מתי בקמפוס: ${unmarked.map((c) => c.name).join(", ")})` : n.rows.length === 0 ? "אין מכינות בקמפוס" : "סה״כ";
+    rows.push([n.label, open, num(n.men), num(n.women), both(n.men, n.women)]);
+    fills.push(BAND_FILL);
+  }
+  return { name: SHEET.lodging, headers: ["לילה", "מכינה", "גברים", "נשים", "יחד"], widths: [16, 40, 9, 9, 9], rows, fills };
 }
 
 // ------------------------------------------------------------------ מי בקמפוס
@@ -715,7 +915,7 @@ export interface RotaWorkbookInput {
   kitchenDuty?: number | null;
 }
 
-/** Every page as a sheet, for «הורדת xlsx (כל הגיליונות)»: the board, a schedule per group, a sheet per day, the kitchen, the heads, the staff, מוצ״ש and its shopping list, the food (v20: per meal, then per cohort), on campus, the loads. */
+/** Every page as a sheet, for «הורדת xlsx (כל הגיליונות)»: the board, a schedule per group, a sheet per day, the kitchen, the heads, the staff, מוצ״ש and its shopping list, the food (v20: per meal, then per cohort), the lodging (v23), on campus, the loads. */
 export function rotaWorkbook({ week, data, phones, kitchenDuty }: RotaWorkbookInput): Table[] {
   const e = week.edition;
   const kitchen = kitchenDuty === undefined ? kitchenDutyId(data) : kitchenDuty;
@@ -730,6 +930,7 @@ export function rotaWorkbook({ week, data, phones, kitchenDuty }: RotaWorkbookIn
     shoppingTable(data),
     mealsTable(data, e, week.rows),
     foodTable(data),
+    lodgingTable(data, e),
     campusTable(data, e),
     loadsTable(data, e),
   ];

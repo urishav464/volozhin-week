@@ -268,7 +268,7 @@ the heading the paragraph names.
   `GroupSheet.tsx` an A4 landscape page per group). Builders `src/exports/rota.ts` (`groupSchedule` takes the public schedule (and
   the closed cells' times), the rows, one group, the duties and its assignments — no Week, no phone: a future `/g` link would be anon's seventh function
   and waits; `rotaWorkbook` a sheet per page, «מוצ״ש» in gershayim). `start_edition` carries the duties, the preparations and
-  the shifts; archive `format_version` 5, 6 since v19, 7 since v20 (`rota.json` without phones; `rota_head_phones` only in the personal-data file).
+  the shifts; archive `format_version` 5, 6 since v19, 7 since v20, 8 since v23 (`rota.json` without phones; `rota_head_phones` only in the personal-data file).
   Shared cases on SQL and the demo: `src/testing/rotaCases.ts`. DECISIONS «תורנויות — גרסה 16». The week's fourth lens
   «תורנויות» (8.11, `src/grid/rotaLens.ts` → `RotaWeek.tsx`) draws the duties alone — `load_rota` only while it is on, never
   the phones; a shift links to `/logistics/rota` (the edition's logistics and admins) or `/print/rota` (DECISIONS «עדשת התורנויות…»).
@@ -594,7 +594,24 @@ the heading the paragraph names.
   `?as=logistics_staff` (`DEMO_LOGISTICS_STAFF`, member 6, `DemoOptions.logisticsStaff`). Tests: `tests/sql/v22.test.ts`,
   `tests/parity/scenariosV22.ts`, `src/data/roles.test.ts`, `src/domain/approvals.test.ts`, e2e `approvals.spec.ts`,
   `settings.spec.ts`, `logistics-home.spec.ts`; CONTRACT «v22». DECISIONS «גרסה 22».
-- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
+- **The cohorts' staff, lodging and Saturday night by cohort (schema v23, 15.12):** `rota_cohorts` gains `staff`,
+  `staff_diet_veg`, `staff_diet_gf`, `staff_diet_both`, `staff_lodge_m`, `staff_lodge_f` (null = TBD; optional on
+  `RotaCohort`, `staffCountsOf`), held by the guard after the trainees' rule — `checkStaffCounts` ≡ it
+  (`rota_staff_diets_exceed`, `rota_lodging_exceed`; `cleanCohortFields` checks the ten ranges first); the cohort form's
+  «צוות המכինה» fieldset, its line `staffNumbersText` (`rota/cohorts.ts`). **Meals:** `mealCounts` adds `cohortStaff`
+  (`staffDietsOf`, `staffDietSplit` in `src/domain/rota.ts`), `einPrat` (`einPratStaffAt`: a person's staff shifts
+  overlapping the meal, each name once — «הצעה», `EIN_PRAT_HEADER`) and `total` (Ein Prat's as regular); `mealsTable` and
+  `foodTable` (trainees + the cohort's staff) draw them. **Lodging:** `lodgingNights` / `lodgingTable` (sheet «לינה»: a
+  night shift × the cohorts on campus, men, women, a «סה״כ» band) — on the cohorts page (`Lodging`, folded on a phone),
+  `/print/rota?view=lodging` and the xlsx. **Saturday night:** `rota_prep_tasks.cohort_id` replaced `group_id` (each task
+  moved to its group's cohort, once; the guard clears an item's; `on delete set null`); `addPrepTasks(e, rows, kind,
+  cohortId)`; `prepByCohort`, `cohortPrepText` («מה על מכינת X לעשות במוצ״ש», WhatsApp-ready; `cohortTitle`),
+  `cohortPrepTable` (`/print/rota?view=prep&cohort=…`, `cohortPrintPath`); `PrepTasks.tsx` draws a list per cohort with
+  «העתקה» (clipboard, the text shown to copy by hand when it fails) and «הדפסה», a task's «מכינה» select, and the paste
+  into a cohort. `start_edition` carries a task's cohort by its letter (the cohorts inserted first). Tests: the shared
+  cases (`src/testing/rotaCases.ts`, `addPrepFor`, `setPrepCohort`), `tests/sql/rota.test.ts`, `upgrade.test.ts` from v22
+  (`f9e49f2`), `src/exports/rota.test.ts`, e2e `rota.spec.ts`. CONTRACT «v23», DECISIONS «גרסה 23».
+- **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties
   and the staff, `useTransports` for the transports and only when `maySeeTransports` (v22; `mayDecide` before — else `NOT_HERE`, «לא זמין במחזור הזה»).

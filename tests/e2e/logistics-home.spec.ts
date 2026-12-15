@@ -344,7 +344,7 @@ function rotaOf(): RotaData {
     cohortDuties: [],
     assignments: [],
     staff: [],
-    prep: [{ id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", group_id: null, done: true, sort: 1, kind: "task", qty: null }],
+    prep: [{ id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", cohort_id: null, done: true, sort: 1, kind: "task", qty: null }],
   };
 }
 
