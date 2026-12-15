@@ -34,6 +34,8 @@ test.describe("demo build — an admin", () => {
     // v22: «צוות לוגיסטיקה» beside «צוות לוגיסטי» (one letter apart: the names are exact), a line saying what it is
     await expect(page.getByRole("radio", { name: "צוות לוגיסטיקה", exact: true })).toBeVisible();
     await expect(page.getByText("צוות לוגיסטיקה: אנשי הצוות שמנהלים את הלוגיסטיקה.", { exact: false })).toBeVisible();
+    // the review: the line names the global admin, who decides too
+    await expect(page.getByText("ורק הם — והמדריך/ה של כל המחזורים — מאשרים תשלומים והסעות.", { exact: false })).toBeVisible();
     await page.getByRole("radio", { name: "צוות לוגיסטי", exact: true }).check();
     await page.getByRole("button", { name: "הוספה לצוות" }).click();
     await expect(toast(page, "חבר/ת צוות לדוגמה נוסף/ה לצוות")).toBeVisible();

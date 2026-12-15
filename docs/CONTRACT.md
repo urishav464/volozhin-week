@@ -456,18 +456,19 @@ lesson's transport details (and so does `reopen_lesson`: they were the speaker's
 ### `decidePayments(items[{lesson, version}], decision, note)` — `decide_payments` → `void`
 
 **Who (v22; v18–v21 an edition's admin or logistics member as well; a global admin only before v18):** a global
-admin, in any edition — or, lesson by lesson, a **«צוות לוגיסטיקה» member (`logistics_staff`) of that lesson's own
-edition** while the edition is `real` and not `archived`. An edition's admins and its logistics trainees see the
+admin, in any edition — or, lesson by lesson, a member whose **own row of that lesson's edition** (`members.edition_id`
+= it, active) is **«צוות לוגיסטיקה»** (`logistics_staff`) while the edition is `real` and not `archived`. Never an
+all-editions row, and never `app.my_role` (which prefers one): a staff row is per edition. An edition's admins and its logistics trainees see the
 requests (the Week, and the transports' read) and decide none. Until the transports are logistics' own, the transport
 asked with a payment is approved by the same decision. One approval is enough; nothing asks for a second. In this order:
 1. no active membership at all → `not_member`;
-2. not a global admin, and no active member row of the caller's with role `logistics_staff` (content, logistics, an
-   edition's admin) → `forbidden`, whatever else is asked — nothing, a bad word, a stale version;
-3. decision (`bad_value`); `p_lessons` and `p_versions` of one length (`bad_value`); the note;
-4. each item in ascending (lesson, version) order, all or nothing: the lesson missing → `stale`;
-   the caller not a global admin and not `logistics_staff` **of this lesson's edition** (`app.my_role`), or that
-   edition a practice, demo, archive or archived one → `forbidden` (so the staff of another edition, and an
-   archived edition's own «צוות לוגיסטיקה», are refused here); then the lesson at another version, not
+2. decision (`bad_value`); `p_lessons` and `p_versions` of one length (`bad_value`); the note — for every member alike:
+   there is no gate before the lessons (the v22 review), so a member's empty batch is nothing (`ok`);
+3. each item in ascending (lesson, version) order, all or nothing: the lesson missing → `stale`;
+   the caller not a global admin and with no active `logistics_staff` row **of this lesson's edition**, or that
+   edition a practice, demo, archive or archived one → `forbidden` (so content, logistics, an edition's admin, the
+   staff of another edition, an all-editions staff row, and an archived edition's own «צוות לוגיסטיקה», are refused
+   here); then the lesson at another version, not
    `pending`, or not `closed` → `stale` (the queue on screen is out of date; an amount changed since
    is never approved unseen; a draft's request is no one's — `reopen_lesson` clears it, so only a
    hand edit leaves one).
@@ -2459,7 +2460,7 @@ table, no new function a browser may call. Where this section and an earlier one
 |---|---|---|
 | `members.role` | `admin`, `content`, `logistics`, **`logistics_staff`** — the check `members_role_check`, replaced by name on a v21 database (once) | three roles |
 | every rule that asks «logistics?» | either logistics role: `app.is_logistics_role(role)` in the definer functions (`require_editor`, `require_logistics`, `require_kk_registrar`, `source_refusal`, `may_see_transport`, `may_write_rota`, `may_see_rota_contacts`, `save_lesson_review`, `edition_returning`); written out (`in ('logistics', 'logistics_staff')`) in the policies — the roster's three, `share_links_read` — and the invoker predicate `app.may_see_cohort_contacts`, which the browser's role runs and which may not execute the helper | `'logistics'` |
-| `decide_payments` | a global admin; or `logistics_staff` of the lesson's own real, live edition (above) | v18–v21: an edition's admin or logistics member |
+| `decide_payments` | a global admin; or a `logistics_staff` row of the lesson's own real, live edition — the row of that edition, never an all-editions one or `app.my_role`'s answer; no gate before the lessons (above) | v18–v21: an edition's admin or logistics member |
 | `members` writes (RLS `members_admin_write`) | a global admin any row; an edition's admin its **content and logistics** rows — never an admin's, and never a `logistics_staff` row, nor makes anyone one (`42501` → `forbidden`) | an edition's admin: every non-admin row |
 
 `app.is_logistics_role(p_role text) → boolean` is `language sql immutable`, its search_path pinned, executable by no API
@@ -2468,12 +2469,14 @@ beside it, so no rule can treat the two apart by accident; and runs some forty o
 a `logistics_staff` member of a live, a practice, an archived and an imported-archive edition, the answers equal.
 
 **The twins.** `src/data/engine.ts` (`Actor.role` takes `logistics_staff`; every role test `isLogisticsRole`;
-`decidePayments`: `forbidden` at once for anyone but a global admin or `logistics_staff`) behind DemoPort; `DemoSettings`
+`decidePayments` asks `Actor.editionRole` — the role of the member's row of the edition, when `role`, app.my_role's
+answer, is another row's — and refuses at the lesson, as the SQL) behind DemoPort; `DemoSettings`
 (`mayManage` with `GLOBAL_ONLY_ROLES`, the roster's rules with `isLogisticsRole`); `DemoRota`. Parity:
 `tests/parity/scenariosV22.ts` and the v18 scenarios moved to the new rule, every step pinned. The browser: `isLogisticsRole`
 (`src/data/types.ts`) wherever a role is compared to logistics (`src/data/roles.test.ts` fails on a comparison by hand);
 the persona `logistics` (`personaOf`), «לוגיסטיקה» (`handlesLogistics`), the header's label (`topRole`, `ROLE_LABEL`);
-`mayDecide` — the buttons on «אישורים», the transport board and the lesson page, and the badge (`approvalsBadge`) — and
+`mayDecide` (on `actorIn`'s `editionRole`: the membership whose `edition_id` is the edition's) — the buttons on
+«אישורים», the transport board and the lesson page, and the badge (`approvalsBadge`) — and
 `maySeeTransports`, the one transports read of the board, the logistics home and «השבוע» (the reading staff are not the
 deciding staff any more); a viewer with no buttons reads one line who decides (`decideNote`). «הגדרות ← צוות» offers
 «צוות לוגיסטיקה» to a global admin alone. The demo: `?as=logistics_staff` — the logistics demo, signed in as its

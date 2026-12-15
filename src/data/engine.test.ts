@@ -1048,13 +1048,29 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     expect(as(STAFF).sourceRefusal(`${w.edition.id}/${id}/00000000-0000-4000-8000-000000000000-a.pdf`)).toBe("forbidden");
   });
 
-  it("approvals refuse in order: anyone but «צוות לוגיסטיקה» at once; a bad decision or note; then, lesson by lesson, a missing one, the edition, the version", () => {
+  it("the review: the decision asks the member's row OF the edition (editionRole) — an all-editions staff row decides nothing; the edition's staff row decides, whatever app.my_role says", () => {
+    const { l, as, decide } = closedByMe();
+    // an all-editions «צוות לוגיסטיקה» row only: app.my_role says logistics_staff, the edition has no row of theirs
+    const everywhere: Actor = { memberId: 11, role: "logistics_staff", editionRole: null };
+    expect(code(() => decide("approved", everywhere))).toBe("forbidden");
+    expect(code(() => as(everywhere).decidePayments([], "approved"))).toBe("ok");
+    // the other way round — a staff row everywhere, a content row here: not theirs to decide here
+    expect(code(() => decide("rejected", { memberId: 13, role: "logistics_staff", editionRole: "content" }))).toBe("forbidden");
+    // an all-editions content row (app.my_role's answer) and this edition's staff row: decides here, as that row
+    const mixed: Actor = { memberId: 12, role: "content", editionRole: "logistics_staff" };
+    decide("approved", mixed);
+    expect(l()).toMatchObject({ approval: "approved", approved_by: 12 });
+  });
+
+  it("approvals refuse in order (the review: no gate before the lessons): a bad decision or note; then, lesson by lesson, a missing one, who and the edition, the version", () => {
     const { e, id, l, as } = closedByMe();
     const item = () => [{ lesson_id: id, version: l().version }];
-    for (const actor of [ME, LOGISTICS, ADMIN]) {
-      expect(code(() => as(actor).decidePayments(item(), "maybe" as never)), actor.role).toBe("forbidden"); // who before the decision
-      expect(code(() => as(actor).decidePayments([], "approved")), actor.role).toBe("forbidden"); // not even nothing
+    for (const actor of [ME, LOGISTICS, ADMIN, STAFF]) {
+      expect(code(() => as(actor).decidePayments(item(), "maybe" as never)), actor.role).toBe("bad_value"); // the word first
+      expect(code(() => as(actor).decidePayments([], "approved")), actor.role).toBe("ok"); // nothing to decide: nothing
+      expect(code(() => as(actor).decidePayments([{ lesson_id: 9999, version: 1 }], "approved")), actor.role).toBe("stale");
     }
+    for (const actor of [ME, LOGISTICS, ADMIN]) expect(code(() => as(actor).decidePayments([{ lesson_id: id, version: l().version - 1 }], "approved")), actor.role).toBe("forbidden"); // who, before the version
     expect(code(() => as(STAFF).decidePayments(item(), "maybe" as never))).toBe("bad_value");
     expect(code(() => as(STAFF).decidePayments(item(), "approved", "א".repeat(301)))).toBe("bad_value");
     expect(code(() => as(STAFF).decidePayments([{ lesson_id: 9999, version: 1 }], "approved"))).toBe("stale");

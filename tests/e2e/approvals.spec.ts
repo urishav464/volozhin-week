@@ -253,7 +253,7 @@ test.describe("demo build — logistics", () => {
     // v22: the request to read — no approve, no refuse, no batch — and who decides it
     await expect(request(page, "מרצה 04").getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("button")).toHaveCount(0);
-    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     // vetting is the instructor's: not a section, not a count
     await expect(page.locator("#vetting")).toHaveCount(0);
     await expect(page.locator("[data-vetting-count]")).toHaveCount(0);
@@ -276,7 +276,7 @@ test.describe("demo build — logistics", () => {
     await expect(pending).toHaveAttribute("data-state", "pending");
     await expect(pending.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
     await expect(pending.getByRole("button", { name: /^(אישור|דחייה)/ })).toHaveCount(0);
-    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
 
     await page.goto(`${demoUrl()}/?as=logistics_staff`);
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics$`)); // the logistics persona: their home
@@ -916,14 +916,14 @@ test.describe("mock build", () => {
     await expect(badge(page)).toHaveAccessibleName("אישורים"); // v18–v21: the two requests; v22: nothing this viewer decides
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(2);
     await expect(requestsList(page).getByRole("button")).toHaveCount(0);
-    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     await expect(page.locator("#vetting")).toHaveCount(0);
     await expect(page.locator("[data-vetting-count]")).toHaveText("מרצה אחד/ת שהסכים/ה מחכה לאישור המדריך/ה.");
     await expect(page.getByRole("button", { name: /^אישור מרצה/ })).toHaveCount(0);
     // the lesson page: the request to read, no decision, the line who decides
     await page.goto(`${mockUrl()}/lesson/${lessonAt(1, 510)}?step=pay`);
     const pay = page.locator('[data-page-step="pay"]');
-    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
     for (const fn of ["vet_speakers", "decide_payments"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
@@ -939,13 +939,13 @@ test.describe("mock build", () => {
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(2);
     await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "סימון כל הבקשות" })).toHaveCount(0);
-    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     // the board: the pending row to read, no decision; an approved one's driver — theirs, as before
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=1`);
     const monday = boardRow(page, lessonAt(1, 510));
     await expect(monday).toHaveAttribute("data-state", "pending");
     await expect(monday.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
-    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
     const wednesday = boardRow(page, lessonAt(3, 600));
     await wednesday.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
@@ -958,7 +958,7 @@ test.describe("mock build", () => {
     const pay = page.locator('[data-page-step="pay"]');
     await expect(pay.getByRole("group", { name: "פרטי ההסעה" })).toContainText("את הנהג/ת קובעים אחרי האישור.");
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
-    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה.");
+    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     tokens(sb, session.access_token, ["set_transport_driver", "get_transports_for"]);
     for (const fn of ["decide_payments", "set_transport_request", "set_transport_details", "set_payment", "vet_speakers"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });

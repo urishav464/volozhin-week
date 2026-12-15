@@ -52,4 +52,24 @@ export const V22: Record<string, Step[]> = {
     { as: "S", escort: [1, 510], trainee: "חניך לדוגמה", selfIntro: false, is: "archived" },
     { as: "S", readTransports: true, is: "none" },
   ],
+
+  // the review: decide_payments asks the member's row OF the lesson's edition — never app.my_role, which prefers an
+  // all-editions row: SA's one row is an all-editions staff row (decides nowhere); M has an all-editions content row
+  // and this edition's staff row (decides here, as M's row here; everything else as content, app.my_role's answer)
+  "v22 the review: a staff row is the edition's own — an all-editions «צוות לוגיסטיקה» row decides nothing; the edition's staff row decides, whatever all-editions row the person has": [
+    { as: "A", propose: "אלפא", cell: [1, 510, 600], is: "ok" },
+    { as: "A", close: "אלפא", at: [1, 510], is: "ok" },
+    { as: "A", pay: [1, 510], amount: 300, transport: "one_way", is: "ok" },
+    { as: "SA", decide: [[1, 510]], decision: "approved", is: "forbidden" },
+    { as: "SA", decide: [], decision: "approved", is: "ok" },
+    { as: "SA", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
+    { as: "M", decide: [[1, 510]], decision: "approved", note: "אושר (נתון לדוגמה)", is: "ok" }, // approved_by: M's row here
+    { as: "M", decide: [[1, 510]], decision: "rejected", is: "stale" },
+    { as: "SA", paid: [1, 510], value: true, is: "ok" }, // a logistics role everywhere (app.my_role): «שולם» is theirs
+    { as: "M", paid: [1, 510], value: false, is: "forbidden" }, // app.my_role: content — «שולם» is not
+    { as: "A", pay: [1, 510], amount: 300, transport: "round_trip", is: "ok" }, // the transport changed: it waits again
+    { archive: true },
+    { as: "M", decide: [[1, 510]], decision: "approved", is: "forbidden" },
+    { as: "admin", decide: [[1, 510]], decision: "approved", is: "ok" },
+  ],
 };

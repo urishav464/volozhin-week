@@ -85,7 +85,7 @@ describe("markdown-lite", () => {
     expect(pay).not.toContain("המדריך/ה מאשר/ת");
     // v22: the role, where everyone reads who signs in as what; who approves, where the requests are
     expect(intro(guide, "כניסה").join("\n")).toContain("**צוות לוגיסטיקה** (אנשי הצוות שמנהלים את הלוגיסטיקה");
-    expect(intro(guide, "אישורים").join("\n")).toContain("«את הבקשות מאשרים צוות לוגיסטיקה»");
+    expect(intro(guide, "אישורים").join("\n")).toContain("«את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים»");
     expect(guide).not.toContain("של צוות המחזור או של הצוות הלוגיסטי");
     // the header as each persona sees it (since phase 5 in each persona's own intro), and the pages that replaced the
     // old sheet and «המרצים שלי»

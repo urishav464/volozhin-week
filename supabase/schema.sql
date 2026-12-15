@@ -2621,7 +2621,7 @@ create or replace function public.set_availability_ranges(
 --                         transport → approval 'pending'; nothing asked → 'none'
 --   decide_payments       a global admin approves or rejects — one or a batch,
 --                         each at the version they saw, with a note; since v22
---                         a «צוות לוגיסטיקה» member of the lesson's own (real,
+--                         a «צוות לוגיסטיקה» row of the lesson's own (real,
 --                         live) edition as well — one approval is enough
 --   mark_confirm_sent     «סומן כנשלח»: confirm_sent_at/by, clears needs_reconfirm
 --   set_escort            any editor: a roster trainee, self_intro, a note
@@ -2918,13 +2918,17 @@ create or replace function public.set_payment(p_lesson bigint, p_version integer
 
 -- The decision on a request: one lesson or a batch, each at the version on the
 -- screen (an amount changed since is `stale`, never approved unseen). All or nothing.
--- Who (v22): a global admin, as before — or, lesson by lesson, a «צוות לוגיסטיקה»
--- member (logistics_staff) of that lesson's own edition while it is real and not
--- archived. One approval is enough; approved_by is the caller's member row for
--- that edition. Anyone else — the edition's admins and its logistics trainees
--- (who decided from v18 to v21), content, another edition's staff: forbidden,
--- the role before anything else is read. Until the transports are logistics' own,
--- the transport asked with a payment is approved by the same decision.
+-- Who (v22): a global admin, as before — or, lesson by lesson, a member whose own
+-- row OF that lesson's edition (members.edition_id = it — never an all-editions
+-- row, never app.my_role, which prefers one) is «צוות לוגיסטיקה»
+-- (logistics_staff), while the edition is real and not archived. One approval is
+-- enough; approved_by is the caller's member row for that edition. Anyone else —
+-- the edition's admins and its logistics trainees (who decided from v18 to v21),
+-- content, another edition's staff, an all-editions staff row: forbidden at the
+-- lesson. No gate before the lessons (the review): a member's empty batch is
+-- nothing, a bad word `bad_value` — what the browser and the engine say too.
+-- Until the transports are logistics' own, the transport asked with a payment is
+-- approved by the same decision.
 create or replace function public.decide_payments(p_lessons bigint[], p_versions integer[], p_decision text, p_note text default null)
   returns void
   language plpgsql security definer set search_path = ''
@@ -2938,10 +2942,6 @@ create or replace function public.decide_payments(p_lessons bigint[], p_versions
   begin
     if not app.is_member() then perform app.refuse('not_member'); end if;
     v_global := app.is_global_admin();
-    if not v_global and not exists (select 1 from public.members m
-                                     where m.active and m.email = app.my_email() and m.role = 'logistics_staff') then
-      perform app.refuse('forbidden');
-    end if;
     if p_decision is null or p_decision not in ('approved', 'rejected')
        or coalesce(cardinality(p_lessons), 0) <> coalesce(cardinality(p_versions), 0) then
       perform app.refuse('bad_value');
@@ -2950,7 +2950,9 @@ create or replace function public.decide_payments(p_lessons bigint[], p_versions
     for x in select u.l, u.v from unnest(coalesce(p_lessons, '{}'), coalesce(p_versions, '{}')) as u(l, v) order by u.l, u.v loop
       select * into v_l from public.lessons where id = x.l for update;
       if v_l.id is null then perform app.refuse('stale'); end if;
-      if not v_global and not (coalesce(app.my_role(v_l.edition_id) = 'logistics_staff', false)
+      if not v_global and not (exists (select 1 from public.members m
+                                        where m.active and m.email = app.my_email() and m.role = 'logistics_staff'
+                                          and m.edition_id = v_l.edition_id)
                                and exists (select 1 from public.editions e
                                             where e.id = v_l.edition_id and e.kind = 'real' and e.status <> 'archived')) then
         perform app.refuse('forbidden');

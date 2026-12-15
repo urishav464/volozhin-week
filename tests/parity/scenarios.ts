@@ -1785,16 +1785,17 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "B", close: "בטא", at: [1, 600] },
     { as: "A", pay: [1, 510], amount: 500, transport: "round_trip" },
     { as: "B", pay: [1, 600], amount: null, transport: "one_way" },
-    // a trainee, a logistics trainee, the edition's admin never decide — whatever is asked: the role comes first
+    // a trainee, a logistics trainee, the edition's admin decide no lesson — the answer is the lessons' (the review: no
+    // gate before them): nothing is nothing, a bad word is bad_value, a lesson not there stale, one there forbidden
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // their own request
-    { as: "B", decide: [[1, 510]], decision: "maybe", is: "forbidden" },
-    { as: "A", decide: [], decision: "approved", is: "forbidden" }, // not even nothing
-    { as: "A", decide: [[4, 510]], decision: "approved", is: "forbidden" },
+    { as: "B", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
+    { as: "A", decide: [], decision: "approved", is: "ok" }, // nothing to decide: nothing
+    { as: "A", decide: [[4, 510]], decision: "approved", is: "stale" },
     { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" },
-    { as: "L", decide: [[1, 510]], decision: "maybe", is: "forbidden" },
-    { as: "L", decide: [], decision: "approved", is: "forbidden" },
+    { as: "L", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
+    { as: "L", decide: [], decision: "approved", is: "ok" },
     { as: "E", decide: [[1, 510]], decision: "rejected", is: "forbidden" },
-    { as: "E", decide: [[4, 510]], decision: "approved", is: "forbidden" },
+    { as: "E", decide: [[4, 510]], decision: "approved", is: "stale" },
     // «צוות לוגיסטיקה»: the instructor's rules, one by one
     { as: "S", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
     { as: "S", decide: [[1, 510]], decision: "approved", staleBy: 1, is: "stale" }, // changed since the queue was read

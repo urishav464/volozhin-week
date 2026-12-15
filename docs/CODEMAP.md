@@ -586,8 +586,9 @@ the heading the paragraph names.
   helper is no API role's), `isLogisticsRole` everywhere in `src` — `src/data/roles.test.ts` fails on a role compared to
   `"logistics"` by hand, `tests/sql/v22.test.ts` on a `'logistics'` with no `'logistics_staff'` beside it. The persona is
   `logistics` (`personaOf`), the header's label «צוות לוגיסטיקה» (`ROLE_LABEL`, `topRole`). `decide_payments` ≡
-  `Engine.decidePayments` ≡ `mayDecide` (`src/domain/approvals.ts`: a global admin; `logistics_staff` of a real live
-  edition); reading the edition's transports is `maySeeTransports` — the board, the logistics home (`TasksInput.seesTransports`)
+  `Engine.decidePayments` ≡ `mayDecide` (`src/domain/approvals.ts`: a global admin; a `logistics_staff` row OF the
+  lesson's real live edition — never an all-editions row or `app.my_role`'s answer: `Actor.editionRole` in the engine
+  and in `actorIn`; no gate before the lessons); reading the edition's transports is `maySeeTransports` — the board, the logistics home (`TasksInput.seesTransports`)
   and «השבוע ← הסעות» ask it, not `mayDecide`; a viewer with no buttons reads `decideNote`. Only a global admin names one:
   `members_admin_write` ≡ `GLOBAL_ONLY_ROLES` (`DemoSettings.mayManage`, TeamTab's `RoleField` and `manageable`). The demo:
   `?as=logistics_staff` (`DEMO_LOGISTICS_STAFF`, member 6, `DemoOptions.logisticsStaff`). Tests: `tests/sql/v22.test.ts`,

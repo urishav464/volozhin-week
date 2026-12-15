@@ -250,15 +250,17 @@ describe("from placement to arrival", () => {
     await as(db, "authenticated", google(L), async (q) => {
       expect(await refusal(q("select public.set_paid($1, true)", [lesson]))).toBe("payment_not_approved");
     });
-    // v18 widened who decides to the edition's admins and logistics — never a content member: the trainee who asked
-    // (A, the handler), another trainee of the edition, a practice week's; whatever the call says, the role comes first
+    // never a content member: the trainee who asked (A, the handler), another trainee of the edition, a practice week's.
+    // v22, the review: the answer is the lessons' — no gate before them: nothing is nothing, the word first, a lesson
+    // not there stale, a lesson there forbidden
     const waiting = await version(lesson);
     for (const who of [A, B, PRACTICE]) {
       await as(db, "authenticated", google(who), async (q) => {
-        for (const [ids, versions, decision] of [
-          [[lesson], [waiting], "approved"], [[lesson], [waiting], "rejected"], [[], [], "approved"], [[lesson], [waiting], "maybe"], [[999999], [1], "approved"],
+        for (const [ids, versions, decision, want] of [
+          [[lesson], [waiting], "approved", "forbidden"], [[lesson], [waiting], "rejected", "forbidden"], [[], [], "approved", "ok"],
+          [[lesson], [waiting], "maybe", "bad_value"], [[999999], [1], "approved", "stale"],
         ] as const) {
-          expect(await refusal(q("select public.decide_payments($1::bigint[], $2::integer[], $3)", [ids, versions, decision])), `${who} ${decision} ${ids}`).toBe("forbidden");
+          expect(await refusal(q("select public.decide_payments($1::bigint[], $2::integer[], $3)", [ids, versions, decision])), `${who} ${decision} ${ids}`).toBe(want);
         }
       });
     }

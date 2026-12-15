@@ -124,6 +124,11 @@ export interface Actor {
   memberId: number;
   /** The member's role here (v22: `logistics_staff` too — isLogisticsRole asks for either logistics role). */
   role: Role;
+  /**
+   * The role of my row OF this edition (members.edition_id = its id), null when I have none here — decide_payments asks
+   * this, never an all-editions row (the review; mayDecide).
+   */
+  editionRole: Role | null;
   isAdmin: boolean;
   /** An admin of every edition: vets speakers, sees every speaker's contacts. */
   global: boolean;
@@ -135,9 +140,11 @@ export function actorIn(me: Me, edition: Edition | null | undefined): Actor {
   const membership = me.memberships.find((m) => m.edition_id === edition?.id) ?? me.memberships.find((m) => m.edition_id == null);
   const role: Role = me.global_admin ? "admin" : (membership?.role ?? "logistics");
   const archived = !!edition && (edition.kind === "archive" || edition.status === "archived");
+  const own = edition == null ? undefined : me.memberships.find((m) => m.edition_id === edition.id);
   return {
     memberId: membership?.member_id ?? -1,
     role,
+    editionRole: own?.role ?? null,
     isAdmin: role === "admin",
     global: me.global_admin,
     canEdit: !isLogisticsRole(role) && (role === "admin" || !archived),

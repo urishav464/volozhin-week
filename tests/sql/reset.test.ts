@@ -1027,8 +1027,9 @@ describe("the reset's data foundation (v18)", () => {
       await inTx(async (run) => {
         const ver = await v(run, lesson.b);
         for (const who of [A, B, ED_ADMIN, L]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("forbidden");
-        expect(await decide(run, B, [lesson.b], [ver], "maybe")).toBe("forbidden"); // who, before what
-        expect(await decide(run, L, [], [])).toBe("forbidden"); // not even nothing
+        // v22, the review: no gate before the lessons — the word first, and nothing is nothing, for any member
+        expect(await decide(run, B, [lesson.b], [ver], "maybe")).toBe("bad_value");
+        expect(await decide(run, L, [], [])).toBe("ok");
         expect(await decide(run, O_C, [lesson.other], [await v(run, lesson.other)])).toBe("forbidden"); // content, even in their own edition
         // the staff of ANOTHER edition — its «צוות לוגיסטיקה» too: not this lesson's
         for (const who of [O_S, O_L, O_ADMIN]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("forbidden");

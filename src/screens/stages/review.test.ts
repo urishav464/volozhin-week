@@ -6,7 +6,7 @@ import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../../
 import type { Actor } from "../weekStore";
 import { dateText, reviewFormProps } from "./ReviewStage";
 
-const actor = (over: Partial<Actor>): Actor => ({ memberId: 2, role: "content", isAdmin: false, global: false, canEdit: true, ...over });
+const actor = (over: Partial<Actor>): Actor => ({ memberId: 2, role: "content", editionRole: "content", isAdmin: false, global: false, canEdit: true, ...over });
 const review = (speaker_id: number | null): LessonReview => ({
   lesson_id: 0, speaker_id, went_well: "טוב", issues: null, invite_again: "yes", overran: false, rating: 4, written_by: 2, written_at: "2027-02-16T10:00:00Z", version: 1,
 });

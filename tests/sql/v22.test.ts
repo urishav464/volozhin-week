@@ -180,18 +180,17 @@ describe("v22", () => {
       expect(await decide(STRANGER, "live")).toBe("not_member");
     });
 
-    it("the role comes first: a logistics trainee or an edition's admin is forbidden whatever is asked — nothing, a bad word, a stale version", async () => {
-      for (const role of ["logistics", "admin"] as const) {
+    it("the answer is the lessons': a member asks — nothing is nothing, a bad word is bad_value, a lesson not theirs to decide is forbidden (the review: no gate on a row of another edition)", async () => {
+      for (const role of ["content", "logistics", "admin", "logistics_staff"] as const) {
         const who = member("live", role);
-        expect(await once(who, "select public.decide_payments('{}', '{}', 'approved')"), role).toBe("forbidden");
-        expect(await decide(who, "live", "maybe"), role).toBe("forbidden");
-        expect(await once(who, "select public.decide_payments(array[$1::bigint], array[0], 'approved')", [fx.live.pending]), role).toBe("forbidden");
+        expect(await once(who, "select public.decide_payments('{}', '{}', 'approved')"), role).toBe("ok"); // nothing to decide
+        expect(await decide(who, "live", "maybe"), role).toBe("bad_value"); // the word, before any lesson
+        expect(await once(who, "select public.decide_payments(array[$1::bigint], array[0], 'approved')", [fx.live.pending]), role).toBe(role === "logistics_staff" ? "stale" : "forbidden");
+        expect(await once(who, "select public.decide_payments(array[-1::bigint], array[1], 'approved')"), role).toBe("stale"); // a lesson that is not there
       }
       const S = member("live", "logistics_staff");
-      expect(await once(S, "select public.decide_payments('{}', '{}', 'approved')")).toBe("ok");
-      expect(await decide(S, "live", "maybe")).toBe("bad_value");
-      expect(await once(S, "select public.decide_payments(array[$1::bigint], array[0], 'approved')", [fx.live.pending])).toBe("stale");
       expect(await decide(S, "live", "approved", fx.live.approved)).toBe("stale"); // decided already
+      expect(await once(STRANGER, "select public.decide_payments('{}', '{}', 'approved')")).toBe("not_member");
     });
 
     it("the decision is written as theirs: approved_by their member row, the note, a new version — the transport approved with it", async () => {
@@ -204,6 +203,31 @@ describe("v22", () => {
         expect({ ...after, approved_by: Number(after.approved_by), updated_by: Number(after.updated_by) }).toEqual({
           approval: "approved", approval_note: "אושר (נתון לדוגמה)", approved_by: me, updated_by: me, version: before + 1, transport: "round_trip",
         });
+      });
+    });
+
+    it("the review: a staff row is per edition — an all-editions «צוות לוגיסטיקה» row decides nowhere; the edition's own row decides there, whatever all-editions row the person has", async () => {
+      const ALL = "staff.everywhere@example.org";
+      const MIXED = "mixed.staff@example.org";
+      await inTx(async (run) => {
+        await run("owner", "insert into public.members (email, display_name, role, edition_id) values ($1, $1, 'logistics_staff', null)", [ALL]);
+        // the mixed person: an all-editions content row (app.my_role picks it first) and the live edition's staff row
+        await run("owner", "insert into public.members (email, display_name, role, edition_id) values ($1, $1, 'content', null), ($1, $1, 'logistics_staff', $2)", [MIXED, ed.live]);
+        const decideIn = (who: string, kind: Kind) =>
+          code(run(who, `select public.decide_payments(array[$1::bigint], array[${version(fx[kind].pending)}], 'approved')`, [fx[kind].pending]));
+        // an all-editions staff row: no edition's own — refused in the live week as anywhere (it read app.my_role before)
+        for (const kind of KINDS) expect(await decideIn(ALL, kind), `all-editions · ${kind}`).toBe("forbidden");
+        // the mixed person: their live row decides there (approved_by that row); nowhere else
+        for (const kind of ["practice", "archived", "archive"] as const) expect(await decideIn(MIXED, kind), `mixed · ${kind}`).toBe("forbidden");
+        expect(await decideIn(MIXED, "live")).toBe("ok");
+        const row = Number((await run("owner", "select id from public.members where email = $1 and edition_id = $2", [MIXED, ed.live])).rows[0].id);
+        expect((await run("owner", "select approval, approved_by from public.lessons where id = $1", [fx.live.pending])).rows.map((r) => [r.approval, Number(r.approved_by)])).toEqual([["approved", row]]);
+        // staff of another edition in the live one, after the decision: still forbidden — who, before the version
+        expect(await decideIn(member("practice", "logistics_staff"), "live")).toBe("forbidden");
+      });
+      await inTx(async (run) => {
+        // and before it: staff of B are refused in A
+        expect(await code(run(member("practice", "logistics_staff"), `select public.decide_payments(array[$1::bigint], array[${version(fx.live.pending)}], 'approved')`, [fx.live.pending]))).toBe("forbidden");
       });
     });
 

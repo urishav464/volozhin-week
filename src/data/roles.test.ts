@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { mayDecide } from "../domain/approvals";
 import type { Edition } from "../domain/types";
 import { ROLE_LABEL, topRole } from "../lib/labels";
 import { actorIn, mayAssignEscorts, mayDeleteRoster, mayRegisterKk, mayWriteRoster } from "../screens/weekStore";
@@ -71,6 +72,27 @@ describe("actorIn and the logistics areas' writers: «צוות לוגיסטיק�
       for (const t of ties) expect(mayDeleteRoster(s, e, t), `delete · ${e.kind}/${e.status}`).toBe(mayDeleteRoster(l, e, t));
     }
     expect(mayRegisterKk(actorIn(as("logistics_staff"), edition()), edition())).toBe(true);
+  });
+});
+
+describe("the review: who decides is the member's row OF the edition on screen (≡ decide_payments)", () => {
+  it("actorIn says it (editionRole), and mayDecide asks it — an all-editions staff row decides nowhere", () => {
+    const everywhere = me({ memberships: [{ edition_id: null, role: "logistics_staff", member_id: 1 }] });
+    expect(actorIn(everywhere, edition())).toMatchObject({ role: "logistics_staff", editionRole: null });
+    expect(mayDecide(actorIn(everywhere, edition()), edition())).toBe(false);
+  });
+
+  it("an all-editions content row and this edition's staff row: decides here, nowhere else", () => {
+    const mixed = me({ memberships: [{ edition_id: null, role: "content", member_id: 1 }, { edition_id: 3, role: "logistics_staff", member_id: 2 }] });
+    expect(actorIn(mixed, edition())).toMatchObject({ memberId: 2, role: "logistics_staff", editionRole: "logistics_staff" });
+    expect(mayDecide(actorIn(mixed, edition()), edition())).toBe(true);
+    expect(mayDecide(actorIn(mixed, edition({ id: 4 })), edition({ id: 4 }))).toBe(false); // edition 4: the content row alone
+  });
+
+  it("staff of edition 4 in edition 3: no row there, no decision", () => {
+    const other = as("logistics_staff", 4);
+    expect(actorIn(other, edition()).editionRole).toBeNull();
+    expect(mayDecide(actorIn(other, edition()), edition())).toBe(false);
   });
 });
 

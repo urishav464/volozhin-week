@@ -7,11 +7,13 @@ import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../tes
 import { approvalsBadge, DECIDERS_NOTE, type DecideActor, decideNote, mayDecide, mayLogisticsWrite, maySeeTransports, requestRows } from "./approvals";
 import type { Edition, Week } from "./types";
 
-const globalAdmin: DecideActor = { global: true, isAdmin: true, role: "admin" };
-const editionAdmin: DecideActor = { global: false, isAdmin: true, role: "admin" };
-const logistics: DecideActor = { global: false, isAdmin: false, role: "logistics" };
-const staff: DecideActor = { global: false, isAdmin: false, role: "logistics_staff" };
-const trainee: DecideActor = { global: false, isAdmin: false, role: "content" };
+const globalAdmin: DecideActor = { global: true, isAdmin: true, role: "admin", editionRole: null };
+const editionAdmin: DecideActor = { global: false, isAdmin: true, role: "admin", editionRole: "admin" };
+const logistics: DecideActor = { global: false, isAdmin: false, role: "logistics", editionRole: "logistics" };
+const staff: DecideActor = { global: false, isAdmin: false, role: "logistics_staff", editionRole: "logistics_staff" };
+const trainee: DecideActor = { global: false, isAdmin: false, role: "content", editionRole: "content" };
+/** The review: an all-editions «צוות לוגיסטיקה» row, and no row of the edition on screen. */
+const staffEverywhere: DecideActor = { global: false, isAdmin: false, role: "logistics_staff", editionRole: null };
 
 const edition = (kind: Edition["kind"], status: Edition["status"] = "planning") => ({ kind, status });
 const ELSEWHERE = [edition("real", "archived"), edition("demo"), edition("practice"), edition("archive"), null];
@@ -25,6 +27,14 @@ describe("mayDecide (v22 — public.decide_payments)", () => {
     expect(mayDecide(staff, edition("real"))).toBe(true);
     expect(mayDecide(staff, edition("real", "active"))).toBe(true);
     for (const e of ELSEWHERE) expect(mayDecide(staff, e)).toBe(false);
+  });
+
+  it("the review: by the member's row OF the edition — an all-editions staff row decides nowhere (and reads the transports, as logistics)", () => {
+    for (const e of [edition("real"), ...ELSEWHERE]) expect(mayDecide(staffEverywhere, e)).toBe(false);
+    expect(maySeeTransports(staffEverywhere, edition("real"))).toBe(true);
+    // a staff row here under any other answer of app.my_role still decides here
+    expect(mayDecide({ ...trainee, editionRole: "logistics_staff" }, edition("real"))).toBe(true);
+    expect(approvalsBadge(waiting("real"), staffEverywhere)).toBe(0);
   });
 
   it("an edition's admin, a logistics trainee and content never — their own live real week too (v18–v21 the first two did)", () => {
@@ -68,7 +78,8 @@ describe("mayLogisticsWrite (app.require_logistics)", () => {
 describe("decideNote — the line beside a request with no buttons", () => {
   it("in the year's real week: who decides; elsewhere: that it is not decided there", () => {
     expect(decideNote(edition("real"))).toBe(DECIDERS_NOTE);
-    expect(DECIDERS_NOTE).toBe("את הבקשות מאשרים צוות לוגיסטיקה.");
+    // the review: the global admin decides too, and the line says so
+    expect(DECIDERS_NOTE).toBe("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
     for (const e of ELSEWHERE) expect(decideNote(e)).toBe("אישור תשלום והסעה פתוח רק במחזור האמיתי של השנה.");
   });
 });

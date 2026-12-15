@@ -86,6 +86,12 @@ export interface Actor {
   memberId: number;
   /** members.role here (v22: `logistics_staff` too — isLogisticsRole, as app.is_logistics_role, asks for either). */
   role: Role;
+  /**
+   * v22, the review: the role of the member's row OF this edition, when it is not `role` — `role` is app.my_role's answer,
+   * which prefers an all-editions row; null: no row of this edition (an all-editions row alone). Absent: `role` is that
+   * row's. decide_payments asks this, never `role`.
+   */
+  editionRole?: Role | null;
   /** An admin of every edition (members.edition_id null): vets speakers, sees every speaker's contacts. */
   global?: boolean;
   /** anon's calls through a class link: the caller's address as the API reports it (app.link_client) — keys the rate limit. */
@@ -840,13 +846,13 @@ export class Engine {
 
   /**
    * public.decide_payments: one lesson or a batch, each at the version seen; all or nothing. A global admin — or, v22,
-   * a «צוות לוגיסטיקה» member (logistics_staff) of the lesson's edition, a real one that is not archived (anyone else —
-   * the edition's admins and logistics trainees too: `forbidden` at once, the role before anything else; outside such
-   * an edition: `forbidden` at the lesson). One approval is enough; approved_by is whoever gave it.
+   * a member whose row OF the lesson's edition is «צוות לוגיסטיקה» (`editionRole`, never app.my_role's `role`), in a real
+   * edition that is not archived. Anyone else is `forbidden` at the lesson; no gate before the lessons (the review): an
+   * empty batch is nothing, a bad word `bad_value`. One approval is enough; approved_by is whoever gave it.
    */
   decidePayments(items: PaymentItem[], decision: "approved" | "rejected", note: string | null = null): void {
     this.tx(() => {
-      if (!this.actor.global && this.actor.role !== "logistics_staff") fail("forbidden");
+      const own = this.actor.editionRole === undefined ? this.actor.role : this.actor.editionRole;
       if (decision !== "approved" && decision !== "rejected") fail("bad_value");
       const n = cleanLine(note, STAGE_LIMITS.decision_note);
       const now = this.now();
@@ -854,7 +860,7 @@ export class Engine {
       for (const it of [...items].sort((a, b) => a.lesson_id - b.lesson_id || a.version - b.version)) {
         const l = this.week.lessons.find((x) => x.id === it.lesson_id);
         if (!l) fail("stale");
-        if (!this.actor.global && (e.kind !== "real" || e.status === "archived")) fail("forbidden");
+        if (!this.actor.global && (own !== "logistics_staff" || e.kind !== "real" || e.status === "archived")) fail("forbidden");
         if (l!.version !== it.version || l!.approval !== "pending" || l!.state !== "closed") fail("stale");
         Object.assign(l!, {
           approval: decision, approval_note: n, approved_by: this.actor.memberId, approved_at: now, version: l!.version + 1, updated_by: this.actor.memberId,
