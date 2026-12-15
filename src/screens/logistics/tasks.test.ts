@@ -16,7 +16,10 @@ import { logisticsTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, TASK_STA
 
 const NOW = "2027-01-24T10:00:00Z"; // three weeks before the week (Sunday 14.2.2027)
 
-const cohort = (id: number, letter: string, extra: Partial<RotaCohort> = {}): RotaCohort => ({ id, edition_id: 1, letter, name: `מכינה לדוגמה ${letter}`, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: id, ...extra });
+/** v23: `staff` 0 by default — known (no staff come: nothing of theirs to count); the staff's own test sets it. */
+const cohort = (id: number, letter: string, extra: Partial<RotaCohort> = {}): RotaCohort => ({
+  id, edition_id: 1, letter, name: `מכינה לדוגמה ${letter}`, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: id, staff: 0, ...extra,
+});
 const group = (id: number, cohort_id: number, extra: Partial<RotaGroup> = {}): RotaGroup => ({ id, edition_id: 1, cohort_id, number: id, size: 10, head_name: "ראש/ת קבוצה לדוגמה", ...extra });
 const duty = (id: number, extra: Partial<RotaDuty> = {}): RotaDuty => ({
   id, edition_id: 1, name: `תורנות לדוגמה ${id}`, description: null, need_morning: 0, need_afternoon: 0, need_night: 0, min_people: null, sort: id, ...extra,
@@ -252,6 +255,32 @@ describe("«נוכחות המכינות»", () => {
     expect(stateLine(one("presence", input({ rota })))).toEqual(["open", "לא הוזנה תזונה: מכינה לדוגמה א, מכינה לדוגמה ג"]);
     const both: RotaData = { ...rota, cohorts: [cohort(1, "א"), ...rota.cohorts.slice(1)] };
     expect(stateLine(one("presence", input({ rota: both })))).toEqual(["open", "לא הוזן כמה חניכים: מכינה לדוגמה א · לא הוזנה תזונה: מכינה לדוגמה א, מכינה לדוגמה ג"]);
+  });
+});
+
+describe("«נוכחות המכינות» — v23, the cohorts' staff (the review)", () => {
+  it("open while a cohort's staff is unknown — its number TBD, or more than 0 with a diet TBD (0 is known: none come); after the trainees' lines, by the cohorts' order", () => {
+    const known = { trainees: 10, ...DIETS };
+    const rota: RotaData = {
+      ...EMPTY_ROTA,
+      cohorts: [
+        cohort(1, "א", { ...known, staff: null }),
+        cohort(2, "ב", { ...known, staff: 0 }), // none come: known, the rest 0
+        cohort(3, "ג", { ...known, staff: 3, staff_diet_veg: 1, staff_diet_gf: null, staff_diet_both: 0 }),
+        cohort(4, "ד", { ...known, staff: 2, staff_diet_veg: 0, staff_diet_gf: 0, staff_diet_both: 0 }), // its lodging TBD: not the meals'
+        cohort(5, "ה", { ...known, staff: undefined }), // a row from before v23: TBD
+      ],
+      presence: [1, 2, 3, 4, 5].map((c) => at(c, 0, 0)),
+    };
+    expect(stateLine(one("presence", input({ rota })))).toEqual(["open", "לא הוזן צוות המכינה: מכינה לדוגמה א, מכינה לדוגמה ג, מכינה לדוגמה ה"]);
+    const all: RotaData = { ...rota, cohorts: [cohort(1, "א", { staff: null }), ...rota.cohorts.slice(1)], presence: rota.presence.slice(1) };
+    expect(stateLine(one("presence", input({ rota: all })))).toEqual([
+      "open",
+      "לא סומן מתי בקמפוס: מכינה לדוגמה א · לא הוזן כמה חניכים: מכינה לדוגמה א · לא הוזנה תזונה: מכינה לדוגמה א · לא הוזן צוות המכינה: מכינה לדוגמה א, מכינה לדוגמה ג, מכינה לדוגמה ה",
+    ]);
+    // all known: done
+    const done: RotaData = { ...rota, cohorts: rota.cohorts.filter((c) => c.id === 2 || c.id === 4) };
+    expect(stateLine(one("presence", input({ rota: done })))[0]).toBe("done");
   });
 });
 

@@ -280,9 +280,14 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
   }, [load]);
   const phoneReady = load != null && base !== undefined && !phoneFailed;
 
+  // the review: «צוות שמגיע» 0 — the five left empty are 0 too (the guard allows nothing else), so the database says so
+  const staffOf = (): Record<StaffNumber, number | null> => {
+    const none = intOrNull(counts.staff) === 0;
+    return Object.fromEntries(STAFF_NUMBERS.map((k) => [k, intOrNull(counts[k]) ?? (none ? 0 : null)])) as Record<StaffNumber, number | null>;
+  };
   const values = (): CohortValues => ({
     letter, name, trainees: intOrNull(counts.trainees), diet_veg: intOrNull(counts.diet_veg), diet_gf: intOrNull(counts.diet_gf), diet_both: intOrNull(counts.diet_both),
-    ...(Object.fromEntries(STAFF_NUMBERS.map((k) => [k, intOrNull(counts[k])])) as Record<StaffNumber, number | null>),
+    ...staffOf(),
     contact_name: contact.trim() || null, can_drive: drives, duties: duties.map((d) => d.id).filter((d) => helpsIn.includes(d)),
   });
   const changedPhone = (): string | undefined => (phoneReady && phone.trim() !== (base ?? "") ? phone : undefined);

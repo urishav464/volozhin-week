@@ -13,7 +13,8 @@
 //   rotaBoardTable  the board: shift × duty, a column a day, the groups' codes in each cell
 //   daySheet        one day: per shift its staff and each duty's groups, the heads (and their phones if given)
 //   kitchenSheet    one duty (the caller's pick; «מטבח» by default, kitchenDutyId) in every shift: who, how many,
-//                   the trainees on campus, their diets, the meals of the shift
+//                   v23 who eats then by the meals' rule (dinersAt: trainees, cohorts' staff, Ein Prat's «הצעה», the
+//                   diners and their diets), the meals of the shift
 //   headsTable · staffTable · prepTable (the tasks, v23 by cohort) · shoppingTable (v19: the shopping list, its
 //                   quantities) · cohortPrepTable / cohortPrepText (v23: one cohort's Saturday night — a page, and the
 //                   text to paste into WhatsApp, «מה על מכינת X לעשות במוצ״ש») ·
@@ -31,9 +32,9 @@
 // «צמחוני/טבעוני» only, «ללא גלוטן» only, both, the regular rest); a staff shift has no kind. v23: a cohort's staff are
 // its own numbers too (how many, their diets, who needs lodging) — TBD until typed; Ein Prat's staff at a meal are the
 // people whose staff shift overlaps it (a suggestion: «הצעה»), their diets unknown and so counted as regular.
-import { isHeadContact, type PrepKind, prepKindOf, type RotaAssignment, type RotaCohort, type RotaContactRow, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaStaffShift, type ShiftIndex } from "../data/rota";
+import { isHeadContact, type PrepKind, prepKindOf, staffKnown, type RotaAssignment, type RotaCohort, type RotaContactRow, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaStaffShift, type ShiftIndex } from "../data/rota";
 import { nameKey } from "../domain/nameKey";
-import { type DietSplit, dietSplit, groupCode, loadsOf, presenceMarked, presentAt, ROTA_DAYS, rotaShiftActive, rotaShiftRange, rotaShiftsOf, rotaSlots, SHIFTS, shiftBounds, staffDietSplit, staffOn, type RotaSlot } from "../domain/rota";
+import { type DietSplit, dietSplit, groupCode, loadsOf, nightLodged, presenceMarked, presentAt, ROTA_DAYS, rotaShiftActive, rotaShiftRange, rotaShiftsOf, rotaSlots, SHIFTS, shiftBounds, staffDietSplit, staffOn, type RotaSlot } from "../domain/rota";
 import { DAY_NAMES, type Day, dateOf, fmtRange, LRM, nightLabel, overlaps, shortDate } from "../domain/time";
 import type { Edition, GridRow, Week } from "../domain/types";
 import { rowActive } from "../grid/layout";
@@ -479,34 +480,40 @@ const isMeal = (r: GridRow) => r.kind === "fixed" && /ארוח/.test(r.label);
 
 /**
  * One duty in every shift of the week — the kitchen's by default (kitchenDutyId): its groups, how many people they are,
- * their heads, the trainees on campus then and their diets, and the meals of the shift (the grid's fixed rows whose
- * label is a meal's, active that day).
+ * their heads, who eats in the shift and their diets, and the meals of the shift (the grid's fixed rows whose label is a
+ * meal's, active that day). v23 (the review): «who eats» is the meals' own rule (dinersAt, as mealCounts counts a meal) over
+ * the shift as the week has it — the trainees on campus, their cohorts' staff, Ein Prat's staff on shift then («הצעה»),
+ * the diners and the diets of them all (Ein Prat's as regular); TBD where the meals would be.
  */
 export function kitchenSheet(data: RotaData, edition: RotaEdition, rows: readonly GridRow[], dutyId: number): Table {
   const duty = data.duties.find((d) => d.id === dutyId);
   const groups = groupsInOrder(data);
   const code = codes(data);
-  const cohorts = cohortsInOrder(data);
   const meals = [...rows].filter(isMeal).sort((a, b) => a.start_min - b.start_min || a.id - b.id);
   return {
     name: duty && nameKey(duty.name) !== nameKey(KITCHEN) ? `לו״ז ${duty.name}` : SHEET.kitchen,
-    headers: ["יום", "משמרת", "קבוצה", "אנשים בקבוצה", "ראש/ת קבוצה", "חניכים בקמפוס", "תזונה בקמפוס", "ארוחות"],
-    widths: [10, 22, 12, 12, 26, 12, 40, 36],
+    headers: ["יום", "משמרת", "קבוצה", "אנשים בקבוצה", "ראש/ת קבוצה", "חניכים בקמפוס", "צוות מכינות", EIN_PRAT_HEADER, "סה״כ סועדים", "תזונת הסועדים", "ארוחות"],
+    widths: [10, 22, 12, 12, 26, 11, 11, 13, 11, 40, 36],
     landscape: true,
     rows: slotsToList(edition, data.assignments.filter((a) => a.duty_id === dutyId)).map(({ day, shift }) => {
       const on = new Set(data.assignments.filter((a) => a.day === day && a.shift === shift && a.duty_id === dutyId).map((a) => a.group_id));
       const mine = groups.filter((g) => on.has(g.id));
-      const here = cohorts.filter((c) => presentAt(data, c.id, day, shift));
-      const ofShift = meals.filter((r) => rowActive(r, day, edition) && shiftOfStart(edition, day, r.start_min) === shift);
+      // a shift the week no longer has (an assignment left there): its whole block
+      const r = rotaShiftRange(edition, day, shift) ?? (({ from, to }) => ({ start: from, end: to }))(shiftBounds(rotaShiftsOf(edition), shift));
+      const who = dinersAt(data, day, shift, r.start, r.end);
+      const ofShift = meals.filter((m) => rowActive(m, day, edition) && shiftOfStart(edition, day, m.start_min) === shift);
       return [
         DAY_NAMES[day],
         shiftText(edition, shift, day),
         mine.length ? mine.map((g) => code.get(g.id)!).join(", ") : "—",
         mine.length ? num(sumOrTbd(mine.map((g) => g.size))) : "",
         mine.map((g) => g.head_name ?? "TBD").join(", "),
-        num(presentTotal(data, day, shift)),
-        dietsText(dietsOf(here)),
-        ofShift.map((r) => `${LRM}${fmtRange(r.start_min, r.end_min)} ${r.label}`).join("; "),
+        num(who.counts.trainees),
+        num(who.cohortStaff.trainees),
+        String(who.einPrat.length),
+        num(who.total.trainees),
+        dietsText(who.total),
+        ofShift.map((m) => `${LRM}${fmtRange(m.start_min, m.end_min)} ${m.label}`).join("; "),
       ];
     }),
   };
@@ -708,24 +715,34 @@ export function einPratStaffAt(data: Pick<RotaData, "staff">, day: Day, start: n
  * makes every meal TBD. A night meal (after midnight) is the night's, of the day before.
  */
 export function mealCounts(data: Pick<RotaData, "cohorts" | "presence"> & Partial<Pick<RotaData, "staff">>, edition: RotaEdition, rows: readonly GridRow[]): MealCount[] {
-  const cohorts = cohortsInOrder(data);
-  const unmarked = cohorts.filter((c) => !presenceMarked(data, c.id));
   const meals = [...rows].filter(isMeal).sort((a, b) => a.start_min - b.start_min || a.end_min - b.end_min || a.id - b.id);
   return ROTA_DAYS.flatMap((day) =>
     meals
       .filter((r) => rowActive(r, day, edition))
       .map((r): MealCount => {
         const shift = shiftOfStart(edition, day, r.start_min);
-        const here = cohorts.filter((c) => presentAt(data, c.id, day, shift));
-        const counts = unmarked.length > 0 ? UNKNOWN : dietsOf(here);
-        const cohortStaff = unmarked.length > 0 ? UNKNOWN : staffDietsOf(here);
-        const einPrat = einPratStaffAt({ staff: data.staff ?? [] }, day, r.start_min, r.end_min);
-        return {
-          day, start: r.start_min, end: r.end_min, label: r.label, shift, cohorts: here, unmarked, counts, cohortStaff, einPrat,
-          total: addDiets(counts, cohortStaff, einPrat.length),
-        };
+        return { day, start: r.start_min, end: r.end_min, label: r.label, shift, ...dinersAt(data, day, shift, r.start_min, r.end_min) };
       }),
   );
+}
+
+/** v23 (the review): who eats in a window — MealCount's people, without the meal's own fields. */
+export type Diners = Pick<MealCount, "cohorts" | "unmarked" | "counts" | "cohortStaff" | "einPrat" | "total">;
+
+/**
+ * v23 (the review): the ONE rule of who eats, for a meal (mealCounts) and for a kitchen's shift (kitchenSheet): the
+ * cohorts marked on campus in `shift` — their trainees (dietsOf) and their own staff (staffDietsOf) —, Ein Prat's staff
+ * on shift between `start` and `end` (einPratStaffAt, «הצעה»), and the total of the three by diet (Ein Prat's as
+ * regular). A cohort marked nowhere makes the trainees, the cohorts' staff and the total TBD; Ein Prat's stays known.
+ */
+export function dinersAt(data: Pick<RotaData, "cohorts" | "presence"> & Partial<Pick<RotaData, "staff">>, day: Day, shift: number, start: number, end: number): Diners {
+  const cohorts = cohortsInOrder(data);
+  const unmarked = cohorts.filter((c) => !presenceMarked(data, c.id));
+  const here = cohorts.filter((c) => presentAt(data, c.id, day, shift));
+  const counts = unmarked.length > 0 ? UNKNOWN : dietsOf(here);
+  const cohortStaff = unmarked.length > 0 ? UNKNOWN : staffDietsOf(here);
+  const einPrat = einPratStaffAt({ staff: data.staff ?? [] }, day, start, end);
+  return { cohorts: here, unmarked, counts, cohortStaff, einPrat, total: addDiets(counts, cohortStaff, einPrat.length) };
 }
 
 /** A meal's day as the food page writes it: «ראשון 14.2» (the date while it is known), a night meal «ליל ראשון–שני». */
@@ -819,7 +836,8 @@ export function nightName(day: Day): string {
 }
 
 /**
- * v23 «בנים בנות שזקוקים ללינה» (the owner's words): every night of the week (a night shift the week has), the cohorts
+ * v23 «בנים בנות שזקוקים ללינה» (the owner's words): every night of the week (the review: a night shift the week has that
+ * runs to the next morning — nightLodged: never a Thursday «night» the week ends in that evening), the cohorts
  * marked on campus in it and their own staff who need lodging — men and women (staff_lodge_m / _f) — and the night's
  * sums. Ein Prat's staff need none («צוות שיש פה יש לו מקום לישון»), and the trainees are not counted here. Nothing is
  * filled in: a cohort's number TBD makes the night's sum TBD, and a cohort marked nowhere makes every night's sums TBD
@@ -828,11 +846,14 @@ export function nightName(day: Day): string {
 export function lodgingNights(data: Pick<RotaData, "cohorts" | "presence">, edition: RotaEdition): LodgingNight[] {
   const cohorts = cohortsInOrder(data);
   const unmarked = cohorts.some((c) => !presenceMarked(data, c.id));
-  return rotaSlots(edition)
-    .filter((s) => s.shift === 2)
-    .map(({ day }): LodgingNight => {
+  return ROTA_DAYS.filter((day) => nightLodged(edition, day))
+    .map((day): LodgingNight => {
       const here = cohorts.filter((c) => presentAt(data, c.id, day, 2));
-      const rows = here.map((c) => ({ cohort: c, men: c.staff_lodge_m ?? null, women: c.staff_lodge_f ?? null }));
+      // the review: staff 0 — nobody to lodge (staffKnown)
+      const rows = here.map((c) => {
+        const k = staffKnown(c);
+        return { cohort: c, men: k.staff_lodge_m, women: k.staff_lodge_f };
+      });
       return {
         day,
         label: nightName(day),

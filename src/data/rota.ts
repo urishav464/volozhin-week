@@ -391,6 +391,16 @@ export function staffCountsOf(c: Partial<Pick<RotaCohort, StaffNumber>>): StaffC
 }
 
 /**
+ * v23 (the review): the staff's numbers as they are known — `staff` 0 means every other is 0 (the guard allows nothing
+ * else: each diet and each lodging ≤ the staff), whatever was left empty; otherwise as stored (staffCountsOf). The meals,
+ * the lodging, the cohort's line and the logistics home read this; the database and the archive keep what was written.
+ */
+export function staffKnown(c: Partial<Pick<RotaCohort, StaffNumber>>): StaffCounts {
+  const s = staffCountsOf(c);
+  return s.staff === 0 ? (Object.fromEntries(STAFF_NUMBERS.map((k) => [k, 0])) as StaffCounts) : s;
+}
+
+/**
  * v20: a new cohort's or a whole row's own fields, cleaned in the guard's order — the contact's name, the four numbers
  * (each 0–1000 or null) and (v23) the staff's six, then the rule between the trainees' four, then the staff's
  * (checkStaffCounts); absent numbers are null (TBD).

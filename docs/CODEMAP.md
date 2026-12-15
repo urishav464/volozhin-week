@@ -610,7 +610,9 @@ the heading the paragraph names.
   «העתקה» (clipboard, the text shown to copy by hand when it fails) and «הדפסה», a task's «מכינה» select, and the paste
   into a cohort. `start_edition` carries a task's cohort by its letter (the cohorts inserted first). Tests: the shared
   cases (`src/testing/rotaCases.ts`, `addPrepFor`, `setPrepCohort`), `tests/sql/rota.test.ts`, `upgrade.test.ts` from v22
-  (`f9e49f2`), `src/exports/rota.test.ts`, e2e `rota.spec.ts`. CONTRACT «v23», DECISIONS «גרסה 23».
+  (`f9e49f2`), `src/exports/rota.test.ts`, e2e `rota.spec.ts`. The review: `staffKnown` (staff 0 — the rest 0; the form
+  saves them so), `nightLodged` (a night slept: its shift runs to DAY_END), `dinersAt` (who eats — the meals and
+  `kitchenSheet` both), and the logistics home's «לא הוזן צוות המכינה» (`tasks.ts`). CONTRACT «v23», DECISIONS «גרסה 23».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties

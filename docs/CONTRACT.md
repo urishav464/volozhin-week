@@ -2539,6 +2539,13 @@ for the rota: `src/data/demoRota.ts` and `src/testing/rotaCases.ts` hold it to t
   marked nowhere makes every sum TBD (and is named). Ein Prat's staff and the trainees are not in it. In `rotaWorkbook`
   after «תזונה לפי מכינה»; `/print/rota?view=lodging`.
 
+- **The review:** `staff` 0 means every other staff number is 0 (`staffKnown`, `src/data/rota.ts`; `staffDietSplit`) —
+  the meals, the lodging and the cohort's line read it so, and the cohort form saves the five left empty as 0. The
+  lodging's nights are `nightLodged` (`src/domain/rota.ts`): a night shift the week has that runs to DAY_END — never a
+  Thursday «night» the week ends in that evening. **`dinersAt(data, day, shift, start, end)`** is the one rule of who eats:
+  `mealCounts` per meal, and **`kitchenSheet`** per shift (its headers `… חניכים-בקמפוס צוות-מכינות «צוות עין פרת (הצעה)»
+  סה״כ-סועדים תזונת-הסועדים ארוחות`).
+
 ## Next year and the archive (v23)
 
 - **`start_edition`** copies the cohorts first, then the preparations — each task with its cohort **by the cohort's

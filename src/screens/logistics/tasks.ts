@@ -13,7 +13,7 @@
 // manifest, escortable, kkStatus) — nothing here decides anything of its own.
 import type { LessonTransport } from "../../data/commands";
 import type { KkData } from "../../data/kk";
-import type { RotaData } from "../../data/rota";
+import { type RotaData, staffKnown } from "../../data/rota";
 import { escortable } from "../../domain/escorts";
 import { daysToWeek, israelMoment } from "../../domain/israelTime";
 import { kkStatus } from "../../domain/kk";
@@ -105,7 +105,8 @@ const task = (base: Base, state: TaskState, line: string): Task => ({ ...base, s
  * «נוכחות המכינות»: the cohorts entered, each marked on campus somewhere (rotaWarnings' presence_unknown) and (v20) with
  * its trainees and its three diet numbers typed — the meals count them (mealsTable: a cohort marked nowhere, or whose
  * trainees are TBD, makes them TBD; a diet TBD, its columns); done, the trainees added up and those that help (in some
- * duty) and can drive counted.
+ * duty) and can drive counted. v23 (the review): and its staff known — how many come, and (more than 0) their three diet
+ * numbers: the meals' total counts them (staff 0 is known — no staff, nothing to count: staffKnown).
  */
 function presenceTask(rota: RotaData | null): Task {
   const base: Base = { key: "presence", title: "נוכחות המכינות", page: "rota/cohorts" };
@@ -117,10 +118,16 @@ function presenceTask(rota: RotaData | null): Task {
   const uncounted = cohorts.filter((c) => c.trainees == null);
   // the review: the three diet numbers too — four of the meals' five columns are theirs (dietSplit: TBD while any is)
   const undieted = cohorts.filter((c) => c.diet_veg == null || c.diet_gf == null || c.diet_both == null);
+  // v23: the staff — TBD, or more than 0 with a diet TBD (the lodging is not the meals')
+  const unstaffed = cohorts.filter((c) => {
+    const s = staffKnown(c);
+    return s.staff == null || s.staff_diet_veg == null || s.staff_diet_gf == null || s.staff_diet_both == null;
+  });
   const open = [
     ...(unmarked.length > 0 ? [`לא סומן מתי בקמפוס: ${unmarked.map((c) => c.name).join(", ")}`] : []),
     ...(uncounted.length > 0 ? [`לא הוזן כמה חניכים: ${uncounted.map((c) => c.name).join(", ")}`] : []),
     ...(undieted.length > 0 ? [`לא הוזנה תזונה: ${undieted.map((c) => c.name).join(", ")}`] : []),
+    ...(unstaffed.length > 0 ? [`לא הוזן צוות המכינה: ${unstaffed.map((c) => c.name).join(", ")}`] : []),
   ];
   if (open.length > 0) return task(base, "open", open.join(" · "));
   const n = count(cohorts.length, "מכינה אחת", (k) => `${k} מכינות`);

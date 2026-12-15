@@ -1557,6 +1557,29 @@ test.describe("mock build", () => {
     for (const w of sb.writes) expect(w.auth, w.table).toBe(`Bearer ${session.access_token}`);
   });
 
+  test("v23, the review: staff 0 means 0 — the line says 0 everywhere, and the form saves the five left empty as 0, so the database agrees", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "one width is enough for the wire");
+    const { sb } = await signedIn(page, "logistics");
+    sb.answers.set("get_rota_contacts", []);
+    const base = mockRota();
+    sb.answers.set("load_rota", { ...base, cohorts: [{ ...base.cohorts[0], staff: 0 }] } satisfies RotaData); // the five NULL
+    await page.goto(`${mockUrl()}/logistics/rota/cohorts`);
+    const cohorts = page.getByRole("region", { name: "המכינות" });
+    await expect(cohorts.locator('[data-rota-cohort="א"] [data-cohort-staff]')).toHaveText("צוות המכינה: 0 · צמחוני/טבעוני 0 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 0, נשים 0");
+    await cohorts.getByRole("button", { name: "עריכה: מכינה לדוגמה א" }).click();
+    const edit = cohorts.getByRole("form", { name: "עריכת המכינה: מכינה לדוגמה א" });
+    await expect(edit.getByLabel("צוות שמגיע", { exact: true })).toHaveValue("0");
+    await expect(edit.getByLabel("גברים שצריכים לינה", { exact: true })).toHaveValue("");
+    await edit.getByRole("button", { name: "שמירה" }).click();
+    await expect(toast(page, "המכינה נשמרה")).toBeVisible();
+    expect(sb.writes.filter((w) => w.table === "rota_cohorts").map((w) => w.body)).toEqual([
+      {
+        letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null,
+        staff: 0, staff_diet_veg: 0, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 0, staff_lodge_f: 0, can_drive: false,
+      },
+    ]);
+  });
+
   test("a cohort contact's phone (v20): never in what load_rota answers, never on /print/rota (its heads' switch on too) or in its xlsx, never in the browser's storage; read through get_rota_contacts only when a cohort's form opens, written through set_rota_contact alone", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "one width is enough for the wire");
     const { sb, session } = await signedIn(page, "logistics");

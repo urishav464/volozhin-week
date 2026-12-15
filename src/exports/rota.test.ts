@@ -21,6 +21,7 @@ import {
   NO_COHORT, nightName, phonesOf, prepByCohort, prepCounts, prepInOrder, prepTable, rotaBoardTable, rotaWorkbook, SHEET, shiftOfStart, shiftText, shoppingTable, stackTables,
   STAFF_LABEL, staffDietsOf, staffTable,
 } from "./rota";
+import { staffDietSplit } from "../domain/rota";
 import type { Table } from "./table";
 import { toXlsx, xlsxParts } from "./xlsx";
 
@@ -278,17 +279,20 @@ describe("the kitchen, the food and the campus", () => {
     expect(kitchenDutyId(data)).toBe(1);
     expect(kitchenDutyId({ duties: [{ ...data.duties[1] }, { ...data.duties[0], id: 9, name: " מטבח  " }] })).toBe(9);
     expect(kitchenDutyId({ duties: [data.duties[1]] })).toBeNull();
-    const t = kitchenSheet(data, w.edition, w.rows, 1);
+    // ב marked on Wednesday only: every cohort marked somewhere (v23 the review: the kitchen counts as the meals do — a
+    // cohort marked nowhere makes it TBD, below in «v23, the review»)
+    const marked: RotaData = { ...data, presence: [...data.presence, ...[0, 1, 2].map((shift) => ({ cohort_id: 2, day: 3, shift }) as RotaData["presence"][number])] };
+    const t = kitchenSheet(marked, w.edition, w.rows, 1);
     expect(t.name).toBe("מטבח");
     expect(t.rows).toHaveLength(14); // five days × three shifts, Thursday without its night
-    expect(t.headers[6]).toBe("תזונה בקמפוס");
+    expect(t.headers[9]).toBe("תזונת הסועדים");
     expect(t.rows[0]).toEqual([
-      "ראשון", `בוקר ${LRM}08:30–14:30`, "א1", "8", "ראש/ת קבוצה לדוגמה 1", "15", "צמחוני/טבעוני בלבד 2; ללא גלוטן בלבד 0; גם וגם 0; רגיל 13",
+      "ראשון", `בוקר ${LRM}08:30–14:30`, "א1", "8", "ראש/ת קבוצה לדוגמה 1", "15", "3", "1", "19", "צמחוני/טבעוני בלבד 3; ללא גלוטן בלבד 0; גם וגם 0; רגיל 16",
       `${LRM}13:15–14:15 ארוחת צהריים / חבורות`,
     ]);
     // two groups: their people added up; נ on campus on Monday — its trainees and its diets too (v20: both counted once)
-    expect(t.rows[3].slice(2, 7)).toEqual(["א2, נ1", "12", "TBD, ראש/ת קבוצה לדוגמה 4", "20", "צמחוני/טבעוני בלבד 3; ללא גלוטן בלבד 0; גם וגם 1; רגיל 16"]);
-    expect(t.rows[3][7]).toBe(`${LRM}07:00–08:00 ארוחת בוקר / חבורות; ${LRM}13:15–14:15 ארוחת צהריים / חבורות`);
+    expect(t.rows[3].slice(2, 10)).toEqual(["א2, נ1", "12", "TBD, ראש/ת קבוצה לדוגמה 4", "20", "5", "0", "25", "צמחוני/טבעוני בלבד 4; ללא גלוטן בלבד 0; גם וגם 1; רגיל 20"]);
+    expect(t.rows[3][10]).toBe(`${LRM}07:00–08:00 ארוחת בוקר / חבורות; ${LRM}13:15–14:15 ארוחת צהריים / חבורות`);
     expect(t.rows[1].slice(2, 4)).toEqual(["—", ""]); // nobody yet
     expect(kitchenSheet(data, w.edition, w.rows, 2).name).toBe("לו״ז נקיון");
   });
@@ -540,6 +544,58 @@ describe("v23: the staff at the meals, the lodging, Saturday night by cohort", (
     expect(page).toMatchObject({ name: "מה על מכינה לדוגמה א לעשות במוצ״ש", headers: ["#", "משימה", "בוצע"] });
     expect(page.rows).toEqual([["1", "משימה לדוגמה של א", ""], ["2", "משימת הכנה לדוגמה ב", "בוצע"]]);
     expect(cohortPrepTable(d, 3).rows).toEqual([]);
+  });
+});
+
+describe("v23, the review", () => {
+  const w = week();
+  const data = rota();
+  /** ב marked on Wednesday only: every cohort is marked somewhere, so the numbers are known where they are typed. */
+  const marked: RotaData = { ...data, presence: [...data.presence, ...[0, 1, 2].map((shift) => ({ cohort_id: 2, day: 3, shift }) as RotaData["presence"][number])] };
+
+  it("staff 0 means 0, not TBD — its diets and its lodging are known to be 0 (the guard allows nothing else), whatever was left empty", () => {
+    const none = { trainees: 10, diet_veg: 0, diet_gf: 0, diet_both: 0, staff: 0, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null };
+    expect(staffDietSplit({ staff: 0 })).toEqual({ trainees: 0, veg_only: 0, gf_only: 0, both: 0, regular: 0 });
+    const d: Pick<RotaData, "cohorts" | "presence" | "staff"> = {
+      cohorts: [{ ...data.cohorts[0], ...none }],
+      presence: data.presence.filter((p) => p.cohort_id === 1),
+      staff: [],
+    };
+    const lunch = mealCounts(d, w.edition, w.rows).find((m) => m.day === 1 && m.start === 795)!;
+    expect(lunch.cohortStaff).toEqual({ trainees: 0, veg_only: 0, gf_only: 0, both: 0, regular: 0 });
+    expect(lunch.total).toEqual({ trainees: 10, veg_only: 0, gf_only: 0, both: 0, regular: 10 });
+    expect(mealsTable(d, w.edition, w.rows).rows[0].slice(3)).toEqual(["10", "0", "0", "10", "0", "0", "0", "10"]);
+    expect(foodTable(d).rows[0]).toEqual(["מכינה לדוגמה א", "10", "0", "10", "0", "0", "0", "10"]);
+    const nights = lodgingNights(d, w.edition);
+    expect(nights.length).toBeGreaterThan(0);
+    expect(nights.every((n) => n.rows.every((r) => r.men === 0 && r.women === 0) && n.men === 0 && n.women === 0)).toBe(true);
+    expect(lodgingTable(d, w.edition).rows[0]).toEqual(["ליל ראשון–שני", "מכינה לדוגמה א", "0", "0", "0"]);
+  });
+
+  it("the lodging never counts a Thursday night nobody sleeps: the last day's night only when the week runs into the next morning", () => {
+    const d: Pick<RotaData, "cohorts" | "presence"> = { cohorts: data.cohorts, presence: [...marked.presence, { cohort_id: 1, day: 4, shift: 2 } as RotaData["presence"][number]] };
+    // the shifts cut 13:00 / 18:00 and the week closing Thursday 19:00: Thursday's «night» (18:00–19:00) is part of the week, but nobody sleeps
+    const early = { ...w.edition, last_day_until: 1140, settings: { ...w.edition.settings, rota_shifts: { cuts: [780, 1080] as [number, number], labels: ["בוקר", "אחר צהריים", "לילה"] as [string, string, string] } } };
+    expect(lodgingNights(d, early).map((n) => n.label)).toEqual(["ליל ראשון–שני", "ליל שני–שלישי", "ליל שלישי–רביעי", "ליל רביעי–חמישי"]);
+    expect(lodgingTable(d, early).rows.some((r) => r[0] === "ליל חמישי")).toBe(false);
+    // a week that runs to Friday morning: Thursday's night is slept
+    const late = { ...early, last_day_until: 1830 };
+    expect(lodgingNights(d, late).map((n) => n.label).at(-1)).toBe("ליל חמישי");
+    expect(lodgingNights(d, late).at(-1)!.rows.map((r) => r.cohort.letter)).toEqual(["א"]);
+  });
+
+  it("the kitchen counts the same people as «כמויות אוכל» for its shift: the trainees, the cohorts' staff, Ein Prat's on shift («הצעה»), the diners, their diets", () => {
+    const t = kitchenSheet(marked, w.edition, w.rows, 1);
+    expect(t.headers).toEqual(["יום", "משמרת", "קבוצה", "אנשים בקבוצה", "ראש/ת קבוצה", "חניכים בקמפוס", "צוות מכינות", EIN_PRAT_HEADER, "סה״כ סועדים", "תזונת הסועדים", "ארוחות"]);
+    // Sunday morning: א's 15 and its 3 of staff, the one of Ein Prat's on 08:30–14:30 — 19, Ein Prat's as «רגיל»
+    expect(t.rows[0].slice(5, 10)).toEqual(["15", "3", "1", "19", "צמחוני/טבעוני בלבד 3; ללא גלוטן בלבד 0; גם וגם 0; רגיל 16"]);
+    // Monday morning: א and נ (20 and 5 of staff), nobody of Ein Prat's — נ's whole-staff shift is its own number
+    expect(t.rows[3].slice(5, 10)).toEqual(["20", "5", "0", "25", "צמחוני/טבעוני בלבד 4; ללא גלוטן בלבד 0; גם וגם 1; רגיל 20"]);
+    // one rule with the meals: Monday's breakfast falls in Monday morning, whose diners are the meals' own cohorts
+    const breakfast = mealCounts(marked, w.edition, w.rows).find((m) => m.day === 1 && m.start === 420)!;
+    expect([breakfast.counts.trainees, breakfast.cohortStaff.trainees].map(String)).toEqual(t.rows[3].slice(5, 7));
+    // a cohort marked nowhere: TBD, as in the meals — Ein Prat's still counted
+    expect(kitchenSheet(data, w.edition, w.rows, 1).rows[0].slice(5, 10)).toEqual(["TBD", "TBD", "1", "TBD", "צמחוני/טבעוני בלבד TBD; ללא גלוטן בלבד TBD; גם וגם TBD; רגיל TBD"]);
   });
 });
 

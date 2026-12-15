@@ -48,7 +48,8 @@ describe("a cohort's line", () => {
     expect(staffNumbersText(all)).toBe("צוות המכינה: 4 · צמחוני/טבעוני 1 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 2, נשים 1");
     expect(staffNumbersText({})).toBe("צוות המכינה: TBD"); // a row from before v23
     expect(staffNumbersText({ ...all, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_f: null })).toBe("צוות המכינה: 4 · תזונה: TBD · לינה: גברים 2, נשים TBD");
-    expect(staffNumbersText({ staff: 0 })).toBe("צוות המכינה: 0 · תזונה: TBD · לינה: TBD");
+    // the review: staff 0 means 0 — the other five are known to be 0 (the guard allows nothing else)
+    expect(staffNumbersText({ staff: 0 })).toBe("צוות המכינה: 0 · צמחוני/טבעוני 0 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 0, נשים 0");
   });
 
   it("its trainees and three diet numbers, TBD where not typed — «תזונה: TBD» when none of the three is", () => {

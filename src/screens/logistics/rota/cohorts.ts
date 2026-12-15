@@ -3,7 +3,7 @@
 // re-split, or a cohort left helping in no duty), the split's preview («הצעה»), which cohorts help in a duty, and which
 // cohorts a new duty is added to. Every count is the loaded rota's own; nothing here writes.
 import type { RotaCohort, RotaData, StaffNumber } from "../../../data/rota";
-import { checkCohortCounts, type CohortCounts, ROTA_LIMITS, staffCountsOf } from "../../../data/rota";
+import { checkCohortCounts, type CohortCounts, ROTA_LIMITS, staffKnown } from "../../../data/rota";
 import { CommandError } from "../../../data/commands";
 import { cohortDutyIds, cohortHelps, dietSplit, groupCode } from "../../../domain/rota";
 import { cohortsInOrder, dutiesInOrder } from "../../../exports/rota";
@@ -19,10 +19,10 @@ export function cohortNumbersText(c: Pick<RotaCohort, "trainees" | "diet_veg" | 
 
 /**
  * v23 «צוות המכינה» on the cohort's line: «צוות המכינה: 4 · צמחוני/טבעוני 1 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 2,
- * נשים 1» — TBD where not typed; «צוות המכינה: TBD» alone while none of the six is.
+ * נשים 1» — TBD where not typed; «צוות המכינה: TBD» alone while none of the six is; staff 0 every number 0 (the review).
  */
 export function staffNumbersText(c: Partial<Pick<RotaCohort, StaffNumber>>): string {
-  const s = staffCountsOf(c);
+  const s = staffKnown(c); // the review: staff 0 — every other number 0
   if (Object.values(s).every((v) => v == null)) return "צוות המכינה: TBD";
   const diets = s.staff_diet_veg == null && s.staff_diet_gf == null && s.staff_diet_both == null
     ? "תזונה: TBD"
