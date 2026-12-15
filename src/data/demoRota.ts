@@ -683,16 +683,21 @@ export class DemoRota implements RotaPort {
   async setBought(editionId: number, runId: number, lineKey: string, bought: boolean): Promise<void> {
     const key = cleanLineKey(lineKey);
     const on = cleanBool(bought);
+    if (!on) {
+      // ONE delete under RLS, as the real port's: a member who may not write (or cannot see the edition) deletes nothing,
+      // without an error — a delete cannot tell «may not» from «not there» (v24's review: the twins answer alike; the
+      // screens never offer the box to a non-writer)
+      if (!this.mayWrite(this.editionOf(editionId))) return;
+      this.t.shopExtras = this.food.shopExtras.filter((x) => !(x.edition_id === editionId && x.run_id === runId && x.kind === "mark" && x.line_key === key));
+      this.done();
+      return;
+    }
     this.writable(editionId);
     const f = this.food;
-    if (on) {
-      this.parent(f.shopRuns, runId, editionId);
-      // ON CONFLICT DO NOTHING: a mark already there stays as it is
-      if (!f.shopExtras.some((x) => x.run_id === runId && x.kind === "mark" && x.line_key === key)) {
-        f.shopExtras.push({ id: nextId(f.shopExtras), edition_id: editionId, run_id: runId, kind: "mark", name: null, qty: null, unit: null, line_key: key, bought: true, sort: 0 });
-      }
-    } else {
-      this.t.shopExtras = f.shopExtras.filter((x) => !(x.edition_id === editionId && x.run_id === runId && x.kind === "mark" && x.line_key === key));
+    this.parent(f.shopRuns, runId, editionId);
+    // ON CONFLICT DO NOTHING: a mark already there stays as it is
+    if (!f.shopExtras.some((x) => x.run_id === runId && x.kind === "mark" && x.line_key === key)) {
+      f.shopExtras.push({ id: nextId(f.shopExtras), edition_id: editionId, run_id: runId, kind: "mark", name: null, qty: null, unit: null, line_key: key, bought: true, sort: 0 });
     }
     this.done();
   }

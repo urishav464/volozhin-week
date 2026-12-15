@@ -52,8 +52,13 @@ test.describe("demo build", () => {
     const add = tuesday.getByRole("form", { name: "פריט חדש: ארוחת ערב, שלישי" });
     for (const label of ["פריט", "כמות", "יחידה"]) await expect(add.getByLabel(label, { exact: true })).toBeVisible();
     await add.getByLabel("פריט", { exact: true }).fill("עגבניות לדוגמה");
-    await add.getByLabel("כמות", { exact: true }).fill("4");
     await add.getByLabel("יחידה", { exact: true }).fill("ק״ג");
+    // the review: «1,500» is never 1.5 — said in its own words, nothing added
+    await add.getByLabel("כמות", { exact: true }).fill("1,500");
+    await add.getByRole("button", { name: "+ פריט" }).click();
+    await expect(add).toContainText("הכמות: בלי פסיק של אלפים — 1500, או 1.5 לאחד וחצי.");
+    await expect(tuesday.locator("[data-menu-item]")).toHaveCount(0);
+    await add.getByLabel("כמות", { exact: true }).fill("4");
     await add.getByRole("button", { name: "+ פריט" }).click();
     await expect(toast(page, "הפריט נוסף")).toBeVisible();
     await expect(tuesday.locator('[data-menu-item="עגבניות לדוגמה"]')).toContainText("4 ק״ג");

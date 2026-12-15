@@ -24,8 +24,8 @@ import {
 } from "../../../data/rota";
 import { israelMoment } from "../../../domain/israelTime";
 import {
-  cateringOf, cateringText, DIET_LABEL, lineAmount, MEAL_KIND_LABEL, type MealPlan, mealDayWords, mealName, mealTitle, parseMenuPaste, PASTE_LIMIT,
-  type PastedItem, qtyOf, RUN_DAY_NAMES, RUN_DAYS, runWhen, shopText,
+  cateringOf, cateringText, DIET_LABEL, isThousands, lineAmount, lineName, MEAL_KIND_LABEL, type MealPlan, mealDayWords, mealName, mealTitle, parseMenuPaste,
+  PASTE_LIMIT, type PastedItem, qtyOf, RUN_DAY_NAMES, RUN_DAYS, runWhen, shopText,
 } from "../../../domain/shopping";
 import { DAY_NAMES, DAYS, fmt, fmtRange, parseClock } from "../../../domain/time";
 import { download, fileName, israelDay } from "../../../exports/download";
@@ -395,12 +395,12 @@ function ComputedLines({ ctx, r }: { ctx: RotaCtx; r: RunShopping }) {
                 checked={on}
                 disabled={!mayWrite}
                 onChange={(ev) => void act(`bought-${r.run.id}-${l.key}`, () => port.rota.setBought(week.edition.id, r.run.id, l.key, ev.target.checked), null)}
-                aria-label={`נקנה: ${l.name}`}
+                aria-label={`נקנה: ${lineName(l)}`}
               />
               נקנה
             </label>
             <span className={`min-w-0 flex-1 basis-40 break-words ${on ? "text-ink-soft line-through" : ""}`}>
-              <strong className="font-bold">{l.name}</strong> · <span data-amount>{lineAmount(l)}</span>
+              <strong className="font-bold">{lineName(l)}</strong> · <span data-amount>{lineAmount(l)}</span>
             </span>
             {l.qty == null && (
               <p className="basis-full text-sm text-warn" data-missing>
@@ -802,8 +802,11 @@ const ITEM_WORDS = {
   ...CONTACT_WORDS,
 };
 
-/** A form's three fields (and the diet) as a menu item. */
-const asItem = (v: { name: string; qty: string; unit: string }, diet: "" | MealDiet): NewMealItem => ({ name: v.name, qty: qtyOf(v.qty), unit: v.unit || null, diet: diet || null });
+/** A form's three fields (and the diet) as a menu item — «1,500» is NaN (qtyOf), refused by the cleaner, never 1.5. */
+export const asItem = (v: { name: string; qty: string; unit: string }, diet: "" | MealDiet): NewMealItem => ({ name: v.name, qty: qtyOf(v.qty), unit: v.unit || null, diet: diet || null });
+
+/** «1,500» in a quantity: said in its own words before anything is sent (the cleaner would refuse it as bad_value). */
+export const THOUSANDS_WORDS = "הכמות: בלי פסיק של אלפים — 1500, או 1.5 לאחד וחצי";
 
 function NewItem({ ctx, meal: m }: { ctx: RotaCtx; meal: Plan }) {
   const { port, week, busy, act } = ctx;
@@ -815,6 +818,7 @@ function NewItem({ ctx, meal: m }: { ctx: RotaCtx; meal: Plan }) {
   const add = (ev: FormEvent) => {
     ev.preventDefault();
     setProblem(null);
+    if (isThousands(v.qty)) return setProblem(`${THOUSANDS_WORDS}.`);
     void act(k, () => port.rota.addMealItems(week.edition.id, { day: m.day, start_min: m.start }, [asItem(v, diet)]), "הפריט נוסף", formRefusal(setProblem, ITEM_WORDS)).then((ok) => {
       if (!ok) return;
       setV({ name: "", qty: "", unit: "" });
@@ -847,6 +851,7 @@ function EditItem({ ctx, item, onDone }: { ctx: RotaCtx; item: RotaMealItem; onD
       onSubmit={(ev) => {
         ev.preventDefault();
         setProblem(null);
+        if (isThousands(v.qty)) return setProblem(`${THOUSANDS_WORDS}.`);
         void act(k, () => port.rota.updateMealItem(item.id, asItem(v, diet)), "הפריט נשמר", formRefusal(setProblem, ITEM_WORDS)).then((ok) => ok && onDone());
       }}
       className="space-y-2 rounded-lg bg-sand-soft p-3"
@@ -880,11 +885,20 @@ export function pastedProblem(r: PastedItem): string | null {
   if (name === "rota_contact_in_text") return "בלי טלפונים ומיילים";
   if (name) return "שם הפריט ארוך מדי (עד 80 תווים)";
   if (!r.qty.trim()) return "חסרה כמות";
+  if (isThousands(r.qty)) return THOUSANDS_WORDS;
   if (code(() => cleanItemQty(qtyOf(r.qty)))) return "הכמות: מספר גדול מ-0, עד שתי ספרות אחרי הנקודה";
   const unit = code(() => cleanUnit(r.unit));
   if (unit === "rota_contact_in_text") return "בלי טלפונים ומיילים";
   if (unit) return "היחידה ארוכה מדי (עד 20 תווים)";
   return null;
+}
+
+/**
+ * A pasted row's soft warning — it never blocks the «הוספה»: a number left in the item's name («קולה 6 בקבוקים של», 1.5
+ * ליטר) is where the reading took one number of two; the quantity is to be checked by eye. null: nothing to say.
+ */
+export function pastedWarning(r: Pick<PastedItem, "name">): string | null {
+  return /\d/.test(r.name) ? "בשם יש מספר — לבדוק את הכמות" : null;
 }
 
 /**
@@ -941,6 +955,11 @@ function PasteMenu({ ctx, meal: m }: { ctx: RotaCtx; meal: Plan }) {
                     {problems[i] && (
                       <p data-paste-problem className="text-sm text-bad">
                         שורה {i + 1}: {problems[i]}
+                      </p>
+                    )}
+                    {pastedWarning(r) && (
+                      <p data-paste-warning className="text-sm text-warn">
+                        שורה {i + 1}: {pastedWarning(r)}
                       </p>
                     )}
                   </li>

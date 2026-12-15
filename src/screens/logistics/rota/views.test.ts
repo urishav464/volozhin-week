@@ -7,13 +7,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { DataPort } from "../../../data/port";
-import { EMPTY_ROTA, type RotaData } from "../../../data/rota";
+import { cleanMealItem, EMPTY_ROTA, type RotaData } from "../../../data/rota";
 import { emptyWeek } from "../../../testing/week";
-import type { RotaCtx } from "./parts";
+import { parseMenuPaste } from "../../../domain/shopping";
+import { refusalOf, type RotaCtx } from "./parts";
 import { CohortsPage } from "./CohortsPage";
 import { DutiesPage } from "./DutiesPage";
 import { Groups } from "./GroupsPage";
-import { FoodPage, pastedProblem } from "./FoodPage";
+import { asItem, FoodPage, pastedProblem, pastedWarning } from "./FoodPage";
 import { PrepTasks } from "./PrepTasks";
 
 function rota(): RotaData {
@@ -209,10 +210,42 @@ describe("«אוכל וקניות» (v24)", () => {
     expect(out).toContain("העתקה להודעה");
   });
 
+  it("the review: a diet's item is its own line on the run, its diet beside the name (and in «נקנה»'s name)", () => {
+    const d = food();
+    d.mealItems = [...d.mealItems, { id: 2, edition_id: 1, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 5, unit: "ק״ג", diet: "gf", sort: 2 }];
+    const out = html(FoodPage, { ctx: ctx(d) });
+    // everyone's 3 × 20 / 10 = 6, as before; the gluten-free 5 × 1 / 10 = 0.5 — never 6.5 on one line
+    expect(out).toMatch(/data-shop-line="פריט לדוגמה\|ק&quot;ג" data-qty="6"/);
+    expect(out).toMatch(/data-shop-line="פריט לדוגמה\|ק&quot;ג\|gf" data-qty="0.5"/);
+    expect(out).toContain("<strong class=\"font-bold\">פריט לדוגמה (ללא גלוטן)</strong>");
+    expect(out).toContain('aria-label="נקנה: פריט לדוגמה (ללא גלוטן)"');
+    expect(out).toContain('aria-label="נקנה: פריט לדוגמה"');
+    expect(out).toContain("נקנו 1 מתוך 3");
+  });
+
   it("no meal rows in the grid: says so", () => {
     const c = ctx(food());
     c.week = { ...c.week, rows: c.week.rows.filter((r) => !/ארוח/.test(r.label)) };
     expect(html(FoodPage, { ctx: c })).toContain("בלו״ז אין שורות ארוחה");
+  });
+
+  it("the review: the form and the paste never read «1,500» as 1.5 — the quantity is refused, said in the row's words", () => {
+    expect(pastedProblem({ name: "קמח", qty: "1,500", unit: "גרם", diet: "" })).toBe("הכמות: בלי פסיק של אלפים — 1500, או 1.5 לאחד וחצי");
+    expect(pastedProblem({ name: "קמח", qty: "1,5", unit: "ק״ג", diet: "" })).toBeNull();
+    // «+ פריט»: what the form sends — the cleaner refuses it (bad_value), nothing written
+    const sent = asItem({ name: "קמח", qty: "1,500", unit: "גרם" }, "");
+    expect(Number.isNaN(sent.qty)).toBe(true);
+    expect(refusalOf(() => cleanMealItem(sent))).toBe("bad_value");
+    expect(asItem({ name: "קמח", qty: "1,5", unit: "ק״ג" }, "gf")).toEqual({ name: "קמח", qty: 1.5, unit: "ק״ג", diet: "gf" });
+  });
+
+  it("the review: a number left in a pasted item's name is a soft warning — the row can still be added", () => {
+    // «קולה 6 בקבוקים של 1.5 ליטר»: the reading takes the last number — the name keeps the first, and says so
+    const [row] = parseMenuPaste("קולה לדוגמה 6 בקבוקים של 1.5 ליטר");
+    expect(row).toEqual({ name: "קולה לדוגמה 6 בקבוקים של", qty: "1.5", unit: "ליטר", diet: "" });
+    expect(pastedWarning(row)).toBe("בשם יש מספר — לבדוק את הכמות");
+    expect(pastedProblem(row)).toBeNull();
+    expect(pastedWarning({ name: "עגבניות לדוגמה" })).toBeNull();
   });
 
   it("a pasted row's problem, in its own words — the item, then the quantity, then the unit", () => {

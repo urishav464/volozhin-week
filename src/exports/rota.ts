@@ -37,7 +37,7 @@
 // people whose staff shift overlaps it (a suggestion: «הצעה»), their diets unknown and so counted as regular.
 import { isHeadContact, type PrepKind, prepKindOf, staffKnown, type RotaAssignment, type RotaCohort, type RotaContactRow, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaShopExtra, type RotaShopRun, type RotaStaffShift, type ShiftIndex } from "../data/rota";
 import { nameKey } from "../domain/nameKey";
-import { boughtKeys, fmtQty, isMealRow, type MealPlan, mealPlans, type RunCover, runCoverage, runLines, type ShopLine, shopLines } from "../domain/shopping";
+import { boughtKeys, fmtQty, isMealRow, lineName, type MealPlan, mealPlans, type RunCover, runCoverage, runLines, type ShopLine, shopLines } from "../domain/shopping";
 import { type DietSplit, dietSplit, groupCode, loadsOf, nightLodged, presenceMarked, presentAt, ROTA_DAYS, rotaShiftActive, rotaShiftRange, rotaShiftsOf, rotaSlots, SHIFTS, shiftBounds, staffDietSplit, staffOn, type RotaSlot } from "../domain/rota";
 import { DAY_NAMES, type Day, dateOf, fmtRange, LRM, nightLabel, overlaps, shortDate } from "../domain/time";
 import type { Edition, GridRow, Week } from "../domain/types";
@@ -668,7 +668,7 @@ export function shopRunTable(r: Pick<RunShopping, "lines" | "own" | "bought"> & 
     headers: ["#", "פריט", "כמות", "יחידה", "נקנה", "הערה"],
     widths: [5, 34, 10, 10, 8, 50],
     rows: [
-      ...r.lines.map((l, i) => [String(i + 1), l.name, l.qty == null ? "TBD" : fmtQty(l.qty), l.unit ?? "", r.bought.has(l.key) ? "נקנה" : "", l.qty == null ? `חסר: ${l.missing.join("; ")}` : ""]),
+      ...r.lines.map((l, i) => [String(i + 1), lineName(l), l.qty == null ? "TBD" : fmtQty(l.qty), l.unit ?? "", r.bought.has(l.key) ? "נקנה" : "", l.qty == null ? `חסר: ${l.missing.join("; ")}` : ""]),
       ...r.own.map((x, j) => [String(r.lines.length + j + 1), x.name ?? "", x.qty ?? "", x.unit ?? "", x.bought ? "נקנה" : "", "נוסף ביד"]),
     ],
   };

@@ -472,6 +472,7 @@ describe("v24: the shopping runs", () => {
       { id: 1, edition_id: 1, day: 1, start_min: 1140, name: "עגבניות", qty: 6, unit: 'ק"ג', diet: null, sort: 1 },
       { id: 2, edition_id: 1, day: 1, start_min: 1140, name: "טופו", qty: 5, unit: 'ק"ג', diet: "veg", sort: 2 },
       { id: 3, edition_id: 1, day: 2, start_min: 420, name: "לחמניות", qty: 1, unit: null, diet: null, sort: 1 }, // Tuesday's breakfast: no base N
+      { id: 4, edition_id: 1, day: 1, start_min: 1140, name: "טופו", qty: 1, unit: 'ק"ג', diet: null, sort: 3 }, // the review: everyone's, beside the vegetarians'
     ],
     shopRuns: [{ id: 7, edition_id: 1, name: "מוצ״ש", day: -1, time_min: 1260 }],
     shopExtras: [
@@ -487,8 +488,9 @@ describe("v24: the shopping runs", () => {
     expect(sh.meals.find((m) => m.day === 1 && m.start === 795)!.kind).toBe("catering"); // a lunch: the caterer's («הצעה»)
     expect(sh.before).toEqual([]);
     const [r] = sh.runs;
-    // טופו: 5 × 3 vegetarians (2 trainees, 1 staff) / 50 = 0.3 exactly; עגבניות: 6 × 18 / 50 = 2.16 → 2.2; לחמניות: no base N
-    expect(r.lines.map((l) => [l.name, l.qty])).toEqual([["טופו", 0.3], ["לחמניות", null], ["עגבניות", 2.2]]);
+    // טופו: everyone's 1 × 18 / 50 = 0.36 → 0.4, and the vegetarians' — its own line (the review) — 5 × 3 (2 trainees, 1 staff) / 50
+    // = 0.3 exactly; עגבניות: 6 × 18 / 50 = 2.16 → 2.2; לחמניות: no base N
+    expect(r.lines.map((l) => [l.name, l.diet, l.qty])).toEqual([["טופו", null, 0.4], ["טופו", "veg", 0.3], ["לחמניות", null, null], ["עגבניות", null, 2.2]]);
     expect([...r.bought]).toEqual(['עגבניות|ק"ג']);
     expect(r.own.map((x) => x.name)).toEqual(["שקיות"]);
   });
@@ -498,11 +500,13 @@ describe("v24: the shopping runs", () => {
     const t = shopRunTable(sh.runs[0]);
     expect(t.name).toBe("קניות מוצ״ש");
     expect(t.headers).toEqual(["#", "פריט", "כמות", "יחידה", "נקנה", "הערה"]);
+    // the review: a diet's line says whose, beside its name (the paper and the file alike)
     expect(t.rows).toEqual([
-      ["1", "טופו", "0.3", 'ק"ג', "", ""],
-      ["2", "לחמניות", "TBD", "", "", "חסר: ארוחת בוקר, שלישי: חסר לכמה אנשים הכמויות"],
-      ["3", "עגבניות", "2.2", 'ק"ג', "נקנה", ""],
-      ["4", "שקיות", "2", "", "", "נוסף ביד"],
+      ["1", "טופו", "0.4", 'ק"ג', "", ""],
+      ["2", "טופו (צמחוני/טבעוני)", "0.3", 'ק"ג', "", ""],
+      ["3", "לחמניות", "TBD", "", "", "חסר: ארוחת בוקר, שלישי: חסר לכמה אנשים הכמויות"],
+      ["4", "עגבניות", "2.2", 'ק"ג', "נקנה", ""],
+      ["5", "שקיות", "2", "", "", "נוסף ביד"],
     ]);
     expect(shopTables(w, data).map((x) => x.name)).toEqual(["קניות מוצ״ש"]);
     expect(rotaWorkbook({ week: w, data, phones: null }).map((x) => x.name)).toContain("קניות מוצ״ש");

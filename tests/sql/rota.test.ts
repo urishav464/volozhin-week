@@ -521,6 +521,24 @@ describe("תורנויות (v16)", () => {
       });
     });
 
+    it("v24's review: «נקנה» unticked by a member who may not write — the port's ONE delete matches nothing, without an error (ok, as DemoRota); ticking is 42501 (forbidden)", async () => {
+      await inTx(async (run) => {
+        const untick = "delete from public.rota_shop_extras where edition_id = $1 and run_id = $2 and kind = 'mark' and line_key = $3";
+        const tick = "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key, bought) values ($1, $2, 'mark', $3, true) on conflict (run_id, line_key) do nothing returning id";
+        const marks = "select count(*) from public.rota_shop_extras where edition_id = $1 and kind = 'mark'";
+        const ids = { live: await fixture(run, ed.live), archived: await fixture(run, ed.archived) };
+        const mark = ROTA_FIXTURE.food.mark;
+        for (const [kind, who] of [["live", C], ["live", OTHER_LOGISTICS], ["live", STRANGER], ["live", INACTIVE], ["archived", member("archived", "logistics")]] as const) {
+          expect(await attempt("rota_shop_extras", run(who, untick, [ed[kind], ids[kind].R, mark])), `${who} in ${kind}`).toBe("ok");
+          expect(await num(run, "owner", marks, [ed[kind]]), `${who} in ${kind}: the mark stays`).toBe(1);
+          expect(await attempt("rota_shop_extras", run(who, tick, [ed[kind], ids[kind].R, "פריט חדש|"])), `${who} in ${kind}: a tick`).toBe("forbidden");
+        }
+        // a writer's same statement takes it
+        expect((await run(L, untick, [ed.live, ids.live.R, mark])).rowCount).toBe(1);
+        expect(await num(run, "owner", marks, [ed.live])).toBe(0);
+      });
+    });
+
     it("logistics writes every table in a live edition — and nothing in an archived one or an imported archive", async () => {
       await inTx(async (run) => {
         const p = await probe(run, L, ed.live, await fuller(run, ed.live));

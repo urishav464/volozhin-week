@@ -464,6 +464,14 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(q(sent[13])).toEqual({ edition_id: "eq.7", run_id: "eq.4", kind: "eq.mark", line_key: 'eq.עגבניות|ק"ג' });
   });
 
+  it("v24's review: «נקנה» unticked by a member who may not write — RLS filters the ONE delete without an error: ok, as DemoRota; ticking is RLS's 42501: forbidden", async () => {
+    const { r, sent } = port([[200, []], [204, null], pg("42501")]);
+    expect(await code(r.setBought(7, 4, 'עגבניות|ק"ג', false))).toBe("ok");
+    expect(await code(r.setBought(7, 4, 'עגבניות|ק"ג', false))).toBe("ok");
+    expect(await code(r.setBought(7, 4, 'עגבניות|ק"ג', true))).toBe("forbidden");
+    expect(sent.map((s) => [s.method, s.path])).toEqual([["DELETE", "rota_shop_extras"], ["DELETE", "rota_shop_extras"], ["POST", "rota_shop_extras"]]);
+  });
+
   it("v19: «יכול להסיע» — sent only when given, as a boolean; null or anything else refused before the wire (v20: no helps_rota)", async () => {
     const { r, sent } = port([[201, [{ id: 3 }]], [201, [{ id: 4 }]], [200, [{ id: 3 }]]]);
     expect(await r.addCohort(7, { letter: "א", name: "מכינה לדוגמה א" })).toBe(3);

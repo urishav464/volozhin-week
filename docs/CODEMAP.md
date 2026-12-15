@@ -626,9 +626,10 @@ the heading the paragraph names.
   `cleanMealItem` (`cleanItemQty`: a float's dust off), `cleanShopRun`, `cleanShopLine`, `cleanLineKey` (`src/data/rota.ts`).
   **The pure part** `src/domain/shopping.ts`: `mealPlans`, `mealKindOf`, `dinersFor` (veg = veg only + both, gf = gf only
   + both), `runCoverage` (a run's cooked meals until the next run's moment; `before` the first), `shopLines` (Σ qty ×
-  diners ÷ N merged by `shopLineKey` — the unit's spellings one —, rounded up once: a tenth for ק״ג/ליטר, else whole;
-  TBD with `missing` per meal), `shopText`, `cateringText`, `parseMenuPaste` / `qtyOf` (dash, comma, the number at the
-  end, a spreadsheet's columns — no tab to press). `src/exports/rota.ts`: `shoppingOf` (the page's, the prints', the
+  diners ÷ N merged by `shopLineKey` — the unit's spellings one; a diet's item its own line, `lineName` «לחם (ללא גלוטן)» —,
+  rounded up once: a tenth for ק״ג/ליטר, else whole; TBD with `missing` per meal), `shopText`, `cateringText`,
+  `parseMenuPaste` / `qtyOf` (dash, comma, the number at the end, a spreadsheet's columns — no tab to press; «1,500» is a
+  thousands' comma, NaN: `isThousands`; FoodPage's `pastedProblem` / `pastedWarning`). `src/exports/rota.ts`: `shoppingOf` (the page's, the prints', the
   file's and the home's one model), `shopRunTable`, `shopTables` (a sheet per run in `rotaWorkbook`; `/print/rota?view=shop
   [&run=…]`). v19's Saturday-night items moved once into a run «מוצ״ש» (21:00, «הצעה») as its lines; the prep guard and
   `cleanPrepKind` refuse an item since; «מוצ״ש» is the tasks alone (`PrepTasks.tsx` links to the food page; `shoppingTable`

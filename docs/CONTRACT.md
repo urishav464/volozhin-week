@@ -1663,7 +1663,8 @@ they differ.
   (`app.require_logistics`'s rule). Anything else: RLS refuses (42501 → `forbidden`; an UPDATE/DELETE that matches no
   row it may write → no row back → `forbidden`). A DELETE of a scope rather than a row — `setPresence` absent,
   `clearSuggested` — has no row to miss: RLS makes it a no-op without an error, so the real port answers as if there
-  were nothing to remove, while the demo refuses `forbidden` (the port, below).
+  were nothing to remove, while the demo refuses `forbidden` (the port, below). v24's unticking of «נקנה» (`setBought`
+  false) is the one such delete the twins answer alike: ok, nothing changed (the food, below).
 - **The heads' phones:** `app.may_see_rota_contacts(p_group)` — a global admin, or an admin or logistics member of the
   group's edition when that edition is of kind `real` and not `archived` (`app.may_see_transport`'s rule: a practice
   or demo week gives none).
@@ -2633,13 +2634,16 @@ extras' composite key.
 - **A line** (typed into the run): `name` one line ≤ 200 (v19's items moved here are up to 200), required; `qty` as typed
   ≤ 40; `unit` ≤ 20 — no phone or e-mail in any; `line_key` NULL; `bought` true/false.
 - **A mark** («נקנה» of a computed line): `line_key` — the line's key as `shopLineKey` folds it (one line ≤ 120,
-  required) — and nothing else (the guard NULLs `name`, `qty`, `unit` and makes `bought` true). One per run and key.
+  required; at most 105 as it makes them) — and nothing else (the guard NULLs `name`, `qty`, `unit` and makes `bought` true). One per run and key.
 - **The guard:** the row stays in its edition, run and kind (no UPDATE grant on `run_id`, `kind` or `line_key`); kind
   else `bad_value`; then the line's or the mark's fields as above.
 - **The port:** `addShopLines(e, run, rows)` (ONE insert after the run's last line), `updateShopLine(id, patch)` /
   `deleteShopLine(id)` (a line only: `kind = eq.line` — a mark's id matches nothing, `forbidden`), and **`setBought(e,
   run, key, bought)`** — true: ONE upsert `on_conflict=run_id,line_key` with `resolution=ignore-duplicates` (a mark
   already there stays); false: ONE delete of the mark (none there: nothing). A run not the edition's or gone: `stale`.
+  **For a member who may not write** (or cannot see the edition), true is RLS's `forbidden` on both twins; false is a
+  delete RLS filters without an error, so both answer ok and nothing changes — a delete cannot tell «may not» from «not
+  there» (v24's review: DemoRota's refusal dropped to match; the screens never offer the box to a non-writer).
 
 ## The computing (`src/domain/shopping.ts`, `src/exports/rota.ts`)
 
@@ -2647,16 +2651,19 @@ extras' composite key.
   its settings and items. **`dinersFor(total, diet)`**: everyone `total.trainees`; `veg` = `veg_only + both`; `gf` =
   `gf_only + both`; TBD where a part is.
 - **`shopLines(meals)`** (a run's covered meals): per item, Σ `qty × diners ÷ base_n` — added up exactly by line
-  (`shopLineKey(name, unit)`: NFC, ״/׳ and their ASCII look-alikes one, white space one, no case; a unit's common spellings
-  one — ק״ג = קג = קילו = kg, ליטר = ל׳, גרם = ג׳, יח׳ = יחידה), then rounded UP once: to a tenth for ק״ג and ליטר, to a
-  whole for any other unit or none (`roundUp`: a float's dust under the step is not rounded). A meal with no `base_n`,
+  (`shopLineKey(name, unit, diet)`: NFC, ״/׳ and their ASCII look-alikes one, white space one, no case; a unit's common
+  spellings one — ק״ג = קג = קילו = kg, ליטר = ל׳, גרם = ג׳, יח׳ = יחידה; «|veg» / «|gf» after a diet's item only, so a
+  diet's item is its own line and everyone's key is as before), then rounded UP once: to a tenth for ק״ג and ליטר, to a
+  whole for any other unit or none (`roundUp`: only a float's dust — 1e-9 of a step — is forgiven: 0.1 + 0.2 ק״ג is 0.3;
+  6.000000001 ק״ג is 6.1). Each line carries its `diet`; `lineName` writes it beside the name — «לחם (ללא גלוטן)» —
+  wherever a line is shown (the page, its «נקנה» box, `shopText`, `shopRunTable`). A meal with no `base_n`,
   or whose diners (of that diet) are TBD, makes its lines TBD (`qty` null) with a line per meal and cause in `missing`.
   Lines in the items' Hebrew order.
 - **`shoppingOf(data, edition, rows)`** — the page's, the prints', the file's and the home's one model: `meals`, `runs`
   (each with `lines`, its `own` lines, its `bought` marks) and `before`. **`shopRunTable`** (`# פריט כמות יחידה נקנה
   הערה`; a TBD line «חסר: …», an own line «נוסף ביד»), **`shopTables`** — a sheet per run in `rotaWorkbook` (after
   «מוצ״ש»), `/print/rota?view=shop` (every run, a page each) or `&run=<id>` (one). **`shopText`** — «קניות: <name>
-  (<when>), שבוע וולוז'ין <label>», a line per item («- name: qty unit», TBD with what is missing), «נוסף:» and the own
+  (<when>), שבוע וולוז'ין <label>», a line per item («- name: qty unit», a diet's «- name (diet): …», TBD with what is missing), «נוסף:» and the own
   lines, « (נקנה)» after what was bought.
 - **The caterer:** `cateringText(meal, edition)` — «ארוחת צהריים, יום שני 15.2: 63 סועדים — צמחוני/טבעוני 5 · ללא גלוטן 2 ·
   גם וגם 1 · רגיל 55» (the meal's name before « / », the day with its date while known — a night meal «ליל …» —, the
@@ -2665,7 +2672,11 @@ extras' composite key.
   spaces around it), «פריט, כמות יחידה» (the last comma that is not a decimal one), «פריט כמות יחידה» (the last number,
   its unit after it), or a spreadsheet's two or three tab-separated columns (a number first and an item second read the
   other way); a numbering «1.» / «2)» or a bullet off, empty lines dropped; «ללא גלוטן:» / «צמחוני:» / «צמחוני/טבעוני:» /
-  «טבעוני:» at a line's start — that diet. `qtyOf` reads «1,5» as 1.5.
+  «טבעוני:» at a line's start — that diet. `qtyOf` reads «1,5» as 1.5 and «2,25» as 2.25; a thousands' comma («1,500»,
+  «1,000,000» — commas between groups of three) is NaN, never 1.5: the paste reads it whole and its row says «הכמות: בלי
+  פסיק של אלפים — 1500, או 1.5 לאחד וחצי» (so do «+ פריט» and «עריכה», before anything is sent). A row whose name holds a
+  digit («קולה 6 בקבוקים של», 1.5 ליטר — the last number is the quantity) gets a soft warning, «בשם יש מספר — לבדוק את
+  הכמות» (`pastedWarning`), that never blocks the insert.
 
 ## Saturday night — tasks alone
 

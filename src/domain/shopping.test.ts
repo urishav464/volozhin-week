@@ -96,6 +96,10 @@ describe("the multiplication", () => {
     expect(roundUp(3.0000000001, null)).toBe(3);
     expect(roundUp(3.01, null)).toBe(4);
     expect(roundUp(2.41, "קילו")).toBe(2.5);
+    // the review: only dust is forgiven (1e-9 of a step) — the comment's examples, as they are
+    expect(0.1 + 0.2).not.toBe(0.3);
+    expect([roundUp(6.000000001, 'ק"ג'), roundUp(6.0000001, null)]).toEqual([6.1, 7]);
+    expect(shopLines(mealPlans([meal(1, 1140, split(10, 0, 0, 0))], data([setting(1, 1140, 10)], [item(1, 1140, "קמח", 0.1, 'ק"ג'), item(1, 1140, "קמח", 0.2, 'ק"ג')]))).map((l) => [l.qty, l.exact])).toEqual([[0.3, 0.1 + 0.2]]);
     expect([unitStep('ק"ג'), unitStep("ק״ג"), unitStep("קג"), unitStep("ליטר"), unitStep("ל׳"), unitStep("גרם"), unitStep(null), unitStep("חבילה")]).toEqual([0.1, 0.1, 0.1, 0.1, 0.1, 1, 1, 1]);
     expect([fmtQty(7.6), fmtQty(13), fmtQty(0.3)]).toEqual(["7.6", "13", "0.3"]);
   });
@@ -147,6 +151,41 @@ describe("the multiplication", () => {
     expect(shopLines([])).toEqual([]);
     const plans = mealPlans([meal(1, 1140, split(30, 0, 0, 0))], data([setting(1, 1140, 10)], [item(1, 1140, "טופו", 1, 'ק"ג', "veg")]));
     expect(shopLines(plans)[0].qty).toBe(0);
+  });
+});
+
+describe("the review: a diet's item is its own line, and says whose", () => {
+  // the reviewer's repro: a pasted menu for 50, the meal eating 60 — 5 vegetarian only, 3 gluten-free only, 2 both
+  const pasted = parseMenuPaste("לחם 10 יח'\nללא גלוטן: לחם 2 יח'\nצמחוני: שניצל 5 ק\"ג\nשניצל 10 ק\"ג");
+  const items = pasted.map((r, i) => ({ id: 100 + i, edition_id: 1, day: 1 as Day, start_min: 1140, name: r.name, qty: qtyOf(r.qty), unit: r.unit || null, diet: r.diet || null, sort: i }));
+  const plans = mealPlans([meal(1, 1140, split(60, 5, 3, 2))], data([setting(1, 1140, 50)], items));
+
+  it("never merges with everyone's line of the same name and unit — each its own line, its diet carried", () => {
+    // everyone's bread 10 × 60 / 50 = 12; gluten-free bread 2 × 5 / 50 = 0.2 → 1; vegetarian schnitzel 5 × 7 / 50 = 0.7; everyone's 12
+    expect(shopLines(plans).map((l) => [l.name, l.diet, l.qty, l.unit])).toEqual([
+      ["לחם", null, 12, "יח'"],
+      ["לחם", "gf", 1, "יח'"],
+      ["שניצל", null, 12, 'ק"ג'],
+      ["שניצל", "veg", 0.7, 'ק"ג'],
+    ]);
+  });
+
+  it("its key adds the diet — everyone's key as it was (a «נקנה» mark already made still matches)", () => {
+    expect(shopLineKey("לחם", "יח'")).toBe("לחם|יח'");
+    expect(shopLineKey("לחם", "יח'", null)).toBe("לחם|יח'");
+    expect(shopLineKey("לחם", "יח'", "gf")).toBe("לחם|יח'|gf");
+    expect(new Set(shopLines(plans).map((l) => l.key)).size).toBe(4);
+    // the longest key fits a mark's 120: an item of 80, a unit of 20, a diet
+    expect(shopLineKey("א".repeat(80), "ב".repeat(20), "veg").length).toBeLessThanOrEqual(120);
+  });
+
+  it("the copied text names the diet beside the item — a unique name too", () => {
+    const text = shopText(run(1, -1, 1260, "מוצ״ש"), shopLines(plans), [], new Set());
+    expect(text).toContain("- לחם: 12 יח'");
+    expect(text).toContain("- לחם (ללא גלוטן): 1 יח'");
+    expect(text).toContain("- שניצל (צמחוני/טבעוני): 0.7 ק\"ג");
+    const only = mealPlans([meal(1, 1140, split(60, 5, 3, 2))], data([setting(1, 1140, 50)], [item(1, 1140, "טופו", 1, 'ק"ג', "veg")]));
+    expect(shopText(run(1, -1, 1260, "מוצ״ש"), shopLines(only), [], new Set())).toContain("- טופו (צמחוני/טבעוני): 0.2 ק\"ג");
   });
 });
 
@@ -248,6 +287,18 @@ describe("a pasted menu", () => {
       { name: "לחם", qty: "2", unit: "יח׳", diet: "gf" },
       { name: "טופו", qty: "1", unit: "ק״ג", diet: "veg" },
     ]);
+  });
+
+  it("the review: «1,500» is a thousands' comma — never 1.5; it is refused for the row to be retyped («1,5» and «2,25» are decimals)", () => {
+    for (const line of ["קמח — 1,500 גרם", "קמח 1,500 גרם", "קמח\t1,500\tגרם", "קמח, 1,500 גרם", "קמח\t1,500 גרם"]) {
+      const [row] = parseMenuPaste(line);
+      expect([row.name, row.unit], line).toEqual(["קמח", "גרם"]);
+      expect(qtyOf(row.qty), line).not.toBe(1.5);
+      expect(Number.isNaN(qtyOf(row.qty)), line).toBe(true);
+    }
+    for (const s of ["1,500", "12,345", "1,000,000"]) expect(Number.isNaN(qtyOf(s)), s).toBe(true);
+    expect([qtyOf("1,5"), qtyOf("2,25"), qtyOf("1,5000"), qtyOf("1500")]).toEqual([1.5, 2.25, 1.5, 1500]);
+    expect(parseMenuPaste("חלב 1,5 ליטר")).toEqual([{ name: "חלב", qty: "1,5", unit: "ליטר", diet: "" }]);
   });
 
   it("a line with no quantity is the item alone, its quantity left for the preview to fill; «חד-פעמי» is no dash", () => {

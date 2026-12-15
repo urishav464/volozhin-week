@@ -11,10 +11,11 @@
 //                one line, day × 1440 + minute, «מוצ״ש» day −1; two runs at one moment: the first covers nothing. A cooked
 //                meal before the first run is no run's (`before`).
 //   a line       an item of the meals a run covers: Σ quantity × diners ÷ base N — its diners everyone (the total),
-//                «צמחוני/טבעוני» (veg only + both) or «ללא גלוטן» (gf only + both) —, the same item and unit (shopLineKey:
-//                spelled alike, the unit's common spellings one) one line, added up exactly, then rounded UP once: to a
-//                tenth for ק״ג and ליטר, to a whole for any other unit or none. A meal with no base N, or whose diners
-//                (of that diet) are TBD, makes its lines TBD — each says which meal and why.
+//                «צמחוני/טבעוני» (veg only + both) or «ללא גלוטן» (gf only + both) —, the same item, unit and diet
+//                (shopLineKey: spelled alike, the unit's common spellings one; a diet's item never joins everyone's and
+//                says whose — lineName) one line, added up exactly, then rounded UP once: to a tenth for ק״ג and ליטר, to
+//                a whole for any other unit or none. A meal with no base N, or whose diners (of that diet) are TBD, makes
+//                its lines TBD — each says which meal and why.
 // Nothing here invents a number: what is not known is TBD (null).
 import type { MealDiet, MealKind, RotaData, RotaMealItem, RotaShopExtra, RotaShopRun, RunDay } from "../data/rota";
 import type { DietSplit } from "./rota";
@@ -159,9 +160,13 @@ export function unitKey(unit: string | null | undefined): string {
   return UNIT_ALIASES[u] ?? u;
 }
 
-/** A line's key — its item and unit as compared («עגבניות|ק"ג»): the same item in two meals is one line; a «נקנה» mark keeps it. */
-export function shopLineKey(name: string, unit: string | null | undefined): string {
-  return `${fold(name)}|${unitKey(unit)}`;
+/**
+ * A line's key — its item, unit and diet as compared («עגבניות|ק"ג», «לחם|יח'|gf»): the same item in two meals is one line;
+ * a «נקנה» mark keeps it. Everyone's key has no diet part (as before v24's review: a mark already made still matches); a
+ * diet's item is its own line, never added into everyone's. At most 80 + 1 + 20 + 1 + 3 = 105 — a mark's 120 holds it.
+ */
+export function shopLineKey(name: string, unit: string | null | undefined, diet?: MealDiet | null): string {
+  return `${fold(name)}|${unitKey(unit)}${diet ? `|${diet}` : ""}`;
 }
 
 /** The step a line is rounded up to: a tenth for ק״ג and ליטר (one decimal), else a whole unit. */
@@ -170,7 +175,10 @@ export function unitStep(unit: string | null | undefined): number {
   return k === 'ק"ג' || k === "ליטר" ? 0.1 : 1;
 }
 
-/** Up to the unit's step (unitStep) — a float's dust under it is not rounded up: 6.000000001 kg is 6. */
+/**
+ * Up to the unit's step (unitStep). Only a float's dust is forgiven (1e-9 of a step): 0.1 + 0.2 ק״ג (0.30000000000000004)
+ * is 0.3, not 0.4 — anything real above a step rounds up (6.000000001 ק״ג is 6.1; 6.0000001 with no unit is 7).
+ */
 export function roundUp(value: number, unit: string | null | undefined): number {
   const step = unitStep(unit);
   const n = Math.ceil(value / step - 1e-9);
@@ -188,6 +196,8 @@ export interface ShopLine {
   /** The item and the unit as first written (the meals' order). */
   name: string;
   unit: string | null;
+  /** Whose: null = everyone; a diet's item is its own line (shopLineKey), shown with its diet (lineName). */
+  diet: MealDiet | null;
   /** Rounded up (roundUp); null = TBD (`missing` says why). */
   qty: number | null;
   /** Before rounding; null = TBD. */
@@ -214,8 +224,8 @@ export function shopLines(meals: readonly MealPlan[]): ShopLine[] {
   const lines = new Map<string, ShopLine & { sum: number; tbd: boolean }>();
   for (const p of meals) {
     for (const item of p.items) {
-      const key = shopLineKey(item.name, item.unit);
-      const line = lines.get(key) ?? { key, name: item.name, unit: item.unit, qty: null, exact: null, missing: [], meals: [], sum: 0, tbd: false };
+      const key = shopLineKey(item.name, item.unit, item.diet);
+      const line = lines.get(key) ?? { key, name: item.name, unit: item.unit, diet: item.diet, qty: null, exact: null, missing: [], meals: [], sum: 0, tbd: false };
       lines.set(key, line);
       const title = mealTitle(p);
       if (!line.meals.includes(title)) line.meals.push(title);
@@ -243,19 +253,24 @@ export function runLines(extras: readonly RotaShopExtra[], runId: number): RotaS
   return extras.filter((x) => x.run_id === runId && x.kind === "line").sort((a, b) => a.sort - b.sort || a.id - b.id);
 }
 
+/** «לחם (ללא גלוטן)» — a computed line's item, and whose when it is a diet's (DIET_LABEL); everyone's is the name alone. */
+export function lineName(l: Pick<ShopLine, "name" | "diet">): string {
+  return l.diet ? `${l.name} (${DIET_LABEL[l.diet]})` : l.name;
+}
+
 /** «6 ק״ג» / «TBD» — a computed line's quantity and unit. */
 export function lineAmount(l: Pick<ShopLine, "qty" | "unit">): string {
   return l.qty == null ? "TBD" : `${fmtQty(l.qty)}${l.unit ? ` ${l.unit}` : ""}`;
 }
 
 /**
- * A run's list as a text to paste (WhatsApp): its heading, a line per computed item («עגבניות: 6 ק״ג», TBD with what is
- * missing), then the lines typed into it — «(נקנה)» after what was bought.
+ * A run's list as a text to paste (WhatsApp): its heading, a line per computed item («עגבניות: 6 ק״ג», «לחם (ללא גלוטן):
+ * 1 יח'», TBD with what is missing), then the lines typed into it — «(נקנה)» after what was bought.
  */
 export function shopText(run: Pick<RotaShopRun, "name" | "day" | "time_min">, lines: readonly ShopLine[], own: readonly RotaShopExtra[], bought: ReadonlySet<string>, editionLabel?: string | null): string {
   const head = `קניות: ${run.name} (${runWhen(run)})${editionLabel ? `, שבוע וולוז'ין ${editionLabel}` : ""}`;
   const done = (b: boolean) => (b ? " (נקנה)" : "");
-  const computed = lines.map((l) => `- ${l.name}: ${lineAmount(l)}${l.qty == null && l.missing.length ? ` (חסר: ${l.missing.join("; ")})` : ""}${done(bought.has(l.key))}`);
+  const computed = lines.map((l) => `- ${lineName(l)}: ${lineAmount(l)}${l.qty == null && l.missing.length ? ` (חסר: ${l.missing.join("; ")})` : ""}${done(bought.has(l.key))}`);
   const typed = own.map((x) => `- ${x.name}${x.qty || x.unit ? `: ${[x.qty, x.unit].filter(Boolean).join(" ")}` : ""}${done(x.bought)}`);
   const body = [...computed, ...(typed.length ? ["נוסף:", ...typed] : [])];
   return [head, ...(body.length ? body : ["אין פריטים."])].join("\n");
@@ -299,9 +314,17 @@ export interface PastedItem {
   diet: "" | MealDiet;
 }
 
-/** A number as a pasted line writes it: «6», «1.5», «1,5». */
-const NUM = String.raw`\d+(?:[.,]\d+)?`;
+/**
+ * A number as a pasted line writes it: «6», «1.5», «1,5» — or «1,500» / «1,000,000», a thousands' comma, read whole so
+ * that it reaches the row as typed and qtyOf refuses it (never 1.5). Always used inside a group.
+ */
+const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:[.,]\d+)?)`;
 const NUM_ONLY = new RegExp(`^${NUM}$`);
+/** «1,500», «12,345», «1,000,000» — commas between groups of three: a thousands' separator, never a decimal one. */
+const THOUSANDS = /^\d{1,3}(?:,\d{3})+$/;
+
+/** A quantity typed with a thousands' comma («1,500») — the screens say so in its own words (qtyOf makes it NaN). */
+export const isThousands = (s: string): boolean => THOUSANDS.test(s.trim());
 
 /** «6 ק״ג» → 6 and ק״ג; «ק״ג 6» → the same; «6» → 6 alone; anything else: no quantity, the text as its unit. */
 function qtyAndUnit(s: string): { qty: string; unit: string } {
@@ -370,8 +393,12 @@ function parseMenuLine(line: string): PastedItem {
   return item(rest, { qty: "", unit: "" });
 }
 
-/** A quantity as typed («1,5») as a number; empty or not a number → NaN (the cleaner refuses it: bad_value). */
+/**
+ * A quantity as typed («1,5», «2,25») as a number; empty or not a number → NaN (the cleaner refuses it: bad_value). A
+ * thousands' comma («1,500») is NaN too — the row is retyped («1500»), never read as 1.5.
+ */
 export function qtyOf(s: string): number {
+  if (isThousands(s)) return Number.NaN;
   const t = s.trim().replace(",", ".");
   return /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : Number.NaN;
 }

@@ -217,6 +217,28 @@ describe("who reads and who writes", () => {
     expect(await content.rota.load(1)).toEqual(seeded);
   });
 
+  it("v24's review: «נקנה» unticked by a member who may not write — nothing deleted and no error, as the real port's delete under RLS; ticking is `forbidden`", async () => {
+    const { port, e } = await edition(LOGISTICS);
+    const refs = await fixture(port.rota, e);
+    const run = refs.get("R")!;
+    const before = await port.rota.load(e);
+    port.engine(e).week.edition.status = "archived"; // logistics now reads only
+    expect(await code(port.rota.setBought(e, run, ROTA_FIXTURE.food.mark, false))).toBe("ok");
+    expect(await code(port.rota.setBought(e, run, "פריט חדש|", true))).toBe("forbidden");
+    expect(await port.rota.load(e)).toEqual(before);
+    // an edition the member cannot see: the same — a delete of nothing
+    expect(await code(port.rota.setBought(999, run, ROTA_FIXTURE.food.mark, false))).toBe("ok");
+    expect(await code(port.rota.setBought(999, run, ROTA_FIXTURE.food.mark, true))).toBe("forbidden");
+    // the content team: the same
+    const c = await edition(CONTENT);
+    expect(await code(c.port.rota.setBought(c.e, run, ROTA_FIXTURE.food.mark, true))).toBe("forbidden");
+    expect(await code(c.port.rota.setBought(c.e, run, ROTA_FIXTURE.food.mark, false))).toBe("ok");
+    // a writer's untick still deletes
+    port.engine(e).week.edition.status = "planning";
+    await port.rota.setBought(e, run, ROTA_FIXTURE.food.mark, false);
+    expect(foodOf(await port.rota.load(e)).marks).toEqual([]);
+  });
+
   it("an edition the member cannot see, or none: not_member to read, forbidden to write", async () => {
     const port = new DemoPort(LOGISTICS);
     expect(await code(port.rota.load(999))).toBe("not_member");
