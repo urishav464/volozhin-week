@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import type { DataPort } from "../../data/port";
 import type { LessonReview } from "../../data/reviews";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { afterCounts, type AfterRow, afterRows } from "../../domain/after";
 import { displayName } from "../../domain/names";
 import { afterPath, parseAfterQuery } from "../../domain/routes";
@@ -32,7 +32,7 @@ export function AfterScreen({ port, me }: { port: DataPort; me: Me }) {
   if (store.problem === "none") body = <p className="mt-6 text-ink-soft">עוד לא נפתח מחזור.</p>;
   else if (store.problem === "error") body = <p className="mt-10 text-center text-bad">לא הצלחנו לטעון את השבוע. כדאי לרענן את הדף.</p>;
   else if (!week) body = <p className="mt-10 text-center text-ink-soft">טוען…</p>;
-  else if (actor.role === "logistics") return <Navigate replace to={LOGISTICS_HOME} />;
+  else if (isLogisticsRole(actor.role)) return <Navigate replace to={LOGISTICS_HOME} />;
   else body = <Body key={week.edition.id} port={port} me={me} week={week} notify={notify} clear={clear} />;
 
   return (

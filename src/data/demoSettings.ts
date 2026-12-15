@@ -6,6 +6,7 @@ import type { Category, DutyPhrase, Edition, Room, TeamMember, Week } from "../d
 import { nameKey } from "../domain/nameKey";
 import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember, cleanTraineeName } from "../settings/validate";
 import { CommandError } from "./commands";
+import { GLOBAL_ONLY_ROLES, isLogisticsRole, type Role } from "./types";
 import type { Engine, PoolShared } from "./engine";
 import type { DemoMilestone } from "./demoOutputs";
 import {
@@ -75,10 +76,10 @@ export class DemoSettings implements SettingsPort {
     return !!e && e.kind !== "archive" && e.status !== "archived";
   }
 
-  /** roster_insert / roster_update (v21): an admin, or content or logistics while the edition is live. */
+  /** roster_insert / roster_update (v21): an admin, or content or logistics (either role) while the edition is live. */
   private mayWriteRoster(editionId: number): boolean {
     const role = this.roleIn(editionId);
-    return role === "admin" || ((role === "content" || role === "logistics") && this.liveEdition(editionId));
+    return role === "admin" || ((role === "content" || isLogisticsRole(role)) && this.liveEdition(editionId));
   }
 
   /**
@@ -91,12 +92,15 @@ export class DemoSettings implements SettingsPort {
     const lessons = this.s.engines.get(row.edition_id)?.week.lessons ?? [];
     const liaison = lessons.some((l) => l.kind === "memorial" && l.escort_roster_id === row.id);
     const leader = this.s.shared.kk.leaders.some((x) => x.roster_id === row.id);
-    return role === "logistics" && this.liveEdition(row.edition_id) && !liaison && !leader;
+    return isLogisticsRole(role) && this.liveEdition(row.edition_id) && !liaison && !leader;
   }
 
-  /** members_admin_write: an edition's admin manages that edition's non-admin rows only. */
-  private mayManage(row: { edition_id: number | null; role: string }): boolean {
-    return this.isGlobalAdmin() || (row.edition_id != null && row.role !== "admin" && this.adminOf(row.edition_id));
+  /**
+   * members_admin_write: an edition's admin manages that edition's content and logistics rows only — never an admin's,
+   * and (v22) never «צוות לוגיסטיקה» (GLOBAL_ONLY_ROLES: who decides the payments is a global admin's to name).
+   */
+  private mayManage(row: { edition_id: number | null; role: Role }): boolean {
+    return this.isGlobalAdmin() || (row.edition_id != null && !GLOBAL_ONLY_ROLES.includes(row.role) && this.adminOf(row.edition_id));
   }
 
   private done<T>(v: T): T {

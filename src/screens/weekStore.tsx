@@ -6,7 +6,7 @@
 // `onLoaded` — the app keeps it on the device for a day without internet (src/offline/).
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { DataPort } from "../data/port";
-import type { Me } from "../data/types";
+import { isLogisticsRole, type Me, type Role } from "../data/types";
 import type { Edition, Week } from "../domain/types";
 import { isNetworkError } from "../offline/network";
 
@@ -122,7 +122,8 @@ export function useWeekStore(): WeekStore {
 /** Who I am in an edition: my members.id there, and what I may do. */
 export interface Actor {
   memberId: number;
-  role: "admin" | "content" | "logistics";
+  /** The member's role here (v22: `logistics_staff` too — isLogisticsRole asks for either logistics role). */
+  role: Role;
   isAdmin: boolean;
   /** An admin of every edition: vets speakers, sees every speaker's contacts. */
   global: boolean;
@@ -132,14 +133,14 @@ export interface Actor {
 
 export function actorIn(me: Me, edition: Edition | null | undefined): Actor {
   const membership = me.memberships.find((m) => m.edition_id === edition?.id) ?? me.memberships.find((m) => m.edition_id == null);
-  const role = me.global_admin ? "admin" : (membership?.role ?? "logistics");
+  const role: Role = me.global_admin ? "admin" : (membership?.role ?? "logistics");
   const archived = !!edition && (edition.kind === "archive" || edition.status === "archived");
   return {
     memberId: membership?.member_id ?? -1,
     role,
     isAdmin: role === "admin",
     global: me.global_admin,
-    canEdit: role !== "logistics" && (role === "admin" || !archived),
+    canEdit: !isLogisticsRole(role) && (role === "admin" || !archived),
   };
 }
 
@@ -176,7 +177,7 @@ export interface RosterTies {
 export function mayDeleteRoster(actor: Actor, edition: Edition, ties?: RosterTies): boolean {
   if (actor.memberId === -1) return false;
   if (actor.isAdmin) return true;
-  return actor.role === "logistics" && liveEdition(edition) && !ties?.memorialLiaison && !ties?.kkLeader;
+  return isLogisticsRole(actor.role) && liveEdition(edition) && !ties?.memorialLiaison && !ties?.kkLeader;
 }
 
 /**
@@ -185,5 +186,5 @@ export function mayDeleteRoster(actor: Actor, edition: Edition, ties?: RosterTie
  * live. Building the groups (the book, the leaders, the place) stays the admins' (`actor.isAdmin`).
  */
 export function mayRegisterKk(actor: Actor, edition: Edition): boolean {
-  return actor.memberId !== -1 && (actor.isAdmin || (actor.role === "logistics" && liveEdition(edition)));
+  return actor.memberId !== -1 && (actor.isAdmin || (isLogisticsRole(actor.role) && liveEdition(edition)));
 }

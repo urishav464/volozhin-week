@@ -10,18 +10,19 @@ export const supabaseConfig: { url: string; key: string } | null = url && key ? 
 export const demoRequested = new URLSearchParams(window.location.search).has("demo");
 
 /**
- * `?as=trainee` / `?as=logistics` (demo builds only, read once when the page loads): the demo acts as a trainee who owns
- * days with a partner (the reset's phase 2), or as the edition's logistics member (phase 3: «אישורים» and the transport
- * board) — the PR's Cloudflare preview opens with either. A configured build ignores it (src/data/index.ts uses it only
+ * `?as=trainee` / `?as=logistics` / `?as=logistics_staff` (demo builds only, read once when the page loads): the demo acts
+ * as a trainee who owns days with a partner (the reset's phase 2), as the edition's logistics member (phase 3: «אישורים»
+ * and the transport board — v22: the requests to read), or (v22) as its «צוות לוגיסטיקה» member, who decides them — the
+ * PR's Cloudflare preview opens with any. A configured build ignores it (src/data/index.ts uses it only
  * for the demo). The tab remembers it (sessionStorage), so a reload or an address typed later stays the same persona;
  * `?as=` with anything else (`?as=staff`) goes back to the instructor.
  */
-export type DemoAs = "trainee" | "logistics";
+export type DemoAs = "trainee" | "logistics" | "logistics_staff";
 export const demoAs: DemoAs | null = readDemoAs(new URLSearchParams(window.location.search).get("as"));
 
 // a function declaration, hoisted: `demoAs` above calls it while the module is still being evaluated
 function isDemoAs(v: string | null): v is DemoAs {
-  return v === "trainee" || v === "logistics";
+  return v === "trainee" || v === "logistics" || v === "logistics_staff";
 }
 
 function readDemoAs(asked: string | null): DemoAs | null {

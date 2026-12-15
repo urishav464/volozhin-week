@@ -1,34 +1,75 @@
-// «אישורים» (the reset, phase 3): who may decide a request (public.decide_payments' rule), the header's badge per
-// viewer, and the requests' rows with the pickup from one transports read.
+// «אישורים» (the reset, phase 3): who may decide a request (public.decide_payments' rule — v22: «צוות לוגיסטיקה» and a
+// global admin), who reads the edition's transports (maySeeTransports — no longer the same people), the header's badge
+// per viewer, and the requests' rows with the pickup from one transports read.
 import { describe, expect, it } from "vitest";
 import type { LessonTransport } from "../data/commands";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
-import { approvalsBadge, type DecideActor, mayDecide, requestRows } from "./approvals";
+import { approvalsBadge, DECIDERS_NOTE, type DecideActor, decideNote, mayDecide, mayLogisticsWrite, maySeeTransports, requestRows } from "./approvals";
 import type { Edition, Week } from "./types";
 
 const globalAdmin: DecideActor = { global: true, isAdmin: true, role: "admin" };
 const editionAdmin: DecideActor = { global: false, isAdmin: true, role: "admin" };
 const logistics: DecideActor = { global: false, isAdmin: false, role: "logistics" };
+const staff: DecideActor = { global: false, isAdmin: false, role: "logistics_staff" };
 const trainee: DecideActor = { global: false, isAdmin: false, role: "content" };
 
 const edition = (kind: Edition["kind"], status: Edition["status"] = "planning") => ({ kind, status });
+const ELSEWHERE = [edition("real", "archived"), edition("demo"), edition("practice"), edition("archive"), null];
 
-describe("mayDecide", () => {
+describe("mayDecide (v22 — public.decide_payments)", () => {
   it("a global admin anywhere — a demo, a practice week, an archive", () => {
     for (const e of [edition("real"), edition("demo"), edition("practice"), edition("archive"), edition("real", "archived"), null]) expect(mayDecide(globalAdmin, e)).toBe(true);
   });
 
-  it("an edition's admin and logistics only in a real, live edition; a trainee never", () => {
-    for (const a of [editionAdmin, logistics]) {
-      expect(mayDecide(a, edition("real"))).toBe(true);
-      expect(mayDecide(a, edition("real", "active"))).toBe(true);
-      expect(mayDecide(a, edition("real", "archived"))).toBe(false);
-      expect(mayDecide(a, edition("demo"))).toBe(false);
-      expect(mayDecide(a, edition("practice"))).toBe(false);
-      expect(mayDecide(a, edition("archive"))).toBe(false);
-      expect(mayDecide(a, null)).toBe(false);
+  it("«צוות לוגיסטיקה» only in a real, live edition", () => {
+    expect(mayDecide(staff, edition("real"))).toBe(true);
+    expect(mayDecide(staff, edition("real", "active"))).toBe(true);
+    for (const e of ELSEWHERE) expect(mayDecide(staff, e)).toBe(false);
+  });
+
+  it("an edition's admin, a logistics trainee and content never — their own live real week too (v18–v21 the first two did)", () => {
+    for (const a of [editionAdmin, logistics, trainee]) {
+      expect(mayDecide(a, edition("real"))).toBe(false);
+      expect(mayDecide(a, edition("real", "active"))).toBe(false);
+      for (const e of ELSEWHERE) expect(mayDecide(a, e)).toBe(false);
     }
-    expect(mayDecide(trainee, edition("real"))).toBe(false);
+  });
+});
+
+describe("maySeeTransports — whom get_transports_for answers the edition's transports", () => {
+  it("a global admin anywhere; an edition's admin and both logistics roles in a real, live edition; content never", () => {
+    for (const e of [edition("real"), edition("practice"), edition("archive"), null]) expect(maySeeTransports(globalAdmin, e)).toBe(true);
+    for (const a of [editionAdmin, logistics, staff]) {
+      expect(maySeeTransports(a, edition("real"))).toBe(true);
+      for (const e of ELSEWHERE) expect(maySeeTransports(a, e)).toBe(false);
+    }
+    expect(maySeeTransports(trainee, edition("real"))).toBe(false);
+  });
+
+  it("reading is not deciding: the admin and the logistics trainee read what they no longer decide", () => {
+    for (const a of [editionAdmin, logistics]) expect([maySeeTransports(a, edition("real")), mayDecide(a, edition("real"))]).toEqual([true, false]);
+    expect([maySeeTransports(staff, edition("real")), mayDecide(staff, edition("real"))]).toEqual([true, true]);
+  });
+});
+
+describe("mayLogisticsWrite (app.require_logistics)", () => {
+  it("both logistics roles and an admin; an archived edition or an archive its admins' alone; content never", () => {
+    for (const a of [logistics, staff, editionAdmin]) expect(mayLogisticsWrite(a, edition("real"))).toBe(true);
+    for (const a of [logistics, staff]) {
+      expect(mayLogisticsWrite(a, edition("practice"))).toBe(true);
+      expect(mayLogisticsWrite(a, edition("real", "archived"))).toBe(false);
+      expect(mayLogisticsWrite(a, edition("archive"))).toBe(false);
+    }
+    expect(mayLogisticsWrite(editionAdmin, edition("archive"))).toBe(true);
+    expect(mayLogisticsWrite(trainee, edition("real"))).toBe(false);
+  });
+});
+
+describe("decideNote — the line beside a request with no buttons", () => {
+  it("in the year's real week: who decides; elsewhere: that it is not decided there", () => {
+    expect(decideNote(edition("real"))).toBe(DECIDERS_NOTE);
+    expect(DECIDERS_NOTE).toBe("את הבקשות מאשרים צוות לוגיסטיקה.");
+    for (const e of ELSEWHERE) expect(decideNote(e)).toBe("אישור תשלום והסעה פתוח רק במחזור האמיתי של השנה.");
   });
 });
 
@@ -51,14 +92,16 @@ describe("approvalsBadge", () => {
     expect(approvalsBadge(waiting("real"), globalAdmin)).toBe(2);
   });
 
-  it("an edition's admin and logistics of a live real edition: the requests only; elsewhere nothing", () => {
-    for (const a of [editionAdmin, logistics]) {
-      expect(approvalsBadge(waiting("real"), a)).toBe(1);
-      expect(approvalsBadge(waiting("demo"), a)).toBe(0);
-      const archived = waiting("real");
-      archived.edition.status = "archived";
-      expect(approvalsBadge(archived, a)).toBe(0);
-    }
+  it("«צוות לוגיסטיקה» of a live real edition: the requests only; elsewhere nothing", () => {
+    expect(approvalsBadge(waiting("real"), staff)).toBe(1);
+    expect(approvalsBadge(waiting("demo"), staff)).toBe(0);
+    const archived = waiting("real");
+    archived.edition.status = "archived";
+    expect(approvalsBadge(archived, staff)).toBe(0);
+  });
+
+  it("an edition's admin and a logistics trainee: nothing — they see the requests, and decide none (v22)", () => {
+    for (const a of [editionAdmin, logistics]) expect(approvalsBadge(waiting("real"), a)).toBe(0);
   });
 
   it("a trainee, or no week loaded yet: nothing", () => {

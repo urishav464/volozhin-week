@@ -80,10 +80,12 @@ import {
   cleanAmount, cleanDutyPhrases, cleanPublicNote, cleanTransportDetails, cleanTransportDriver, cleanTransportRequest, cleanUrl, EMPTY_TRANSPORT, pickPrintWhen, pickSourcesKind,
   pickTransport, readerKind, STAGE_LIMITS,
 } from "./stageRules";
+import { isLogisticsRole, type Role } from "./types";
 
 export interface Actor {
   memberId: number;
-  role: "admin" | "content" | "logistics";
+  /** members.role here (v22: `logistics_staff` too — isLogisticsRole, as app.is_logistics_role, asks for either). */
+  role: Role;
   /** An admin of every edition (members.edition_id null): vets speakers, sees every speaker's contacts. */
   global?: boolean;
   /** anon's calls through a class link: the caller's address as the API reports it (app.link_client) — keys the rate limit. */
@@ -837,14 +839,14 @@ export class Engine {
   }
 
   /**
-   * public.decide_payments: one lesson or a batch, each at the version seen; all or nothing. A global admin — or, v18,
-   * an admin or a logistics member of the lesson's edition, a real one that is not archived (a content member:
-   * `forbidden` at once; anyone but a global admin outside such an edition: `forbidden` at the lesson). One approval
-   * is enough; approved_by is whoever gave it.
+   * public.decide_payments: one lesson or a batch, each at the version seen; all or nothing. A global admin — or, v22,
+   * a «צוות לוגיסטיקה» member (logistics_staff) of the lesson's edition, a real one that is not archived (anyone else —
+   * the edition's admins and logistics trainees too: `forbidden` at once, the role before anything else; outside such
+   * an edition: `forbidden` at the lesson). One approval is enough; approved_by is whoever gave it.
    */
   decidePayments(items: PaymentItem[], decision: "approved" | "rejected", note: string | null = null): void {
     this.tx(() => {
-      if (!this.actor.global && this.actor.role === "content") fail("forbidden");
+      if (!this.actor.global && this.actor.role !== "logistics_staff") fail("forbidden");
       if (decision !== "approved" && decision !== "rejected") fail("bad_value");
       const n = cleanLine(note, STAGE_LIMITS.decision_note);
       const now = this.now();
@@ -939,7 +941,7 @@ export class Engine {
     const e = this.week.edition;
     if (!l || e.kind !== "real" || e.status === "archived") return false;
     if (this.actor.role === "admin") return true;
-    if (this.actor.role === "logistics") return l.transport !== "none" && (l.approval === "pending" || l.approval === "approved");
+    if (isLogisticsRole(this.actor.role)) return l.transport !== "none" && (l.approval === "pending" || l.approval === "approved");
     return this.handlerOf(l) === this.actor.memberId;
   }
 
@@ -1066,7 +1068,7 @@ export class Engine {
     const at = this.editionAt(p.edition);
     if (!at) return "not_member";
     const { week, role } = at;
-    if (role === "logistics") return "forbidden";
+    if (isLogisticsRole(role)) return "forbidden";
     const e = week.edition;
     if ((e.kind === "archive" || e.status === "archived") && role !== "admin") return "archived";
     if (p.lesson == null) return role !== "admin" ? "forbidden" : p.ext === "docx" ? "bad_file" : null;
@@ -1523,7 +1525,7 @@ export class Engine {
 
   /** lesson_reviews_read: the edition's admins and content members read its reviews; logistics none. */
   reviewsOf(): LessonReview[] {
-    if (this.actor.role === "logistics") return [];
+    if (isLogisticsRole(this.actor.role)) return [];
     return this.shared.reviews
       .filter((r) => r.edition_id === this.week.edition.id)
       .sort((a, b) => a.lesson_id - b.lesson_id)
@@ -1569,7 +1571,7 @@ export class Engine {
   mayReadReviews(): boolean {
     if (this.actor.global) return true;
     const e = this.week.edition;
-    return e.kind === "real" && e.status !== "archived" && this.actor.role !== "logistics";
+    return e.kind === "real" && e.status !== "archived" && !isLogisticsRole(this.actor.role);
   }
 
   /**
@@ -1589,7 +1591,7 @@ export class Engine {
       const e = w.edition;
       if (e.kind !== "real" && e.kind !== "archive") continue;
       const past = e.kind === "archive" || e.status === "archived";
-      const reader = this.actor.global || (w === this.week && this.actor.role !== "logistics");
+      const reader = this.actor.global || (w === this.week && !isLogisticsRole(this.actor.role));
       if (!past && !reader) continue;
       out.push({
         _start: e.start_date, edition_id: e.id, edition_label: e.label, edition_kind: e.kind, start_date: e.start_date, lesson_id: l.id, day: l.day,
@@ -1608,7 +1610,7 @@ export class Engine {
    * real or archive year (earlierEdition), each with those years' labels — the edition's admins and content.
    */
   returning(): ReturningSpeaker[] {
-    if (this.actor.role === "logistics") fail("forbidden");
+    if (isLogisticsRole(this.actor.role)) fail("forbidden");
     const closedSpeakers = (w: Week) =>
       new Set(w.lessonSpeakers.filter((x) => w.lessons.some((l) => l.id === x.lesson_id && l.state === "closed" && l.kind === "lesson")).map((x) => x.speaker_id));
     const mine = closedSpeakers(this.week);
@@ -1691,7 +1693,7 @@ export class Engine {
 
   /** share_links_read: an edition's admins see its links — its logistics (v21) the sign-up link's — never a token; anyone else, none. */
   links(): ShareLink[] {
-    if (!this.isAdmin() && this.actor.role !== "logistics") return [];
+    if (!this.isAdmin() && !isLogisticsRole(this.actor.role)) return [];
     return this.shared.links
       .filter((l) => l.edition_id === this.week.edition.id && (this.isAdmin() || l.scope === "kk_signup"))
       .sort((a, b) => b.id - a.id)
@@ -2406,7 +2408,7 @@ export class Engine {
 
   /** app.contacts_edition: the newest real, non-archived edition in which the actor handles the speaker. */
   private contactsEdition(speakerId: number): number | null {
-    if (this.actor.role === "logistics") return null;
+    if (isLogisticsRole(this.actor.role)) return null;
     let found: number | null = null;
     for (const w of [this.week, ...this.elsewhere().filter((x) => x !== this.week)]) {
       const e = w.edition;
@@ -2469,7 +2471,7 @@ export class Engine {
   }
 
   private requireEditor() {
-    if (this.actor.role === "logistics") fail("forbidden");
+    if (isLogisticsRole(this.actor.role)) fail("forbidden");
     const e = this.week.edition;
     if ((e.kind === "archive" || e.status === "archived") && !this.isAdmin()) fail("archived");
   }
@@ -2493,9 +2495,9 @@ export class Engine {
     if (!this.isAdmin() && this.handlerOf(l) !== this.actor.memberId) fail("not_handler");
   }
 
-  /** app.require_logistics: logistics or an admin; content `forbidden`; an archive is an admin's only. */
+  /** app.require_logistics: logistics (either role, v22) or an admin; content `forbidden`; an archive is an admin's only. */
   private requireLogistics() {
-    if (this.actor.role === "content") fail("forbidden");
+    if (!this.isAdmin() && !isLogisticsRole(this.actor.role)) fail("forbidden");
     const e = this.week.edition;
     if ((e.kind === "archive" || e.status === "archived") && !this.isAdmin()) fail("archived");
   }
@@ -2521,7 +2523,7 @@ export class Engine {
    * `forbidden`; an edition purged of its private data `archived` for everyone (the review).
    */
   private requireKkRegistrar() {
-    if (this.actor.role !== "admin" && this.actor.role !== "logistics") fail("forbidden");
+    if (!this.isAdmin() && !isLogisticsRole(this.actor.role)) fail("forbidden");
     if (this.archivedEdition() && !this.isAdmin()) fail("archived");
     if (this.week.edition.purged_at != null) fail("archived");
   }

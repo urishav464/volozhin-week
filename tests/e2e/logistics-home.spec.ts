@@ -8,8 +8,9 @@
 // «לבית»; the board lists the cohorts whose staff can drive, those on campus that day first; a page's change shows on the
 // home when it is opened again. Mock build: opening the home reads load_rota, load_kk and get_transports_for ONCE each
 // and writes nothing; a failed load_kk turns «ההרשמה» and «ספרים» alone «לא נטען» (the other tasks as they were) and
-// «לנסות שוב» asks for it alone; a member who may not decide here (a practice week) asks for no transports and reads «לא
-// זמין במחזור הזה». Every page's link and «לבית» are 44px targets both ways; the focus never falls to the page — «לנסות
+// «לנסות שוב» asks for it alone; a member the transports read answers nothing (a practice week) asks for no transports and
+// reads «לא זמין במחזור הזה». v22: a logistics trainee, who decides no request now, and «צוות לוגיסטיקה», who do, open the
+// same home — the same three reads, the same tasks (reading the transports is not deciding them). Every page's link and «לבית» are 44px targets both ways; the focus never falls to the page — «לנסות
 // שוב» (the home stays while it asks) and «ביטול הסימון» on the reader. Synthetic data only («לדוגמה»).
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import type { LessonTransport } from "../../src/data/commands";
@@ -357,7 +358,7 @@ const kkOf = (): KkData => ({
   orders: [{ group_id: 21, copies: 3, ordered_at: "2026-11-01T10:00:00.000Z" }],
 });
 
-async function signedIn(page: Page, opts: { kind?: "real" | "practice"; role?: "logistics" | "content" } = {}) {
+async function signedIn(page: Page, opts: { kind?: "real" | "practice"; role?: "logistics" | "logistics_staff" | "content" } = {}) {
   const { week, at } = weekOf(opts.kind);
   const role = opts.role ?? "logistics";
   const email = `${role}@example.org`;
@@ -501,7 +502,22 @@ test.describe("mock build", () => {
     await expect(page.getByRole("alert")).toBeVisible();
   });
 
-  test("a member who may not decide here (a practice week): no get_transports_for, «לא זמין במחזור הזה» — never a false «הושלם»", async ({ page }, info) => {
+  test("v22: «צוות לוגיסטיקה» open the same home as a logistics trainee — the same three reads, the same tasks", async ({ page }, info) => {
+    desktopOnly(info);
+    const { sb } = await signedIn(page, { role: "logistics_staff" });
+    await page.goto(mockUrl());
+    await expect(page).toHaveURL(new RegExp(`${mockUrl()}/logistics$`));
+    await settled(page);
+    expect([...sb.rpc.keys()].sort()).toEqual(["get_transports_for", "load_kk", "load_rota", "load_week"]);
+    expect(await states(page)).toMatchObject({
+      requests: ["open", "2 בקשות ממתינות"],
+      drivers: ["open", "הסעה אחת עוד בלי נהג/ת"],
+      books: ["open", "ספר אחד עוד לא הוזמן"],
+    });
+    expect(sb.writes).toEqual([]);
+  });
+
+  test("a member the transports read answers nothing here (a practice week): no get_transports_for, «לא זמין במחזור הזה» — never a false «הושלם»", async ({ page }, info) => {
     desktopOnly(info);
     const { sb } = await signedIn(page, { kind: "practice" });
     await page.goto(mockUrl());

@@ -2,15 +2,16 @@
 import { PHOTO_DATA_PREFIX, photoFromBase64, photoToBase64 } from "../../src/domain/photo";
 import { type PhotoFixture, photoName } from "../../src/testing/photos";
 
-export type ActorKey = "admin" | "A" | "B" | "L" | "E";
+export type ActorKey = "admin" | "A" | "B" | "L" | "E" | "S";
 
 /** `global`: an admin of every edition (members.edition_id null); everyone else belongs to the scenario's edition. */
-export const MEMBERS: { key: ActorKey; email: string; role: "admin" | "content" | "logistics"; name: string; global?: true }[] = [
+export const MEMBERS: { key: ActorKey; email: string; role: "admin" | "content" | "logistics" | "logistics_staff"; name: string; global?: true }[] = [
   { key: "admin", email: "admin@example.org", role: "admin", name: "מדריך", global: true },
   { key: "A", email: "a@example.org", role: "content", name: "חניך א" },
   { key: "B", email: "b@example.org", role: "content", name: "חניך ב" },
   { key: "L", email: "l@example.org", role: "logistics", name: "לוגיסטיקה" },
   { key: "E", email: "e@example.org", role: "admin", name: "אדמין המחזור" }, // this edition's admin only
+  { key: "S", email: "s@example.org", role: "logistics_staff", name: "צוות לוגיסטיקה" }, // v22: decides payments; else as L
 ];
 
 export const ROOMS = [

@@ -12,12 +12,14 @@ Types are those of `src/domain/types.ts`. Times are minutes since the day column
 ## Actors and permission
 
 Every command runs as a signed-in member of the edition (`app.my_role(edition)` not null), else
-`not_member`. Roles: `admin`, `content`, `logistics`. **Logistics may not issue any command of the
+`not_member`. Roles: `admin`, `content`, `logistics` and (v22) `logistics_staff` — «צוות לוגיסטיקה»,
+who are logistics in every rule below (`app.is_logistics_role` ≡ `isLogisticsRole`) and alone decide payments («v22» at
+the end of this file). **Logistics may not issue any command of the
 grid or the pool** (`forbidden`) — what logistics may do is said where it is: `set_paid`, a
 transport's details (`get/set_transport_details` — since v18 from the request on, while it is
-`pending` or `approved`; before, approved only), the rota, since v18 `decide_payments` and
-`set_transport_driver`, and since v21 `set_escort`, the roster and מכריכה לכריכה's registration (the window, placing,
-the sign-up link — «v21» at the end of this file). An `archive`-kind or `archived`-status
+`pending` or `approved`; before, approved only), the rota, `set_transport_driver` (v18; from v18 to v21 also
+`decide_payments` — since v22 `logistics_staff`'s alone), and since v21 `set_escort`, the roster and מכריכה לכריכה's
+registration (the window, placing, the sign-up link — «v21» at the end of this file). An `archive`-kind or `archived`-status
 edition refuses every command from non-admins (`archived`).
 
 `actor` = the caller's `members.id`. "Owner or admin" = the approach's `owner_member_id` is the
@@ -453,17 +455,19 @@ lesson's transport details (and so does `reopen_lesson`: they were the speaker's
 
 ### `decidePayments(items[{lesson, version}], decision, note)` — `decide_payments` → `void`
 
-**Who (v18; a global admin only before):** a global admin, in any edition — or, lesson by lesson, an
-**admin or a logistics member of that lesson's own edition** while the edition is `real` and not
-`archived`. One approval is enough; nothing asks for a second. In this order:
+**Who (v22; v18–v21 an edition's admin or logistics member as well; a global admin only before v18):** a global
+admin, in any edition — or, lesson by lesson, a **«צוות לוגיסטיקה» member (`logistics_staff`) of that lesson's own
+edition** while the edition is `real` and not `archived`. An edition's admins and its logistics trainees see the
+requests (the Week, and the transports' read) and decide none. Until the transports are logistics' own, the transport
+asked with a payment is approved by the same decision. One approval is enough; nothing asks for a second. In this order:
 1. no active membership at all → `not_member`;
-2. not a global admin, and no active member row of the caller's with role `admin` or `logistics`
-   (a content member) → `forbidden`;
+2. not a global admin, and no active member row of the caller's with role `logistics_staff` (content, logistics, an
+   edition's admin) → `forbidden`, whatever else is asked — nothing, a bad word, a stale version;
 3. decision (`bad_value`); `p_lessons` and `p_versions` of one length (`bad_value`); the note;
 4. each item in ascending (lesson, version) order, all or nothing: the lesson missing → `stale`;
-   the caller not a global admin and not admin or logistics **of this lesson's edition**, or that
-   edition a practice, demo, archive or archived one → `forbidden` (so the staff of another edition,
-   and an archived edition's own admin, are refused here); then the lesson at another version, not
+   the caller not a global admin and not `logistics_staff` **of this lesson's edition** (`app.my_role`), or that
+   edition a practice, demo, archive or archived one → `forbidden` (so the staff of another edition, and an
+   archived edition's own «צוות לוגיסטיקה», are refused here); then the lesson at another version, not
    `pending`, or not `closed` → `stale` (the queue on screen is out of date; an amount changed since
    is never approved unseen; a draft's request is no one's — `reopen_lesson` clears it, so only a
    hand edit leaves one).
@@ -475,7 +479,9 @@ now (before v18, `approved_by` was always their all-editions row; `updated_by` a
 edition's), so the payment stage may name them by the edition row's `display_name`. Nothing else about it changed
 in v18: `set_payment` still sends a changed request back to `pending`, `mark_confirm_sent` still
 waits for the decision, `reopen_lesson`'s `approved_locked` is still lifted by an admin of the
-edition only. (The approvals screen is still the global admins': v18 changed the rule, no screen.)
+edition only. (The approvals screen is still the global admins': v18 changed the rule, no screen.) The browser's
+twin of the rule is `mayDecide` (`src/domain/approvals.ts`): the buttons and the header's badge (`approvalsBadge`)
+follow it; who reads the transports is `maySeeTransports`, a rule of its own since v22.
 
 ### `markConfirmSent(lesson, version)` — `mark_confirm_sent` → `void`
 
@@ -2442,3 +2448,36 @@ gained `rosterLeadsKk` and `EscortedLesson.kind`, so the delete's confirmation s
 No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
 `tests/sql/v21.test.ts` (every rule allowed and refused, by role and by the edition's kind); `tests/sql/upgrade.test.ts`
 runs on eight bases, v13–v20 (v20 = `a028dcb`, what production runs).
+
+# v22 — «צוות לוגיסטיקה» and who decides a payment (the logistics, round three — phase א; schema v22)
+
+The instructor's answers of 15.12 (DECISIONS «גרסה 22»): the staff who run the logistics get a role of their own, see and
+do exactly what a logistics member does, and they alone — with a global admin as the backup — approve payments. No new
+table, no new function a browser may call. Where this section and an earlier one differ, this one holds.
+
+| What | v22 | Before |
+|---|---|---|
+| `members.role` | `admin`, `content`, `logistics`, **`logistics_staff`** — the check `members_role_check`, replaced by name on a v21 database (once) | three roles |
+| every rule that asks «logistics?» | either logistics role: `app.is_logistics_role(role)` in the definer functions (`require_editor`, `require_logistics`, `require_kk_registrar`, `source_refusal`, `may_see_transport`, `may_write_rota`, `may_see_rota_contacts`, `save_lesson_review`, `edition_returning`); written out (`in ('logistics', 'logistics_staff')`) in the policies — the roster's three, `share_links_read` — and the invoker predicate `app.may_see_cohort_contacts`, which the browser's role runs and which may not execute the helper | `'logistics'` |
+| `decide_payments` | a global admin; or `logistics_staff` of the lesson's own real, live edition (above) | v18–v21: an edition's admin or logistics member |
+| `members` writes (RLS `members_admin_write`) | a global admin any row; an edition's admin its **content and logistics** rows — never an admin's, and never a `logistics_staff` row, nor makes anyone one (`42501` → `forbidden`) | an edition's admin: every non-admin row |
+
+`app.is_logistics_role(p_role text) → boolean` is `language sql immutable`, its search_path pinned, executable by no API
+role. `tests/sql/v22.test.ts` holds every function body and policy that names `'logistics'` to a `'logistics_staff'`
+beside it, so no rule can treat the two apart by accident; and runs some forty operations as a logistics member and as
+a `logistics_staff` member of a live, a practice, an archived and an imported-archive edition, the answers equal.
+
+**The twins.** `src/data/engine.ts` (`Actor.role` takes `logistics_staff`; every role test `isLogisticsRole`;
+`decidePayments`: `forbidden` at once for anyone but a global admin or `logistics_staff`) behind DemoPort; `DemoSettings`
+(`mayManage` with `GLOBAL_ONLY_ROLES`, the roster's rules with `isLogisticsRole`); `DemoRota`. Parity:
+`tests/parity/scenariosV22.ts` and the v18 scenarios moved to the new rule, every step pinned. The browser: `isLogisticsRole`
+(`src/data/types.ts`) wherever a role is compared to logistics (`src/data/roles.test.ts` fails on a comparison by hand);
+the persona `logistics` (`personaOf`), «לוגיסטיקה» (`handlesLogistics`), the header's label (`topRole`, `ROLE_LABEL`);
+`mayDecide` — the buttons on «אישורים», the transport board and the lesson page, and the badge (`approvalsBadge`) — and
+`maySeeTransports`, the one transports read of the board, the logistics home and «השבוע» (the reading staff are not the
+deciding staff any more); a viewer with no buttons reads one line who decides (`decideNote`). «הגדרות ← צוות» offers
+«צוות לוגיסטיקה» to a global admin alone. The demo: `?as=logistics_staff` — the logistics demo, signed in as its
+«צוות לוגיסטיקה» member (member 6).
+
+No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
+`tests/sql/upgrade.test.ts` runs on nine bases, v13–v21 (v21 = `987334c`, what production runs).

@@ -1,7 +1,7 @@
 // «אישורים» (/approvals, the reset, phase 3) — a wide page for global admins, edition admins and logistics (the route:
 // handlesLogistics), sections by what the viewer may do: the payment and transport requests for everyone, with the
-// controls for whoever decide_payments lets decide (src/domain/approvals.ts mayDecide) — one approval is enough, the
-// staff's or logistics'; the vetting of speakers for a global admin alone (vet_speakers), and for an edition's admin one
+// controls for whoever decide_payments lets decide (src/domain/approvals.ts mayDecide — v22: «צוות לוגיסטיקה» and a
+// global admin; an edition's admin reads the requests and who decides them) — one approval is enough; the vetting of speakers for a global admin alone (vet_speakers), and for an edition's admin one
 // line of how many wait for it. The header's badge counts the same per viewer (approvalsBadge). A request opens its
 // lesson's pay step (/lesson/:id?step=pay), a speaker their page (/speakers/:id).
 import type { DataPort } from "../../data/port";

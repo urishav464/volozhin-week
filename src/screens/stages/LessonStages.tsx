@@ -10,6 +10,7 @@
 //   any content member or admin — the sources. The escort is read here only: it is assigned on the escorts' page
 //   (/escorts, src/screens/escorts/).
 import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
+import { isLogisticsRole } from "../../data/types";
 import { Link } from "react-router";
 import type { DataPort } from "../../data/port";
 import { PRINT_WHENS, readerKind, SOURCES_KINDS, STAGE_LIMITS } from "../../data/stageRules";
@@ -291,7 +292,7 @@ export function ReaderStage({ week, lesson: l, actor, onSources }: StageCtx & { 
   // «למקורות ולקבצים» only while something there is still to do
   const settled = (status === "included" && besides.length === 0) || status === "presentation_only" || status === "no_sources";
   const toSources = !!onSources && actor.canEdit && !settled;
-  const toReader = actor.role !== "logistics";
+  const toReader = !isLogisticsRole(actor.role);
   return (
     <div className="space-y-2 text-sm">
       <p>

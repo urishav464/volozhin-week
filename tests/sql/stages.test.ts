@@ -200,8 +200,8 @@ describe("from placement to arrival", () => {
     await as(db, "authenticated", google(L), async (q) => {
       // logistics reads the schedule, writes paid_at and transport only — no titles, no requests
       expect(await refusal(q("select public.update_lesson($1, $2, '{\"title\": \"x\"}')", [lesson, await version(lesson)]))).toBe("forbidden");
-      // v18: logistics of the lesson's edition may decide a request — this one is decided already, and never at a version it did not see
-      expect(await refusal(q("select public.decide_payments(array[$1::bigint], array[1], 'approved')", [lesson]))).toBe("stale");
+      // v18–v21: logistics of the lesson's edition decided requests; v22: «צוות לוגיסטיקה» alone — the role before the version
+      expect(await refusal(q("select public.decide_payments(array[$1::bigint], array[1], 'approved')", [lesson]))).toBe("forbidden");
       expect(await refusal(q("select public.set_transport_request($1, '{}')", [lesson]))).toBe("forbidden"); // the handler's part
       expect(await refusal(q("select public.set_payment($1, 1, 100, 'none')", [lesson]))).toBe("forbidden");
       // v21: logistics assign escorts too (app.require_escort_writer) — this call's version is not the lesson's

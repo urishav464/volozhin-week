@@ -57,7 +57,7 @@ function addFile(w: Week, lessonId: number, speakerId: number, extra: Partial<So
 }
 
 function input(patch: Partial<TasksInput> = {}): TasksInput {
-  return { week: emptyWeek(), rota: EMPTY_ROTA, kk: kkOf([]), transports: [], mayDecide: true, ...patch };
+  return { week: emptyWeek(), rota: EMPTY_ROTA, kk: kkOf([]), transports: [], seesTransports: true, ...patch };
 }
 
 function tasksOf(i: TasksInput, now = NOW): Map<TaskKey, Task> {
@@ -68,7 +68,7 @@ const stateLine = (t: Task) => [t.state, t.line];
 
 describe("the five areas", () => {
   it("always all five, every page of each in the tree's order, each task under the page that does it — whatever was read", () => {
-    for (const i of [input(), input({ rota: null, kk: null, transports: null }), input({ mayDecide: false, transports: null })]) {
+    for (const i of [input(), input({ rota: null, kk: null, transports: null }), input({ seesTransports: false, transports: null })]) {
       const { areas } = logisticsTasks(i, NOW);
       expect(areas.map((a) => [a.key, a.title])).toEqual([
         ["speakers", "מרצים"],
@@ -190,20 +190,20 @@ describe("a read that failed (null) turns only its own tasks «לא נטען»",
   });
 });
 
-describe("a viewer who may not decide here (mayDecide false: a practice or demo week, an archive)", () => {
+describe("a viewer the transports read answers nothing here (seesTransports false: a practice or demo week, an archive)", () => {
   it("«בקשות שממתינות» and «נהגים» are «לא זמין במחזור הזה» — whatever the read says (get_transports_for answers [] there)", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 300, transport: "one_way" }), s);
     closeWith(w, addLesson(w, 1, 510, 600, { approval: "approved", transport: "one_way" }), s);
     for (const transports of [[], null]) {
-      const t = tasksOf(input({ week: w, transports, mayDecide: false }));
+      const t = tasksOf(input({ week: w, transports, seesTransports: false }));
       expect(stateLine(t.get("requests")!)).toEqual(["unknown", NOT_HERE]);
       expect(stateLine(t.get("drivers")!)).toEqual(["unknown", NOT_HERE]);
     }
     expect(NOT_HERE).toBe("לא זמין במחזור הזה");
     // the payments come from the Week: still counted
-    expect(one("payments", input({ week: w, mayDecide: false })).state).toBe("empty"); // the approved one has no amount
+    expect(one("payments", input({ week: w, seesTransports: false })).state).toBe("empty"); // the approved one has no amount
   });
 });
 
@@ -590,7 +590,7 @@ describe("one week with every task done", () => {
     const rota = readyRota();
     rota.prep = [prep(1, true)];
     const kk = kkOf([kkGroup(1, "ספר לדוגמה")], [{ group_id: 1, copies: 3, ordered_at: "2027-02-01T10:00:00Z" }], [signup(1, 1, escort.id)]);
-    const t = tasksOf({ week: w, rota, kk, transports: [transport(l.id, true)], mayDecide: true });
+    const t = tasksOf({ week: w, rota, kk, transports: [transport(l.id, true)], seesTransports: true });
     expect([...t.values()].map((x) => [x.key, x.state])).toEqual([
       ["requests", "done"],
       ["drivers", "done"],

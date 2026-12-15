@@ -6,6 +6,7 @@ import { EDITION, FOREIGN_EDITION, FOREIGN_ROOM, FOREIGN_TRAINEE, type ImportLes
 import { V19 } from "./scenariosV19";
 import { V20 } from "./scenariosV20";
 import { V21 } from "./scenariosV21";
+import { V22 } from "./scenariosV22";
 
 // Dates and instants relative to now, fixed once for both drivers: the links' rules count from today.
 const NOW = Date.now();
@@ -486,9 +487,10 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "admin", decide: [[1, 510]], decision: "approved", staleBy: 1, is: "stale" }, // changed since the queue was read
     { as: "admin", decide: [[1, 510]], decision: "approved", note: "  אושר (נתון לדוגמה)  ", is: "ok" },
     { as: "admin", decide: [[1, 510]], decision: "approved", is: "stale" }, // no longer waiting
-    // v18: this edition's admin may decide too (before: a global admin alone, and E was `forbidden` here) — but one
-    // decision is enough, so E finds nothing waiting. The staff's own approvals: «v18 approvals by the staff of both teams».
-    { as: "E", decide: [[1, 510]], decision: "rejected", is: "stale" },
+    // v18–v21: this edition's admin decided too; v22: «צוות לוגיסטיקה» alone (with a global admin) — E is refused before
+    // anything is read, S finds nothing waiting (one decision is enough). The staff's own approvals: «v22 approvals …».
+    { as: "E", decide: [[1, 510]], decision: "rejected", is: "forbidden" },
+    { as: "S", decide: [[1, 510]], decision: "rejected", is: "stale" },
     { as: "A", reopen: [1, 510] }, // approved: the instructor's to reopen
     { as: "A", pay: [1, 510], amount: 400, transport: "round_trip" }, // a change → pending again, the note gone
     { as: "admin", decide: [[1, 510]], decision: "rejected", note: "לא מאושר (נתון לדוגמה)" },
@@ -623,8 +625,9 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "B", readTransport: [1, 510], is: "hidden" }, // another content member: never
     { as: "E", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=-|arr=false" }, // v18 (was: hidden — not the handler)
     { as: "admin", readTransport: [1, 510] },
-    // rejected: logistics loses sight — the request is the handler's to ask again
-    { as: "E", decide: [[1, 510]], decision: "rejected", is: "ok" },
+    // rejected: logistics loses sight — the request is the handler's to ask again (v22: «צוות לוגיסטיקה» decides)
+    { as: "S", decide: [[1, 510]], decision: "rejected", is: "ok" },
+    { as: "S", readTransport: [1, 510], is: "hidden" }, // and loses sight of it as logistics does
     { as: "L", readTransport: [1, 510], is: "hidden" },
     { as: "L", setTransport: [1, 510], address: null, is: "transport_hidden" },
     { as: "A", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=-|arr=false" }, // the handler still sees it
@@ -1178,7 +1181,7 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "E", readTransports: true }, // the edition's admin: all three
     { as: "admin", readTransports: true },
     // rejected: on nobody's list — the read is of what waits or was approved
-    { as: "L", decide: [[2, 510]], decision: "rejected", is: "ok" },
+    { as: "S", decide: [[2, 510]], decision: "rejected", is: "ok" }, // v22: «צוות לוגיסטיקה»
     { as: "A", readTransports: true },
     { as: "L", readTransports: true },
     { as: "A", readTransport: [2, 510], is: "seen|addr=כתובת לדוגמה|time=-|drv=-|ph=-|arr=false" }, // its handler still reads the lesson's own details
@@ -1699,12 +1702,14 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" }, // it waits
     { as: "E", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" },
     { as: "admin", transportDriver: [1, 510], fields: { arranged: "yes" }, is: "transport_hidden" }, // the approval before the patch — the instructor too
-    { as: "E", decide: [[1, 510]], decision: "rejected", is: "ok" },
+    { as: "S", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" }, // as logistics
+    { as: "S", decide: [[1, 510]], decision: "rejected", is: "ok" }, // v22: «צוות לוגיסטיקה» decides (v18–v21: E)
     { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" }, // rejected
     { as: "L", readTransports: true, is: "none" }, // rejected: off logistics' list
     { as: "A", transportRequest: [1, 510], fields: { pickup_time: "07:15", pickup_min: 435 }, is: "ok" }, // the request is corrected whatever the decision says
     { as: "A", pay: [1, 510], amount: null, transport: "round_trip", is: "ok" }, // asked again: pending
-    { as: "L", decide: [[1, 510]], decision: "approved", is: "ok" }, // logistics approves
+    { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // v22: a logistics trainee decides nothing
+    { as: "S", decide: [[1, 510]], decision: "approved", is: "ok" }, // «צוות לוגיסטיקה» approves
     { as: "L", transportDriver: [1, 510], fields: null, is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: [], is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_address: "כתובת לדוגמה" }, is: "bad_value" }, // the pickup is not the driver's
@@ -1772,46 +1777,51 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|ap=approved|min=430" },
   ],
 
-  "v18 approvals by the staff of both teams: a global admin, the edition's admin or its logistics — one decision is enough": [
+  // v18–v21: the edition's admin and its logistics decided; v22: its «צוות לוגיסטיקה» (S) alone, with a global admin
+  "v22 approvals: «צוות לוגיסטיקה» or a global admin — never the edition's admin or a logistics trainee; one decision is enough": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
     { as: "B", propose: "בטא", cell: [1, 600, 690] },
     { as: "B", close: "בטא", at: [1, 600] },
     { as: "A", pay: [1, 510], amount: 500, transport: "round_trip" },
     { as: "B", pay: [1, 600], amount: null, transport: "one_way" },
-    // a trainee never decides — whatever is asked: the role comes first
+    // a trainee, a logistics trainee, the edition's admin never decide — whatever is asked: the role comes first
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // their own request
     { as: "B", decide: [[1, 510]], decision: "maybe", is: "forbidden" },
     { as: "A", decide: [], decision: "approved", is: "forbidden" }, // not even nothing
     { as: "A", decide: [[4, 510]], decision: "approved", is: "forbidden" },
-    // logistics: the instructor's rules, one by one
-    { as: "L", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
-    { as: "L", decide: [[1, 510]], decision: "approved", staleBy: 1, is: "stale" }, // changed since the queue was read
-    { as: "L", decide: [[4, 510]], decision: "approved", is: "stale" }, // no lesson there
-    { as: "L", decide: [], decision: "approved", is: "ok" }, // nothing to decide: nothing
-    { as: "L", decide: [[1, 510]], decision: "approved", note: "  אושר (נתון לדוגמה)  ", is: "ok" }, // approved_by: L
-    { as: "E", decide: [[1, 510]], decision: "approved", is: "stale" }, // one approval is enough: nothing waits for a second
-    { as: "admin", decide: [[1, 510]], decision: "rejected", is: "stale" },
-    { as: "L", paid: [1, 510], value: true, is: "ok" }, // what the staff approved is paid
-    { as: "L", paid: [1, 510], value: false, is: "ok" },
-    // the edition's admin: a rejection, with its note
-    { as: "E", decide: [[1, 600]], decision: "rejected", note: "לא מאושר (נתון לדוגמה)", is: "ok" },
+    { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" },
+    { as: "L", decide: [[1, 510]], decision: "maybe", is: "forbidden" },
+    { as: "L", decide: [], decision: "approved", is: "forbidden" },
+    { as: "E", decide: [[1, 510]], decision: "rejected", is: "forbidden" },
+    { as: "E", decide: [[4, 510]], decision: "approved", is: "forbidden" },
+    // «צוות לוגיסטיקה»: the instructor's rules, one by one
+    { as: "S", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
+    { as: "S", decide: [[1, 510]], decision: "approved", staleBy: 1, is: "stale" }, // changed since the queue was read
+    { as: "S", decide: [[4, 510]], decision: "approved", is: "stale" }, // no lesson there
+    { as: "S", decide: [], decision: "approved", is: "ok" }, // nothing to decide: nothing
+    { as: "S", decide: [[1, 510]], decision: "approved", note: "  אושר (נתון לדוגמה)  ", is: "ok" }, // approved_by: S
+    { as: "admin", decide: [[1, 510]], decision: "rejected", is: "stale" }, // one approval is enough: nothing waits for a second
+    { as: "L", paid: [1, 510], value: true, is: "ok" }, // what the staff approved, logistics pay — the trainee
+    { as: "S", paid: [1, 510], value: false, is: "ok" }, // and the staff
+    // a rejection, with its note
+    { as: "S", decide: [[1, 600]], decision: "rejected", note: "לא מאושר (נתון לדוגמה)", is: "ok" },
     { as: "B", pay: [1, 600], amount: null, transport: "one_way", is: "ok" }, // asked again
     { as: "A", pay: [1, 510], amount: 600, transport: "round_trip", is: "ok" }, // a new amount: it waits again
-    { as: "E", decide: [[1, 600], [1, 510]], decision: "approved", note: "באצווה", is: "ok" }, // a batch
+    { as: "S", decide: [[1, 600], [1, 510]], decision: "approved", note: "באצווה", is: "ok" }, // a batch
     { as: "B", pay: [1, 600], amount: 150, transport: "one_way", is: "ok" },
-    { as: "L", decide: [[1, 510], [1, 600]], decision: "rejected", is: "stale" }, // one is not waiting: the whole batch stays
+    { as: "S", decide: [[1, 510], [1, 600]], decision: "rejected", is: "stale" }, // one is not waiting: the whole batch stays
     { as: "A", sent: [1, 510], is: "ok" }, // approved by the staff: the summary message goes out
     // a draft's request is no one's to decide
     { as: "B", reopen: [1, 600], is: "ok" }, // waiting: its handler may reopen
-    { as: "L", decide: [[1, 600]], decision: "approved", is: "stale" },
+    { as: "S", decide: [[1, 600]], decision: "approved", is: "stale" },
     // an archived edition: the global admin alone, as before — refused at the lesson
     { as: "A", pay: [1, 510], amount: 700, transport: "round_trip", is: "ok" },
     { archive: true },
-    { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" },
+    { as: "S", decide: [[1, 510]], decision: "approved", is: "forbidden" },
     { as: "E", decide: [[1, 510]], decision: "approved", is: "forbidden" },
-    { as: "E", decide: [[1, 510]], decision: "maybe", is: "bad_value" }, // the decision's word before the lesson's edition
-    { as: "L", decide: [[4, 510]], decision: "approved", is: "stale" }, // a lesson that is not there, before its edition
+    { as: "S", decide: [[1, 510]], decision: "maybe", is: "bad_value" }, // the decision's word before the lesson's edition
+    { as: "S", decide: [[4, 510]], decision: "approved", is: "stale" }, // a lesson that is not there, before its edition
     { as: "admin", decide: [[1, 510]], decision: "approved", is: "ok" },
   ],
 
@@ -1832,12 +1842,13 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "L", readTransports: true, is: "none" },
     { as: "E", readTransports: true, is: "none" },
     { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=-|ph=-|arr=false|ap=pending|min=420" },
-    // approvals: a practice week's staff decide nothing — the global admin alone
+    // approvals: a practice week's staff decide nothing — its «צוות לוגיסטיקה» neither (v22) — the global admin alone
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" },
     { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" },
     { as: "E", decide: [[1, 510]], decision: "rejected", is: "forbidden" },
-    { as: "L", decide: [[1, 510]], decision: "maybe", is: "bad_value" }, // the decision's word before the lesson's edition
-    { as: "L", decide: [[4, 510]], decision: "approved", is: "stale" }, // a lesson that is not there, before its edition
+    { as: "S", decide: [[1, 510]], decision: "approved", is: "forbidden" },
+    { as: "S", decide: [[1, 510]], decision: "maybe", is: "bad_value" }, // the decision's word before the lesson's edition
+    { as: "S", decide: [[4, 510]], decision: "approved", is: "stale" }, // a lesson that is not there, before its edition
     { as: "admin", decide: [[1, 510]], decision: "approved", is: "ok" },
     // approved: the practice week's logistics and its admin read no driver, so name none
     { as: "L", readTransport: [1, 510], is: "hidden" },
@@ -1856,4 +1867,5 @@ export const SCENARIOS: Record<string, Step[]> = {
   ...V19,
   ...V20,
   ...V21,
+  ...V22,
 };

@@ -24,7 +24,7 @@ import type { DataPort } from "./port";
 import type { HistoryLesson } from "./speakers";
 import type { MemberRow, RosterEntry } from "./settings";
 import { nameKey } from "../domain/nameKey";
-import type { WhoAmI } from "./types";
+import { isLogisticsRole, type WhoAmI } from "./types";
 
 const DEMO_EMAIL = "demo@example.org";
 
@@ -33,6 +33,15 @@ export const DEMO_TRAINEE: Actor = { memberId: 2, role: "content", global: false
 
 /** `?as=logistics` (the reset, phase 3): the demo user is «לוגיסטיקה (הדגמה)», member 5 — logistics, of the demo's edition. */
 export const DEMO_LOGISTICS: Actor = { memberId: 5, role: "logistics", global: false };
+
+/**
+ * `?as=logistics_staff` (v22): the demo user is «צוות לוגיסטיקה (הדגמה)», member 6 — logistics_staff, of the demo's edition:
+ * the logistics demo's week, its screens and rules, and the payments' decision.
+ */
+export const DEMO_LOGISTICS_STAFF: Actor = { memberId: 6, role: "logistics_staff", global: false };
+
+/** The demo's «צוות לוגיסטיקה» member — in the `?as=logistics_staff` demo's team only (DemoOptions.logisticsStaff). */
+export const DEMO_STAFF_MEMBER = { id: DEMO_LOGISTICS_STAFF.memberId, display_name: "צוות לוגיסטיקה (הדגמה)", gender: null, role: "logistics_staff" } as const;
 
 export interface DemoOptions {
   /**
@@ -50,6 +59,11 @@ export interface DemoOptions {
    * Sunday), two cohort flags and a shopping list. (The guests' sample is every demo's since phase 5: seedDemoGuests.)
    */
   logistics?: boolean;
+  /**
+   * v22, with `logistics` (its week and seeding): the demo user is DEMO_LOGISTICS_STAFF — «צוות לוגיסטיקה (הדגמה)», a sixth
+   * member of the team (DEMO_STAFF_MEMBER; every other demo keeps its five), who decides the requests.
+   */
+  logisticsStaff?: boolean;
   /** The clock the logistics demo's date is counted from (tests); absent: now. */
   now?: () => string;
 }
@@ -112,8 +126,10 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
       week.dayOwners = demoDayOwners();
       week.slotAvailability.push(...demoTraineeAvailability(Math.max(0, ...week.slotAvailability.map((v) => v.id)) + 1));
     }
-    // whose address the demo signs in with: the instructor's (member 1), the trainee's (DEMO_TRAINEE) or logistics' (DEMO_LOGISTICS)
-    const me = opts.trainee ? DEMO_TRAINEE.memberId : opts.logistics ? DEMO_LOGISTICS.memberId : 1;
+    if (opts.logisticsStaff) week.team.push({ ...DEMO_STAFF_MEMBER });
+    // whose address the demo signs in with: the instructor's (member 1), the trainee's (DEMO_TRAINEE), logistics' (DEMO_LOGISTICS)
+    // or «צוות לוגיסטיקה»'s (DEMO_LOGISTICS_STAFF)
+    const me = opts.trainee ? DEMO_TRAINEE.memberId : opts.logisticsStaff ? DEMO_LOGISTICS_STAFF.memberId : opts.logistics ? DEMO_LOGISTICS.memberId : 1;
     const seeded = seedDemoSources(week);
     // the reset, phase 5: two lessons' presentations and the week's deck, after the sources (their ids go on)
     const decks = seedDemoPresentations(week);
@@ -153,7 +169,8 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     seedDemoLinks(this.newEngine(this.engine(week.edition.id).week, { memberId: 1, role: "admin", global: true }));
     this.seeding = false;
     // «תורנויות» (v16): cohorts, groups, presence, last year's duties, staff shifts, preparations — no assignments
-    const logistics = this.members.find((m) => m.role === "logistics" && m.edition_id === week.edition.id) ?? null;
+    // the edition's first logistics member (member 5, «לוגיסטיקה (הדגמה)», in every demo — the staff demo's too)
+    const logistics = this.members.find((m) => isLogisticsRole(m.role) && m.edition_id === week.edition.id) ?? null;
     seedDemoRota(this.shared, this.engine(week.edition.id).week.edition, logistics);
     // the guests' site (the reset, phase 5), in every demo: two lessons' descriptions, two speakers approved (one with
     // the photo), one with a description and not approved

@@ -12,7 +12,7 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { DataPort } from "../../data/port";
 import type { RotaData } from "../../data/rota";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { DAY_NAMES, type Day } from "../../domain/time";
 import type { Week } from "../../domain/types";
 import { csvBytes } from "../../exports/csv";
@@ -144,7 +144,7 @@ export function RotaScreen({ port, me }: { port: DataPort; me: Me }) {
       {isEmptyRota(data) ? (
         <p className="rounded-xl border border-line bg-card p-4 text-ink-soft shadow-sm print:hidden">
           עוד אין תורנויות במחזור הזה.{" "}
-          {actor.isAdmin || actor.role === "logistics" ? (
+          {actor.isAdmin || isLogisticsRole(actor.role) ? (
             <Link to="/logistics/rota/cohorts" className="font-bold text-navy underline">
               מגדירים אותן ב«לוגיסטיקה ← מכינות ותורנויות»
             </Link>

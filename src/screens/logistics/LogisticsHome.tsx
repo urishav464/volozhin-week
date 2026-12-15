@@ -3,14 +3,14 @@
 // name the link to it, its tasks' states and lines under it (the pure model: tasks.ts). It reads ONCE each, on opening
 // (and again only for a read that failed, when «לנסות שוב» is pressed): the Week it is handed (weekStore), the rota
 // (useRota → public.load_rota), מכריכה לכריכה (port.kk.load → public.load_kk) and the transports (cmds.transports() →
-// public.get_transports_for) — the last only when this viewer may decide here (mayDecide): elsewhere it answers
-// nothing by rule. A failed read turns only its own tasks «לא נטען». Nothing is written here.
+// public.get_transports_for) — the last only when it answers this viewer the edition's transports (maySeeTransports —
+// the staff of a real live edition, deciding or not): elsewhere it answers nothing by rule. A failed read turns only its own tasks «לא נטען». Nothing is written here.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { LessonTransport } from "../../data/commands";
 import type { KkData } from "../../data/kk";
 import type { DataPort } from "../../data/port";
-import { mayDecide } from "../../domain/approvals";
+import { maySeeTransports } from "../../domain/approvals";
 import type { Week } from "../../domain/types";
 import { Chip } from "../../grid/bits";
 import { useRota } from "../rota/shared";
@@ -63,12 +63,12 @@ function useRead<T>(read: (() => Promise<T>) | null): { state: Read<T>; asking: 
 
 export function LogisticsHome({ port, week, actor }: { port: DataPort; week: Week; actor: Actor }) {
   const editionId = week.edition.id;
-  const deciding = mayDecide(actor, week.edition);
+  const reading = maySeeTransports(actor, week.edition);
   const rota = useRota(port, editionId);
   const readKk = useCallback(() => port.kk.load(editionId), [port, editionId]);
   const readTransports = useCallback(() => port.commands(editionId).transports(), [port, editionId]);
   const kk = useRead<KkData>(readKk);
-  const transports = useRead<LessonTransport[]>(deciding ? readTransports : null);
+  const transports = useRead<LessonTransport[]>(reading ? readTransports : null);
   const [rotaAsking, setRotaAsking] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const rescue = useFocusRescue();
@@ -82,20 +82,20 @@ export function LogisticsHome({ port, week, actor }: { port: DataPort; week: Wee
   }, [retrying, rescue]);
 
   const rotaSettled = rota.data != null || rota.failed != null;
-  const settled = rotaSettled && kk.state.kind !== "loading" && (!deciding || transports.state.kind !== "loading");
+  const settled = rotaSettled && kk.state.kind !== "loading" && (!reading || transports.state.kind !== "loading");
   if (!settled) return <p className="mt-6 text-center text-ink-soft">טוען…</p>;
 
   const kkData = kk.state.kind === "ok" ? kk.state.data : null;
-  const transportData = deciding && transports.state.kind === "ok" ? transports.state.data : null;
-  const { line, areas } = logisticsTasks({ week, rota: rota.data, kk: kkData, transports: transportData, mayDecide: deciding }, new Date().toISOString());
-  const failed = rota.data == null || kk.state.kind === "failed" || (deciding && transports.state.kind === "failed");
+  const transportData = reading && transports.state.kind === "ok" ? transports.state.data : null;
+  const { line, areas } = logisticsTasks({ week, rota: rota.data, kk: kkData, transports: transportData, seesTransports: reading }, new Date().toISOString());
+  const failed = rota.data == null || kk.state.kind === "failed" || (reading && transports.state.kind === "failed");
   const retry = () => {
     if (rota.data == null) {
       setRotaAsking(true);
       void rota.reload().finally(() => setRotaAsking(false));
     }
     if (kk.state.kind === "failed") kk.again();
-    if (deciding && transports.state.kind === "failed") transports.again();
+    if (reading && transports.state.kind === "failed") transports.again();
   };
 
   return (

@@ -1,7 +1,7 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from eight bases read from git history — v13 (PR #6), v14 (PR #8), v15
-// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19) and v20 (PR #20, what production runs) — under both default-privilege regimes the
+// that, from nine bases read from git history — v13 (PR #6), v14 (PR #8), v15
+// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19), v20 (PR #20) and v21 (987334c, what production runs) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
 // in every shape the conversion meets; v14's and v15's per slot) and מכריכה
@@ -23,7 +23,9 @@
 // keeps what it writes after the first run — a cohort's numbers and staff contact, its phone, a set of duties. v21 changes
 // who may write (policies and functions only, no table): every row stays as it was, and on the upgraded database the
 // edition's logistics member writes what v21 lets them — a trainee, the sign-up window, a placing, the sign-up link —
-// and still not what it does not (a schedule link, a group). And the catalog — every table, column, constraint, index, trigger, policy,
+// and still not what it does not (a schedule link, a group). v22 widens the members' role check in place (by its name, once)
+// and changes who decides a payment: on the upgraded database a «צוות לוגיסטיקה» member is added and decides, the
+// edition's logistics trainee no longer does, and every member row is as it was. And the catalog — every table, column, constraint, index, trigger, policy,
 // function body, privilege and the Realtime publication — is exactly a fresh
 // install's, so nothing a fresh database is tested for can differ on the owner's.
 import { execFileSync } from "node:child_process";
@@ -47,7 +49,8 @@ const BASES: Base[] = [
   { commit: "035f6fa", version: 17 }, // PR #14: titles
   { commit: "512ae35", version: 18 }, // PR #15: the reset's data foundation
   { commit: "9952be4", version: 19 }, // PR #19: the logistics home, the guests' site, presentations
-  { commit: "a028dcb", version: 20 }, // PR #20 — what production runs: the logistics and presentations feedback
+  { commit: "a028dcb", version: 20 }, // PR #20: the logistics and presentations feedback
+  { commit: "987334c", version: 21 }, // what production runs: the logistics areas' permissions
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -210,8 +213,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       await db.query("insert into public.rota_groups (edition_id, cohort_id, number, size) select $1, id, 1, 8 from public.rota_cohorts where edition_id = $1", [ed]);
       await db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name, kind) values ($1, 1, 510, 870, 'צוות לבדיקה', 'lead')", [ed]);
     }
-    if (version === 20) {
-      // the same as v20 itself keeps it: no diets as typed, the duty the cohort helps in as a row of its own (a group only
+    if (version >= 20) {
+      // the same as v20 itself keeps it (and v21, which changed no table): no diets as typed, the duty the cohort helps in as a row of its own (a group only
       // in a cohort that helps), a staff shift with no kind
       await db.query("insert into public.rota_cohorts (edition_id, letter, name) values ($1, 'א', 'מכינה לבדיקה')", [ed]);
       await db.query("insert into public.rota_prep_tasks (edition_id, text) values ($1, 'הכנה לבדיקה')", [ed]);
@@ -268,8 +271,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v21, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(21);
+  it("is v22, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(22);
     // the old version's rota (v16 on; v19 its cohort that did not help), v19's item and v20's own written between the two runs
     const old = version >= 16 ? 1 : 0;
     const written: Record<string, number> = {
@@ -488,6 +491,53 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       expect(await step("select public.issue_link($1, 'kk_signup')", [ed])).toBe("ok");
       expect(await step("select public.issue_link($1, 'schedule')", [ed])).toBe("forbidden");
       expect(await step("select public.kk_add_group($1, '{}')", [ed])).toBe("forbidden");
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  it("adds v22's own: the role check widened in place, once — «צוות לוגיסטיקה» added and deciding; the logistics trainee and the edition's admin no longer decide", async () => {
+    // one check on the role, by its name — replaced, never a second beside the old one
+    expect((await db.query("select conname, pg_get_constraintdef(oid) as c from pg_constraint where conrelid = 'public.members'::regclass and pg_get_constraintdef(oid) like '%role%'")).rows).toEqual([
+      { conname: "members_role_check", c: "CHECK ((role = ANY (ARRAY['admin'::text, 'content'::text, 'logistics'::text, 'logistics_staff'::text])))" },
+    ]);
+    expect((await db.query("select email, role, active from public.members order by email")).rows).toEqual([
+      { email: "admin@example.org", role: "admin", active: true },
+      { email: "content@example.org", role: "content", active: true },
+    ]);
+    await db.query("begin");
+    try {
+      await db.query("insert into public.members (email, display_name, role, edition_id) values ('logistics@example.org', 'לוגיסטיקה לבדיקה', 'logistics', $1), ('staff@example.org', 'צוות לוגיסטיקה לבדיקה', 'logistics_staff', $1)", [ed]);
+      const room = Number((await db.query("select id from public.rooms where edition_id = $1 limit 1", [ed])).rows[0].id);
+      const lesson = Number((await db.query(
+        "insert into public.lessons (edition_id, state, day, start_min, end_min, room_id, pay_amount, transport, approval) values ($1, 'closed', 2, 510, 600, $2, 300, 'none', 'pending') returning id",
+        [ed, room],
+      )).rows[0].id);
+      const step = async (who: string, sql: string, params: unknown[] = []) => {
+        await db.query("savepoint s");
+        try {
+          await db.query("set local role authenticated");
+          await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", email: who, app_metadata: { provider: "google" } })]);
+          await db.query(sql, params);
+          await db.query("release savepoint s");
+          return "ok";
+        } catch (e) {
+          await db.query("rollback to savepoint s");
+          const err = e as { code?: string; message: string };
+          return err.code === "P0001" ? err.message : (err.code ?? "error");
+        } finally {
+          await db.query("reset role");
+        }
+      };
+      const decide = "select public.decide_payments(array[$1::bigint], array[(select version from public.lessons where id = $1)], 'approved')";
+      // the edition start_edition made (real, live): its logistics trainee and its content member are refused; the staff decide
+      expect(await step("logistics@example.org", decide, [lesson])).toBe("forbidden");
+      expect(await step("content@example.org", decide, [lesson])).toBe("forbidden");
+      expect(await step("staff@example.org", decide, [lesson])).toBe("ok");
+      expect((await db.query("select approval, m.email from public.lessons l join public.members m on m.id = l.approved_by where l.id = $1", [lesson])).rows).toEqual([
+        { approval: "approved", email: "staff@example.org" },
+      ]);
+      expect(await step("staff@example.org", "select public.set_paid($1, true)", [lesson])).toBe("ok"); // and mark it paid, as logistics does
     } finally {
       await db.query("rollback");
     }

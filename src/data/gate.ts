@@ -1,5 +1,5 @@
 import { topRole } from "../lib/labels";
-import { PortError, type Me, type Role, type WhoAmI } from "./types";
+import { isLogisticsRole, PortError, type Me, type Role, type WhoAmI } from "./types";
 
 // Which screen a browser shows, decided from public.whoami() alone.
 export type Gate =
@@ -50,9 +50,9 @@ export function managedEditionIds(me: Me, all: readonly { id: number }[]): numbe
   return all.map((e) => e.id).filter((id) => mine.has(id));
 }
 
-/** May this person open «לוגיסטיקה» somewhere? A global admin, or an admin or a logistics member of some edition. */
+/** May this person open «לוגיסטיקה» somewhere? A global admin, or an admin or a logistics member (either role, v22) of some edition. */
 export function handlesLogistics(me: Me): boolean {
-  return me.global_admin || me.memberships.some((m) => m.role === "admin" || m.role === "logistics");
+  return me.global_admin || me.memberships.some((m) => m.role === "admin" || isLogisticsRole(m.role));
 }
 
 /**
@@ -61,7 +61,8 @@ export function handlesLogistics(me: Me): boolean {
  */
 export type Persona = "trainee" | "staff" | "logistics";
 
-const PERSONA: Record<Role, Persona> = { admin: "staff", content: "trainee", logistics: "logistics" };
+/** v22: «צוות לוגיסטיקה» get the logistics team's screens — what logistics sees, they see. */
+const PERSONA: Record<Role, Persona> = { admin: "staff", content: "trainee", logistics: "logistics", logistics_staff: "logistics" };
 
 /**
  * The persona in the edition on screen: a global admin is staff; else the role of the membership actorIn picks (the

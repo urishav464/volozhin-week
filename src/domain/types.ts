@@ -1,5 +1,6 @@
 // The week's domain — the same shapes the database returns (supabase/schema.sql)
 // and DemoPort holds in memory. Screens and rules only ever see these.
+import type { Role } from "../data/types";
 import type { Day } from "./time";
 
 export type Gender = "m" | "f";
@@ -239,7 +240,7 @@ export interface TeamMember {
   id: number;
   display_name: string;
   gender: Gender | null;
-  role: "admin" | "content" | "logistics";
+  role: Role;
 }
 
 export interface EditionSettings {

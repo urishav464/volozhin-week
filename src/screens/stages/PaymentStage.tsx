@@ -6,6 +6,7 @@
 // stage (`PaymentStage`, its request form and the old whole-details transport form are gone); no screen calls
 // set_transport_details — the driver is set_transport_driver's (StaffTransport, the board's DriverForm).
 import { useId, useState } from "react";
+import { isLogisticsRole } from "../../data/types";
 import { STAGE_LIMITS } from "../../data/stageRules";
 import { telHref } from "../../domain/contactLinks";
 import type { Lesson, TransportDetails } from "../../domain/types";
@@ -18,7 +19,7 @@ import { type Act, archivedEdition, LINK_BUTTON, type StageCtx } from "./parts";
  * nothing for anyone else. The lesson page's pay step (an archive's lesson too).
  */
 export function PaidButton({ week, lesson: l, actor, cmds, busy, act }: StageCtx) {
-  const mayMarkPaid = (actor.role === "logistics" || actor.isAdmin) && (actor.isAdmin || !archivedEdition(week));
+  const mayMarkPaid = (isLogisticsRole(actor.role) || actor.isAdmin) && (actor.isAdmin || !archivedEdition(week));
   if (!mayMarkPaid || l.pay_amount == null || l.approval !== "approved") return null;
   return (
     <Button kind={l.paid_at ? "quiet" : "secondary"} busy={busy === "paid"} onClick={() => void act("paid", () => cmds.setPaid(l.id, !l.paid_at), l.paid_at ? "הסימון «שולם» בוטל" : "סומן ששולם")}>
@@ -87,7 +88,7 @@ export function amountValue(kind: "none" | "paid", raw: string): AmountValue {
 
 /** Why the pickup and the driver are not shown (cmds.transport answered null: app.may_see_transport). */
 export function transportHiddenText(actor: Pick<StageCtx["actor"], "role">, l: Pick<Lesson, "approval">): string {
-  return actor.role === "logistics" && l.approval !== "approved"
+  return isLogisticsRole(actor.role) && l.approval !== "approved"
     ? "פרטי ההסעה גלויים לצוות הלוגיסטי של מחזור אמיתי שלא הועבר לארכיון, כל עוד בקשת ההסעה ממתינה לאישור או אושרה; בקשה שנדחתה נסגרת עד שמבקשים אותה שוב."
     : errorMessage("transport_hidden");
 }

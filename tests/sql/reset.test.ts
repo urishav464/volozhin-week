@@ -18,8 +18,9 @@
 //     request on — through get_transport_details, the table and
 //     get_transports_for, for every state of the approval;
 //   * lesson_import_notes, which shares that predicate: an archive's as before;
-//   * decide_payments by an edition's admin and by its logistics — never a
-//     content member, never the staff of another edition;
+//   * decide_payments — v18–v21 by an edition's admin and by its logistics; since
+//     v22 by its «צוות לוגיסטיקה» (logistics_staff) alone, with a global admin —
+//     never a content member, never the staff of another edition;
 //   * and the file run again on all of it: nothing changed, nothing lost.
 // (What each command does on the engine as well is tests/parity.)
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,6 +32,9 @@ const ED_ADMIN = "edition.admin@example.org";
 const A = "a@example.org"; // content; handles the speakers below
 const B = "b@example.org"; // content — another trainee
 const L = "logistics@example.org";
+const S = "staff@example.org"; // v22: «צוות לוגיסטיקה» of this edition — decides; reads as logistics does
+const O_S = "other.staff@example.org";
+const OLD_S = "old.staff@example.org";
 const INACTIVE = "inactive@example.org"; // content of this edition, deactivated
 const O_ADMIN = "other.admin@example.org"; // another live, real edition
 const O_C = "other.content@example.org";
@@ -148,15 +152,17 @@ describe("the reset's data foundation (v18)", () => {
     }
     for (const [email, role, e, active] of [
       [ED_ADMIN, "admin", ed, true], [A, "content", ed, true], [B, "content", ed, true], [L, "logistics", ed, true], [INACTIVE, "content", ed, false],
-      [O_ADMIN, "admin", edition.other, true], [O_C, "content", edition.other, true], [O_L, "logistics", edition.other, true],
+      [S, "logistics_staff", ed, true],
+      [O_ADMIN, "admin", edition.other, true], [O_C, "content", edition.other, true], [O_L, "logistics", edition.other, true], [O_S, "logistics_staff", edition.other, true],
       [P_ADMIN, "admin", edition.practice, true], [P_C, "content", edition.practice, true],
-      [OLD_ADMIN, "admin", edition.old, true], [OLD_C, "content", edition.old, true], [OLD_L, "logistics", edition.old, true],
+      [OLD_ADMIN, "admin", edition.old, true], [OLD_C, "content", edition.old, true], [OLD_L, "logistics", edition.old, true], [OLD_S, "logistics_staff", edition.old, true],
       [ARC_ADMIN, "admin", edition.archive, true], [ARC_C, "content", edition.archive, true], [ARC_L, "logistics", edition.archive, true],
     ] as const) {
       member[email] = Number(await owner("insert into public.members (email, display_name, role, edition_id, active) values ($1, $1, $2, $3, $4) returning id", [email, role, e, active]));
     }
     member[ADMIN] = Number(await owner("select id from public.members where email = $1", [ADMIN]));
-    await db.query("insert into public.members (email, display_name, role, edition_id) values ($1, $1, 'content', $2), ($1, $1, 'logistics', $3)", [DUAL, ed, edition.other]);
+    // v22: «צוות לוגיסטיקה» there (v18–v21: logistics — who decided then)
+    await db.query("insert into public.members (email, display_name, role, edition_id) values ($1, $1, 'content', $2), ($1, $1, 'logistics_staff', $3)", [DUAL, ed, edition.other]);
     for (const r of (await db.query("select id, start_min from public.grid_rows where edition_id = $1 and kind = 'lesson'", [ed])).rows) row[Number(r.start_min)] = Number(r.id);
 
     // this edition: A's lesson with a transport request waiting (lesson.t), A's with nothing asked, A's draft,
@@ -205,7 +211,7 @@ describe("the reset's data foundation (v18)", () => {
     expect(await sig("set_slot_availability")).toEqual([{ a: "p_edition bigint, p_speaker bigint, p_day integer, p_row bigint, p_kind text, p_note text DEFAULT NULL::text", r: "void" }]);
     expect(await sig("decide_payments")).toEqual([{ a: "p_lessons bigint[], p_versions integer[], p_decision text, p_note text DEFAULT NULL::text", r: "void" }]);
     expect(await sig("get_transports_for")).toEqual([{ a: "p_edition bigint", r: "jsonb" }]);
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(21); // v21 since
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(22); // v22 since
   });
 
   // ---------------------------------------------------------------- day owners
@@ -848,9 +854,10 @@ describe("the reset's data foundation (v18)", () => {
         [B, false, false, false, false], // another trainee
         [ED_ADMIN, true, true, true, true], // v18: handles none of it
         [L, false, true, true, false], // v18: from the request, not only after the approval
+        [S, false, true, true, false], // v22: «צוות לוגיסטיקה» read as logistics do
         [ADMIN, true, true, true, true],
-        [O_ADMIN, false, false, false, false], [O_C, false, false, false, false], [O_L, false, false, false, false],
-        [P_ADMIN, false, false, false, false], [OLD_L, false, false, false, false], [INACTIVE, false, false, false, false], [STRANGER, false, false, false, false],
+        [O_ADMIN, false, false, false, false], [O_C, false, false, false, false], [O_L, false, false, false, false], [O_S, false, false, false, false],
+        [P_ADMIN, false, false, false, false], [OLD_L, false, false, false, false], [OLD_S, false, false, false, false], [INACTIVE, false, false, false, false], [STRANGER, false, false, false, false],
       ];
       await inTx(async (run) => {
         for (const [i, state] of (["none", "pending", "approved", "rejected"] as const).entries()) {
@@ -876,11 +883,11 @@ describe("the reset's data foundation (v18)", () => {
           return out;
         };
         expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true }); // waiting
-        await run(L, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'rejected', 'נימוק לדוגמה')", [lesson.t, await v()]);
+        await run(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'rejected', 'נימוק לדוגמה')", [lesson.t, await v()]); // v22: «צוות לוגיסטיקה»
         expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: false }); // «לא»: logistics no more
         await run(A, "select public.set_payment($1, $2, null, 'round_trip')", [lesson.t, await v()]); // asked again
         expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true });
-        await run(ED_ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await v()]);
+        await run(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await v()]);
         expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true });
         // a lesson that asks for nothing: the handler and the admin read an empty row, logistics nothing
         for (const [w, expected] of [[A, "empty"], [ED_ADMIN, "empty"], [ADMIN, "empty"], [L, "hidden"], [B, "hidden"]] as const) {
@@ -905,28 +912,31 @@ describe("the reset's data foundation (v18)", () => {
         expect(await ids(ADMIN)).toEqual([lesson.t, lesson.b2]);
         expect(await ids(ED_ADMIN)).toEqual([lesson.t, lesson.b2]);
         expect(await ids(L)).toEqual([lesson.t, lesson.b2]);
+        expect(await ids(S)).toEqual([lesson.t, lesson.b2]);
         expect(await ids(A)).toEqual([lesson.t]);
         expect(await ids(B)).toEqual([lesson.b2]);
-        for (const who of [O_ADMIN, O_C, O_L, P_ADMIN, INACTIVE, STRANGER]) expect(await ids(who), who).toEqual([]);
+        for (const who of [O_ADMIN, O_C, O_L, O_S, P_ADMIN, INACTIVE, STRANGER]) expect(await ids(who), who).toEqual([]);
         expect(await sqlstate(run("anon", "select public.get_transports_for($1)", [ed]))).toBe("42501");
         expect(await val(run, L, "select public.get_transports_for($1)", [ed])).toEqual([
           { lesson_id: lesson.t, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false, approval: "pending", pickup_min: 435 },
           { lesson_id: lesson.b2, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false, approval: "pending", pickup_min: null },
         ]);
         // one approved and arranged, the other rejected: the first says so, the second is gone
-        await run(L, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])]);
+        await run(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])]);
         await run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.t, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
-        await run(ED_ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'rejected')", [lesson.b2, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.b2])]);
+        await run(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'rejected')", [lesson.b2, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.b2])]);
         expect(await val(run, L, "select public.get_transports_for($1)", [ed])).toEqual([
           { lesson_id: lesson.t, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: DRIVER, driver_phone: PHONE, arranged: true, approval: "approved", pickup_min: 435 },
         ]);
         expect(await ids(B)).toEqual([]);
         // the other editions: their own staff, by the same rule; a practice week and last year give their team nothing
         expect(await ids(O_L, edition.other)).toEqual([lesson.other]);
+        expect(await ids(O_S, edition.other)).toEqual([lesson.other]);
         expect(await ids(O_ADMIN, edition.other)).toEqual([lesson.other]);
         expect(await ids(L, edition.other)).toEqual([]);
+        expect(await ids(S, edition.other)).toEqual([]);
         for (const who of [P_ADMIN, P_C]) expect(await ids(who, edition.practice), who).toEqual([]);
-        for (const who of [OLD_ADMIN, OLD_C, OLD_L]) expect(await ids(who, edition.old), who).toEqual([]);
+        for (const who of [OLD_ADMIN, OLD_C, OLD_L, OLD_S]) expect(await ids(who, edition.old), who).toEqual([]);
         expect(await ids(ADMIN, edition.practice)).toEqual([lesson.practice]); // a global admin reads all
         expect(await ids(ADMIN, edition.old)).toEqual([lesson.old, lesson.oldPending]);
       });
@@ -980,7 +990,7 @@ describe("the reset's data foundation (v18)", () => {
 
   // ---------------------------------------------------------------- approvals
 
-  describe("decide_payments by the staff of both teams", () => {
+  describe("decide_payments by the staff (v22: «צוות לוגיסטיקה» of the lesson's edition — v18–v21 its admins and logistics)", () => {
     const decide = (run: Run, who: string, ids: number[], versions: (number | null)[], decision: string | null = "approved", note: string | null = null) =>
       code(run(who, "select public.decide_payments($1::bigint[], $2::integer[], $3, $4)", [ids, versions, decision, note]));
     const state = async (run: Run, id: number) => {
@@ -989,50 +999,55 @@ describe("the reset's data foundation (v18)", () => {
     };
     const v = async (run: Run, id: number) => Number(await val(run, "owner", "select version from public.lessons where id = $1", [id]));
 
-    it("an admin of the lesson's edition approves, logistics of it rejects with a note — one decision is enough, and it carries their own member row", async () => {
+    it("«צוות לוגיסטיקה» of the lesson's edition approves, and rejects with a note — one decision is enough, and it carries their own member row; the edition's admin and its logistics trainee decide nothing", async () => {
       await inTx(async (run) => {
         const before = await v(run, lesson.b);
-        expect(await decide(run, ED_ADMIN, [lesson.b], [before])).toBe("ok");
-        expect(await state(run, lesson.b)).toEqual({ approval: "approved", note: null, by: member[ED_ADMIN], at: true, updated_by: member[ED_ADMIN], version: before + 1 });
-        expect(await decide(run, L, [lesson.b2], [await v(run, lesson.b2)], "rejected", "  נימוק   לדוגמה ")).toBe("ok");
-        expect(await state(run, lesson.b2)).toMatchObject({ approval: "rejected", note: "נימוק לדוגמה", by: member[L], at: true, updated_by: member[L] });
+        // v22: the edition's admin and its logistics trainee (who decided from v18 to v21) are refused
+        for (const who of [ED_ADMIN, L]) expect(await decide(run, who, [lesson.b], [before]), who).toBe("forbidden");
+        expect(await decide(run, S, [lesson.b], [before])).toBe("ok");
+        expect(await state(run, lesson.b)).toEqual({ approval: "approved", note: null, by: member[S], at: true, updated_by: member[S], version: before + 1 });
+        expect(await decide(run, S, [lesson.b2], [await v(run, lesson.b2)], "rejected", "  נימוק   לדוגמה ")).toBe("ok");
+        expect(await state(run, lesson.b2)).toMatchObject({ approval: "rejected", note: "נימוק לדוגמה", by: member[S], at: true, updated_by: member[S] });
         // decided once: nobody decides it again, not even the instructor
-        for (const who of [L, ED_ADMIN, ADMIN]) expect(await decide(run, who, [lesson.b], [await v(run, lesson.b)]), who).toBe("stale");
-        // logistics marks the approved amount paid, as before
+        for (const who of [S, ADMIN]) expect(await decide(run, who, [lesson.b], [await v(run, lesson.b)]), who).toBe("stale");
+        // logistics — the trainee and the staff alike — mark the approved amount paid, as before
         expect(await code(run(L, "select public.set_paid($1, true)", [lesson.b]))).toBe("ok");
+        expect(await code(run(S, "select public.set_paid($1, false)", [lesson.b]))).toBe("ok");
       });
       await inTx(async (run) => {
-        // logistics approves a batch — an amount and a transport — and the global admin still does, as their all-editions row
-        expect(await decide(run, L, [lesson.b2, lesson.b], [await v(run, lesson.b2), await v(run, lesson.b)])).toBe("ok");
-        for (const id of [lesson.b, lesson.b2]) expect(await state(run, id)).toMatchObject({ approval: "approved", by: member[L] });
+        // «צוות לוגיסטיקה» approves a batch — an amount and a transport — and the global admin still does, as their all-editions row
+        expect(await decide(run, S, [lesson.b2, lesson.b], [await v(run, lesson.b2), await v(run, lesson.b)])).toBe("ok");
+        for (const id of [lesson.b, lesson.b2]) expect(await state(run, id)).toMatchObject({ approval: "approved", by: member[S] });
         expect(await decide(run, ADMIN, [lesson.t], [await v(run, lesson.t)])).toBe("ok");
         expect(await state(run, lesson.t)).toMatchObject({ approval: "approved", by: member[ADMIN], updated_by: member[ADMIN] });
       });
     });
 
-    it("refuses a content member — the handler too — and the staff of another edition: `forbidden`; a stranger and a deactivated member: not a member; anon: no function", async () => {
+    it("refuses a content member — the handler too —, the edition's admin and logistics, and the staff of another edition: `forbidden`; a stranger and a deactivated member: not a member; anon: no function", async () => {
       await inTx(async (run) => {
         const ver = await v(run, lesson.b);
-        for (const who of [A, B]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("forbidden");
+        for (const who of [A, B, ED_ADMIN, L]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("forbidden");
         expect(await decide(run, B, [lesson.b], [ver], "maybe")).toBe("forbidden"); // who, before what
+        expect(await decide(run, L, [], [])).toBe("forbidden"); // not even nothing
         expect(await decide(run, O_C, [lesson.other], [await v(run, lesson.other)])).toBe("forbidden"); // content, even in their own edition
-        // logistics and an admin of ANOTHER edition: staff, but not this lesson's
-        for (const who of [O_L, O_ADMIN]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("forbidden");
+        // the staff of ANOTHER edition — its «צוות לוגיסטיקה» too: not this lesson's
+        for (const who of [O_S, O_L, O_ADMIN]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("forbidden");
         for (const who of [STRANGER, INACTIVE]) expect(await decide(run, who, [lesson.b], [ver]), who).toBe("not_member");
         expect(await decide(run, "anon", [lesson.b], [ver])).toBe("42501");
         expect(await state(run, lesson.b)).toMatchObject({ approval: "pending", by: null, version: ver });
-        // …while each decides its own edition's
-        expect(await decide(run, O_L, [lesson.other], [await v(run, lesson.other)])).toBe("ok");
-        expect(await state(run, lesson.other)).toMatchObject({ approval: "approved", by: member[O_L] });
+        // …while each edition's «צוות לוגיסטיקה» decides its own edition's — never its admin or its logistics trainee
+        for (const who of [O_L, O_ADMIN]) expect(await decide(run, who, [lesson.other], [await v(run, lesson.other)]), who).toBe("forbidden");
+        expect(await decide(run, O_S, [lesson.other], [await v(run, lesson.other)])).toBe("ok");
+        expect(await state(run, lesson.other)).toMatchObject({ approval: "approved", by: member[O_S] });
       });
     });
 
-    it("goes by the role in the LESSON's edition: logistics of one edition who is a content member of another decides only the first's", async () => {
+    it("goes by the role in the LESSON's edition: «צוות לוגיסטיקה» of one edition who is a content member of another decides only the first's", async () => {
       await inTx(async (run) => {
         expect(await decide(run, DUAL, [lesson.b], [await v(run, lesson.b)])).toBe("forbidden"); // content here
         expect(await decide(run, DUAL, [lesson.other, lesson.b], [await v(run, lesson.other), await v(run, lesson.b)])).toBe("forbidden");
         for (const id of [lesson.b, lesson.other]) expect((await state(run, id)).approval).toBe("pending");
-        expect(await decide(run, DUAL, [lesson.other], [await v(run, lesson.other)], "rejected")).toBe("ok"); // logistics there
+        expect(await decide(run, DUAL, [lesson.other], [await v(run, lesson.other)], "rejected")).toBe("ok"); // «צוות לוגיסטיקה» there
         const dualThere = Number(await val(run, "owner", "select id from public.members where email = $1 and edition_id = $2", [DUAL, edition.other]));
         expect(await state(run, lesson.other)).toMatchObject({ approval: "rejected", by: dualThere, updated_by: dualThere });
         // and the same person's reading follows each edition's role: nothing of this edition's pickup, the other's from the request
@@ -1044,25 +1059,25 @@ describe("the reset's data foundation (v18)", () => {
 
     it("is all or nothing: one lesson of another edition in the batch, or one stale version, and none is decided", async () => {
       await inTx(async (run) => {
-        expect(await decide(run, L, [lesson.b, lesson.other], [await v(run, lesson.b), await v(run, lesson.other)])).toBe("forbidden");
-        expect(await decide(run, L, [lesson.b, lesson.b2], [await v(run, lesson.b), (await v(run, lesson.b2)) + 1])).toBe("stale");
-        expect(await decide(run, L, [lesson.b, 999999], [await v(run, lesson.b), 1])).toBe("stale"); // a lesson that is gone
-        expect(await decide(run, L, [lesson.b, lesson.plain], [await v(run, lesson.b), await v(run, lesson.plain)])).toBe("stale"); // nothing asked there
-        expect(await decide(run, L, [lesson.draft], [await v(run, lesson.draft)])).toBe("stale");
+        expect(await decide(run, S, [lesson.b, lesson.other], [await v(run, lesson.b), await v(run, lesson.other)])).toBe("forbidden");
+        expect(await decide(run, S, [lesson.b, lesson.b2], [await v(run, lesson.b), (await v(run, lesson.b2)) + 1])).toBe("stale");
+        expect(await decide(run, S, [lesson.b, 999999], [await v(run, lesson.b), 1])).toBe("stale"); // a lesson that is gone
+        expect(await decide(run, S, [lesson.b, lesson.plain], [await v(run, lesson.b), await v(run, lesson.plain)])).toBe("stale"); // nothing asked there
+        expect(await decide(run, S, [lesson.draft], [await v(run, lesson.draft)])).toBe("stale");
         for (const id of [lesson.b, lesson.b2]) expect((await state(run, id)).approval).toBe("pending");
         // the values, as before: a decision that is none, lists of two lengths, a note too long
-        expect(await decide(run, L, [lesson.b], [await v(run, lesson.b)], "maybe")).toBe("bad_value");
-        expect(await decide(run, L, [lesson.b], [await v(run, lesson.b)], null)).toBe("bad_value");
-        expect(await decide(run, L, [lesson.b, lesson.b2], [await v(run, lesson.b)])).toBe("bad_value");
-        expect(await decide(run, ED_ADMIN, [lesson.b], [await v(run, lesson.b)], "approved", "א".repeat(301))).toBe("bad_value");
-        expect(await decide(run, ED_ADMIN, [], [])).toBe("ok"); // nothing to decide
+        expect(await decide(run, S, [lesson.b], [await v(run, lesson.b)], "maybe")).toBe("bad_value");
+        expect(await decide(run, S, [lesson.b], [await v(run, lesson.b)], null)).toBe("bad_value");
+        expect(await decide(run, S, [lesson.b, lesson.b2], [await v(run, lesson.b)])).toBe("bad_value");
+        expect(await decide(run, S, [lesson.b], [await v(run, lesson.b)], "approved", "א".repeat(301))).toBe("bad_value");
+        expect(await decide(run, S, [], [])).toBe("ok"); // nothing to decide
       });
     });
 
-    it("only a real edition that is still live gives its staff the decision: a practice week's admin and last year's admin and logistics are refused; the global admin decides anywhere, as before", async () => {
+    it("only a real edition that is still live gives its staff the decision: a practice week's admin and last year's staff — its «צוות לוגיסטיקה» too — are refused; the global admin decides anywhere, as before", async () => {
       await inTx(async (run) => {
         expect(await decide(run, P_ADMIN, [lesson.practice], [await v(run, lesson.practice)])).toBe("forbidden");
-        for (const who of [OLD_ADMIN, OLD_L, OLD_C]) expect(await decide(run, who, [lesson.oldPending], [await v(run, lesson.oldPending)]), who).toBe("forbidden");
+        for (const who of [OLD_ADMIN, OLD_L, OLD_S, OLD_C]) expect(await decide(run, who, [lesson.oldPending], [await v(run, lesson.oldPending)]), who).toBe("forbidden");
         for (const id of [lesson.practice, lesson.oldPending]) expect((await state(run, id)).approval).toBe("pending");
         for (const id of [lesson.practice, lesson.oldPending]) {
           expect(await decide(run, ADMIN, [id], [await v(run, id)])).toBe("ok");
@@ -1148,7 +1163,7 @@ describe("the reset's data foundation (v18)", () => {
     await commitAs(ED_ADMIN, "select public.set_day_owners($1, 1, $2::bigint[])", [ed, [member[A], member[B]]]);
     await commitAs(A, "select public.mark_day_seen($1, 1)", [ed]);
     await commitAs(B, "select public.set_availability_ranges($1, $2, array[1, 4], $3::jsonb, 'can')", [ed, sp.av, JSON.stringify([{ day: 1, start: 600, end: 700, kind: "cannot" }])]);
-    await commitAs(L, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await version(lesson.t)]);
+    await commitAs(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await version(lesson.t)]);
     await commitAs(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.t, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
     const snapshot = async () => ({
       owners: (await db.query("select edition_id, day, member_id, seen_at from public.day_owners order by 1, 2, 3")).rows,
@@ -1168,7 +1183,7 @@ describe("the reset's data foundation (v18)", () => {
     await db.query(SCHEMA);
     await db.query(SCHEMA);
     expect(await snapshot()).toEqual(before);
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(21); // v21 since
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(22); // v22 since
     // and it all still answers as before
     await inTx(async (run) => {
       expect(((await val(run, B, "select public.load_week($1)", [ed])) as { dayOwners: unknown[] }).dayOwners).toHaveLength(2);

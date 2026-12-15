@@ -6,6 +6,7 @@
 // writes: the registration — the window, the sign-up link, placing — the edition's admins and logistics (v21,
 // mayRegisterKk: SignupPanel's `registrar`); the orders logistics and the admins — an archived edition the admins' alone.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isLogisticsRole } from "../../data/types";
 import { Link } from "react-router";
 import type { KkData } from "../../data/kk";
 import { israelMoment } from "../../domain/israelTime";
@@ -53,7 +54,7 @@ export function KkLogistics({ port, week, actor, notify, clear }: TabProps) {
   const table = () => bookTable(rows, week.edition.label, israelMoment);
   const ordered = rows.filter((r) => r.orderedAt).length;
   // as «לוגיסטיקה ← ספרים» had it: logistics and the admins — an archived edition the admins' alone
-  const books = actor.isAdmin || (actor.role === "logistics" && !archivedEdition(week));
+  const books = actor.isAdmin || (isLogisticsRole(actor.role) && !archivedEdition(week));
 
   return (
     <>

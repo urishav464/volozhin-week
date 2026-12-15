@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import type { DataPort } from "../../data/port";
-import type { Me } from "../../data/types";
+import { isLogisticsRole, type Me } from "../../data/types";
 import { csvBytes } from "../../exports/csv";
 import { CSV_MIME, download, fileName, israelDay } from "../../exports/download";
 import { PROGRESS_TONE } from "../../domain/progress";
@@ -99,7 +99,7 @@ export function TrackingScreen({ port, me }: { port: DataPort; me: Me }) {
             ))}
           </select>
         </div>
-        {actor.role !== "logistics" && (
+        {!isLogisticsRole(actor.role) && (
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
             <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} className="size-4 accent-navy" />
             שלי

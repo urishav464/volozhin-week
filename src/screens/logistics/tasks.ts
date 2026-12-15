@@ -1,13 +1,13 @@
 // The logistics home's tasks (the reset, phase 4; the logistics areas: `/logistics` with no page — LogisticsHome.tsx) —
 // pure, from the loaded Week and the three reads the home makes once each: the rota (public.load_rota), מכריכה לכריכה
-// (public.load_kk) and the transports (public.get_transports_for — asked only by whoever may decide, mayDecide: outside a
-// real live edition it answers [] by rule, which says nothing of who has a driver). Above them how far the week is
+// (public.load_kk) and the transports (public.get_transports_for — asked only by whom it answers the edition's
+// transports, maySeeTransports: outside a real live edition it answers [] by rule, which says nothing of who has a driver). Above them how far the week is
 // (weekLine(daysToWeek)); then one card per area of the tree (areas.ts), always all five, each listing ALL its pages —
 // a page's tasks under it, a page with none just its link — with no date thresholds. A task is
 //   done     what it asks is there («כל הספרים הוזמנו»);
 //   open     something is left, said in numbers («2 ספרים עוד לא הוזמנו»);
 //   empty    nothing to do yet — no cohorts, no books, no transport approved: never a false «done»;
-//   unknown  its read failed («לא נטען»), or the transports for a viewer who may not decide here («לא זמין במחזור הזה»).
+//   unknown  its read failed («לא נטען»), or the requests and transports for a viewer the read answers none here («לא זמין במחזור הזה»).
 // A failed read turns only its own tasks unknown. Each task links to the page that does it. Every count is one of the
 // rules the pages themselves use (rotaWarnings, pendingPayments, printRows, paymentRows, boardCounts, the reader's
 // manifest, escortable, kkStatus) — nothing here decides anything of its own.
@@ -65,10 +65,13 @@ export interface TasksInput {
   rota: RotaData | null;
   /** public.load_kk; null: the read failed. */
   kk: KkData | null;
-  /** public.get_transports_for; null: the read failed (or was not made: `mayDecide` false). */
+  /** public.get_transports_for; null: the read failed (or was not made: `seesTransports` false). */
   transports: readonly LessonTransport[] | null;
-  /** mayDecide(actor, edition) — the viewer decides requests here, and the transports read was asked. */
-  mayDecide: boolean;
+  /**
+   * maySeeTransports(actor, edition) — the read answers this viewer the edition's transports (the staff of a real live
+   * edition; v22: whether or not they decide the requests — mayDecide), and it was asked.
+   */
+  seesTransports: boolean;
 }
 
 /** The chips' words for each state. */
@@ -76,7 +79,7 @@ export const TASK_STATE_LABEL: Record<TaskState, string> = { done: "הושלם",
 
 /** A read that failed. */
 export const NOT_LOADED = "לא נטען";
-/** The transports outside a real live edition (or for a viewer who may not decide there): the read answers nothing by rule. */
+/** The transports outside a real live edition (or for a viewer the read answers none there): nothing, by rule. */
 export const NOT_HERE = "לא זמין במחזור הזה";
 
 /** «בעוד 21 ימים» · «בעוד יומיים» · «מחר» · «היום» · «השבוע כבר התחיל» · «תאריך השבוע עוד לא נקבע» (daysToWeek's answer). */
@@ -156,10 +159,13 @@ function assignTask(rota: RotaData | null, week: Week): Task {
   return parts.length > 0 ? task(base, "open", parts.join(" · ")) : task(base, "done", "כל המשמרות שובצו");
 }
 
-/** «בקשות שממתינות»: the payment and transport requests waiting for a decision (pendingPayments) — for whoever decides here. */
-function requestsTask(week: Week, mayDecide: boolean): Task {
+/**
+ * «בקשות שממתינות»: the payment and transport requests waiting for a decision (pendingPayments) — for the staff of a real
+ * live edition (v22: who decides them is «צוות לוגיסטיקה»; the count is the same for every reader of the requests' page).
+ */
+function requestsTask(week: Week, seesTransports: boolean): Task {
   const base: Base = { key: "requests", title: "בקשות שממתינות", page: "speakers/requests" };
-  if (!mayDecide) return task(base, "unknown", NOT_HERE);
+  if (!seesTransports) return task(base, "unknown", NOT_HERE);
   if (!week.lessons.some((l) => l.state === "closed" && l.approval !== "none")) return task(base, "empty", "עוד לא התבקשו תשלומים או הסעות");
   const n = pendingPayments(week).length;
   return n > 0 ? task(base, "open", count(n, "בקשה אחת ממתינה", (k) => `${k} בקשות ממתינות`)) : task(base, "done", "אין בקשות שממתינות");
@@ -188,9 +194,9 @@ function printsTask(week: Week): Task {
 }
 
 /** «נהגים»: the approved transports, each «סודר» (the board's counts, boardCounts — the read alone says who is arranged). */
-function driversTask(week: Week, transports: readonly LessonTransport[] | null, mayDecide: boolean): Task {
+function driversTask(week: Week, transports: readonly LessonTransport[] | null, seesTransports: boolean): Task {
   const base: Base = { key: "drivers", title: "נהגים", page: "speakers/transports" };
-  if (!mayDecide) return task(base, "unknown", NOT_HERE);
+  if (!seesTransports) return task(base, "unknown", NOT_HERE);
   if (!transports) return task(base, "unknown", NOT_LOADED);
   const c = boardCounts(week, transports);
   if (c.approved === 0) return task(base, "empty", "אין הסעות שאושרו");
@@ -267,11 +273,11 @@ function signupsTask(week: Week, kk: KkData | null): Task {
  * one of its four states under its page.
  */
 export function logisticsTasks(input: TasksInput, nowIso: string): { line: string; areas: HomeArea[] } {
-  const { week, rota, kk, transports, mayDecide } = input;
+  const { week, rota, kk, transports, seesTransports } = input;
   const nowMs = Date.parse(nowIso);
   const tasks: Task[] = [
-    requestsTask(week, mayDecide),
-    driversTask(week, transports, mayDecide),
+    requestsTask(week, seesTransports),
+    driversTask(week, transports, seesTransports),
     paymentsTask(week),
     presenceTask(rota),
     assignTask(rota, week),

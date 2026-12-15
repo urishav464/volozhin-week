@@ -1,6 +1,7 @@
 // «צוות» — who may sign in to an edition, and as what. An edition's admin
 // manages its content and logistics members; admin rows (and making someone an
-// admin) belong to a global admin — the database refuses anything else
+// admin) belong to a global admin — and (v22) so do «צוות לוגיסטיקה»'s, who
+// decide the payments (GLOBAL_ONLY_ROLES) — the database refuses anything else
 // (members_admin_write), so the screen never offers it. Nobody who has done
 // anything is deleted: they are deactivated, and their history stays.
 // «ימים» (the reset, phase 2, DayOwnersPanel.tsx): each day's pair of owners, under the team.
@@ -8,7 +9,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { Link } from "react-router";
 import type { DataPort } from "../../data/port";
 import type { MemberRow } from "../../data/settings";
-import type { Role } from "../../data/types";
+import { GLOBAL_ONLY_ROLES, type Role } from "../../data/types";
 import { byGender } from "../../domain/names";
 import type { Edition, Gender } from "../../domain/types";
 import { errorMessage } from "../../errors";
@@ -102,8 +103,8 @@ export function TeamTab({ editions, editionId, setEditionId, data }: Props) {
                     ))}
                   </Rows>
                 )}
-                {!me.global_admin && rows.some((r) => r.role === "admin" && r.email !== me.email) && (
-                  <p className="mt-3 text-xs text-ink-soft">שורה של מדריך/ה משנה רק מי שמדריך/ה בכל המחזורים.</p>
+                {!me.global_admin && rows.some((r) => GLOBAL_ONLY_ROLES.includes(r.role) && r.email !== me.email) && (
+                  <p className="mt-3 text-xs text-ink-soft">שורה של מדריך/ה או של צוות לוגיסטיקה משנה רק מי שמדריך/ה בכל המחזורים.</p>
                 )}
                 {/* adding is occasional: under the list, folded — open while the edition has nobody */}
                 {editionId != null && <AddMember key={editionId} editionId={editionId} empty={rows.length === 0} onAdded={load} />}
@@ -232,15 +233,25 @@ function MyProfile({ gender, onSaved }: { gender: Gender | null | undefined; onS
   );
 }
 
+/** What «צוות לוגיסטיקה» is, under the roles — the label alone is one letter from «צוות לוגיסטי». */
+const LOGISTICS_STAFF_HINT = "צוות לוגיסטיקה: אנשי הצוות שמנהלים את הלוגיסטיקה. רואים ועושים מה שהצוות הלוגיסטי עושה, ורק הם מאשרים תשלומים והסעות.";
+
 function RoleField({ name, value, onChange }: { name: string; value: Role; onChange: (r: Role) => void }) {
   const { me } = useSettings();
+  const id = useId();
+  // a global admin's alone (members_admin_write): an admin, and «צוות לוגיסטיקה» — who decide the payments (v22)
   const options: [Role, string][] = [
     ["content", "צוות תוכן"],
     ["logistics", "צוות לוגיסטי"],
-    ...(me.global_admin ? ([["admin", "מדריך/ה של המחזור"]] as [Role, string][]) : []),
+    ...(me.global_admin
+      ? ([
+          ["logistics_staff", "צוות לוגיסטיקה"],
+          ["admin", "מדריך/ה של המחזור"],
+        ] as [Role, string][])
+      : []),
   ];
   return (
-    <fieldset className="min-w-0">
+    <fieldset className="min-w-0" aria-describedby={me.global_admin ? `${id}-hint` : undefined}>
       <legend className="mb-1 text-sm font-bold text-ink">תפקיד</legend>
       <div className="flex flex-wrap gap-1.5">
         {options.map(([r, label]) => (
@@ -250,6 +261,11 @@ function RoleField({ name, value, onChange }: { name: string; value: Role; onCha
           </label>
         ))}
       </div>
+      {me.global_admin && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-ink-soft">
+          {LOGISTICS_STAFF_HINT}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -348,8 +364,9 @@ function MemberItem({ m, onChanged }: { m: MemberRow; onChanged: () => Promise<v
     focusBack.back(wide ? "delete" : "edit");
   };
   const isMe = m.email === me.email;
-  // members_admin_write: a global admin manages any row; an edition's admin only non-admin rows. Never my own admin row.
-  const manageable = !isMe && (me.global_admin || m.role !== "admin");
+  // members_admin_write: a global admin manages any row; an edition's admin only content and logistics rows (never an
+  // admin's or, v22, «צוות לוגיסטיקה»'s — GLOBAL_ONLY_ROLES). Never my own admin row.
+  const manageable = !isMe && (me.global_admin || !GLOBAL_ONLY_ROLES.includes(m.role));
   const shown = m.display_name || m.email;
 
   const setActive = async (active: boolean) => {
