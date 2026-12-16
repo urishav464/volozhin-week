@@ -2,9 +2,8 @@
 // global admin), who reads the edition's transports (maySeeTransports — no longer the same people), the header's badge
 // per viewer, and the requests' rows with the pickup from one transports read.
 import { describe, expect, it } from "vitest";
-import type { LessonTransport } from "../data/commands";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
-import { approvalsBadge, DECIDERS_NOTE, type DecideActor, decideNote, mayDecide, mayLogisticsWrite, maySeeTransports, requestRows } from "./approvals";
+import { approvalsBadge, DECIDERS_NOTE, type DecideActor, decideNote, mayArrangeTransport, mayDecide, mayLogisticsWrite, maySeeTransports, requestRows } from "./approvals";
 import type { Edition, Week } from "./types";
 
 const globalAdmin: DecideActor = { global: true, isAdmin: true, role: "admin", editionRole: null };
@@ -75,12 +74,30 @@ describe("mayLogisticsWrite (app.require_logistics)", () => {
   });
 });
 
+describe("mayArrangeTransport (v25 — set_transport_driver: app.require_transport_logistics)", () => {
+  it("a global admin anywhere; both logistics roles in a real, live edition — an all-editions row too (its role is the edition's answer)", () => {
+    for (const e of [edition("real"), ...ELSEWHERE]) expect(mayArrangeTransport(globalAdmin, e)).toBe(true);
+    for (const a of [logistics, staff, staffEverywhere]) {
+      expect(mayArrangeTransport(a, edition("real"))).toBe(true);
+      expect(mayArrangeTransport(a, edition("real", "active"))).toBe(true);
+      for (const e of ELSEWHERE) expect(mayArrangeTransport(a, e)).toBe(false);
+    }
+  });
+
+  it("an edition's admin never (the instructor asks, logistics arrange), nor content — though the admin reads it", () => {
+    for (const a of [editionAdmin, trainee]) for (const e of [edition("real"), ...ELSEWHERE]) expect(mayArrangeTransport(a, e)).toBe(false);
+    expect(maySeeTransports(editionAdmin, edition("real"))).toBe(true);
+    // arranging is not deciding a payment: the logistics trainee arranges, and decides none
+    expect([mayArrangeTransport(logistics, edition("real")), mayDecide(logistics, edition("real"))]).toEqual([true, false]);
+  });
+});
+
 describe("decideNote — the line beside a request with no buttons", () => {
-  it("in the year's real week: who decides; elsewhere: that it is not decided there", () => {
+  it("in the year's real week: who decides; elsewhere: that it is not decided there (v25: a payment's alone)", () => {
     expect(decideNote(edition("real"))).toBe(DECIDERS_NOTE);
     // the review: the global admin decides too, and the line says so
-    expect(DECIDERS_NOTE).toBe("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
-    for (const e of ELSEWHERE) expect(decideNote(e)).toBe("אישור תשלום והסעה פתוח רק במחזור האמיתי של השנה.");
+    expect(DECIDERS_NOTE).toBe("את התשלומים מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    for (const e of ELSEWHERE) expect(decideNote(e)).toBe("אישור תשלום פתוח רק במחזור האמיתי של השנה.");
   });
 });
 
@@ -139,26 +156,25 @@ describe("approvalsBadge", () => {
   });
 });
 
-describe("requestRows", () => {
-  const details = (lesson_id: number, patch: Partial<LessonTransport> = {}): LessonTransport => ({
-    lesson_id, approval: "pending", pickup_address: "כתובת לדוגמה", pickup_time: "08:45", pickup_min: 525, driver_name: null, driver_phone: null, arranged: false, ...patch,
-  });
-
-  it("the pending requests by time, each with its pickup from the one read — or none", () => {
+describe("requestRows (v25: payments only)", () => {
+  it("the pending payment requests by time — a transport is none of them, asked or not", () => {
     const w = emptyWeek();
     const [a, b, c] = ["א", "ב", "ג"].map((n) => addSpeaker(w, "f", n));
     [a, b, c].forEach((s) => addApproach(w, s, "positive"));
-    const later = closeWith(w, addLesson(w, 2, 510, 600, { transport: "one_way", approval: "pending" }), a);
+    const later = closeWith(w, addLesson(w, 2, 510, 600, { pay_amount: 450, approval: "pending" }), a);
     const sooner = closeWith(w, addLesson(w, 0, 870, 960, { transport: "round_trip", pay_amount: 200, approval: "pending" }), b);
-    const payOnly = closeWith(w, addLesson(w, 1, 510, 600, { pay_amount: 300, approval: "pending" }), c);
-    closeWith(w, addLesson(w, 3, 510, 600, { transport: "one_way", approval: "approved" }), c); // decided: not a request
+    closeWith(w, addLesson(w, 1, 510, 600, { transport: "one_way" }), c); // a transport alone: nothing to decide
+    closeWith(w, addLesson(w, 3, 510, 600, { pay_amount: 300, transport: "one_way", approval: "approved" }), c); // decided: not a request
 
-    const rows = requestRows(w, [details(sooner.id), details(payOnly.id), details(9999)]);
-    expect(rows.map((r) => r.lesson.id)).toEqual([sooner.id, payOnly.id, later.id]);
-    expect(rows[0].pickup).toEqual({ pickup_address: "כתובת לדוגמה", pickup_time: "08:45", pickup_min: 525 });
+    const rows = requestRows(w);
+    expect(rows.map((r) => r.lesson.id)).toEqual([sooner.id, later.id]);
     expect(rows[0].speaker?.name).toBe("ב");
-    expect(rows[1].pickup).toBeNull(); // no transport asked: a stray row is not shown
-    expect(rows[2].pickup).toBeNull(); // not in the read (not sent, or not visible to this viewer)
-    expect(requestRows(w, null).every((r) => r.pickup === null)).toBe(true); // the read failed: the rows stay, without pickups
+    expect(rows.every((r) => !("pickup" in r))).toBe(true); // no pickup on the approvals page
+  });
+
+  it("the badge counts the same: a transport asked adds nothing", () => {
+    const w = waiting("real");
+    closeWith(w, addLesson(w, 1, 510, 600, { transport: "round_trip" }), w.speakers[0]);
+    expect(approvalsBadge(w, staff)).toBe(1);
   });
 });

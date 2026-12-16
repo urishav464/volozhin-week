@@ -1,7 +1,10 @@
 // The five stages of a closed lesson and its one next step, rule by rule —
 // the card's dots, the lesson panel and «המרצים שלי» all read these.
 import { describe, expect, it } from "vitest";
-import { NO_FILES, nextLessonStep as nextStepOf, readerFilesOf, type ReaderFiles, reopenLoses, requestText, shekels, stagesOf as stagesWith } from "./stages";
+import {
+  NO_FILES, nextLessonStep as nextStepOf, payStageSettled, readerFilesOf, type ReaderFiles, reopenLoses, requestStatusText, requestText, shekels, stagesOf as stagesWith,
+  TRANSPORT_STATE_LABEL, transportState,
+} from "./stages";
 import { LESSON_STAGE_DEFAULTS, type Lesson } from "./types";
 
 type Fields = Parameters<typeof stagesWith>[0];
@@ -17,16 +20,48 @@ describe("a closed lesson's five stages", () => {
     expect(states(lesson())).toEqual({ pay: "na", msg: "open", escort: "open", sources: "open", reader: "open" });
   });
 
-  it("payment and transport: not asked, waiting, approved (paid or not), rejected", () => {
+  it("payment and transport (v25: two parts) — the payment approved or none, the transport none or arranged; each part said", () => {
     const pay = (over: Partial<Lesson>) => stagesOf(lesson(over))[0];
     expect(pay({})).toMatchObject({ state: "na", note: "לא התבקשו" });
-    expect(pay({ pay_amount: 200, approval: "pending" })).toMatchObject({ state: "waiting", note: "ממתין לאישור" });
-    expect(pay({ transport: "one_way", approval: "approved" })).toMatchObject({ state: "done", note: "אושר" });
+    expect(pay({ pay_amount: 200, approval: "pending" })).toMatchObject({ state: "waiting", note: "התשלום ממתין לאישור" });
     expect(pay({ pay_amount: 200, approval: "approved" })).toMatchObject({ state: "done", note: "אושר, טרם שולם" });
     expect(pay({ pay_amount: 200, approval: "approved", paid_at: "2026-11-01T10:00:00Z" })).toMatchObject({ state: "done", note: "אושר ושולם" });
-    expect(pay({ pay_amount: 200, approval: "rejected" })).toMatchObject({ state: "problem" });
+    expect(pay({ pay_amount: 200, approval: "rejected" })).toMatchObject({ state: "problem", note: "התשלום לא אושר: לעדכן את הבקשה" });
+    // a transport waits for logistics — never for an approval
+    expect(pay({ transport: "one_way" })).toMatchObject({ state: "waiting", note: "ההסעה התבקשה, עוד לא סודרה" });
+    expect(pay({ transport: "one_way", transport_arranged: true })).toMatchObject({ state: "done", note: "ההסעה סודרה" });
+    // both: the dot waits for the part that is not settled
+    expect(pay({ pay_amount: 200, approval: "approved", transport: "round_trip" })).toMatchObject({ state: "waiting", note: "אושר, טרם שולם · ההסעה התבקשה, עוד לא סודרה" });
+    expect(pay({ pay_amount: 200, approval: "pending", transport: "round_trip", transport_arranged: true })).toMatchObject({ state: "waiting", note: "התשלום ממתין לאישור · ההסעה סודרה" });
+    expect(pay({ pay_amount: 200, approval: "approved", transport: "round_trip", transport_arranged: true }).state).toBe("done");
+    // the refusal is the payment's: a problem, arranged or not
+    expect(pay({ pay_amount: 200, approval: "rejected", transport: "one_way", transport_arranged: true }).state).toBe("problem");
     // an imported archive lesson: an amount from last year's sheet, no request behind it — a record, not «ממתין»
     expect(pay({ pay_amount: 300, transport: "none", approval: "none" })).toMatchObject({ state: "na", note: "מגיליון המעקב של אשתקד" });
+  });
+
+  it("v25: the transport's state, in a word, and the rule the dot and the next step share", () => {
+    expect(transportState({ transport: "none", transport_arranged: false })).toBe("none");
+    expect(transportState({ transport: "one_way", transport_arranged: false })).toBe("requested");
+    expect(transportState({ transport: "round_trip", transport_arranged: true })).toBe("arranged");
+    expect(TRANSPORT_STATE_LABEL).toEqual({ none: "בלי הסעה", requested: "התבקשה", arranged: "סודרה" });
+    const settled = (over: Partial<Lesson>) => payStageSettled(lesson(over));
+    expect(settled({})).toBe(true);
+    expect(settled({ pay_amount: 200, approval: "pending" })).toBe(false);
+    expect(settled({ pay_amount: 200, approval: "rejected" })).toBe(false);
+    expect(settled({ pay_amount: 200, approval: "approved" })).toBe(true);
+    expect(settled({ pay_amount: 200, approval: "none" })).toBe(true); // last year's record
+    expect(settled({ transport: "one_way" })).toBe(false);
+    expect(settled({ transport: "one_way", transport_arranged: true })).toBe(true);
+    expect(settled({ pay_amount: 200, approval: "approved", transport: "one_way" })).toBe(false);
+  });
+
+  it("v25: the tracking table's words for both parts", () => {
+    const text = (over: Partial<Lesson>) => requestStatusText(lesson(over));
+    expect(text({})).toBe("לא התבקשו");
+    expect(text({ pay_amount: 1500, approval: "pending", transport: "round_trip" })).toBe("1,500 ₪ · ממתין לאישור · הלוך ושוב · התבקשה");
+    expect(text({ transport: "one_way", transport_arranged: true })).toBe("בלי תשלום · הלוך · סודרה");
+    expect(text({ pay_amount: 200, approval: "approved", paid_at: "2026-11-01T10:00:00Z" })).toBe("200 ₪ · אושר · שולם · בלי הסעה");
   });
 
   it("the message: waits for the request, sent, and «לעדכן את המרצה» above all", () => {
@@ -91,7 +126,10 @@ describe("the next step of a closed lesson («המרצים שלי»)", () => {
   const sent = { confirm_sent_at: "2026-11-01T10:00:00Z" };
   it("a request to settle first, then the speaker to tell again, the message, an escort, the sources", () => {
     expect(nextLessonStep(lesson({ approval: "pending", pay_amount: 1, needs_reconfirm: true, ...sent }))).toBe("payment");
-    expect(nextLessonStep(lesson({ approval: "rejected", transport: "one_way" }))).toBe("payment");
+    expect(nextLessonStep(lesson({ approval: "rejected", pay_amount: 1, transport: "one_way", transport_arranged: true }))).toBe("payment");
+    // v25: a transport not yet arranged keeps the step at «תשלום/הסעה» (logistics'); arranged, the next one
+    expect(nextLessonStep(lesson({ transport: "one_way" }))).toBe("payment");
+    expect(nextLessonStep(lesson({ transport: "one_way", transport_arranged: true }))).toBe("send");
     expect(nextLessonStep(lesson({ needs_reconfirm: true, ...sent }))).toBe("reconfirm");
     expect(nextLessonStep(lesson({ approval: "approved", pay_amount: 1 }))).toBe("send");
     expect(nextLessonStep(lesson({ ...sent }))).toBe("escort");

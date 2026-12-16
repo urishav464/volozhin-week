@@ -110,8 +110,17 @@ export type LessonState = "draft" | "closed" | "cancelled";
 export type SourcesKind = "pending" | "sheet" | "presentation" | "sheet_presentation" | "sheet_video" | "none" | "other";
 /** What was asked for the speaker's travel: nothing, one way, or both ways. */
 export type Transport = "none" | "one_way" | "round_trip";
-/** The instructor's word on the payment/transport request: none asked, waiting, approved, rejected. */
+/**
+ * The word on the PAYMENT (v25 — before, the payment and the transport together): none asked, waiting, approved,
+ * rejected. 'pending' only with an amount.
+ */
 export type Approval = "none" | "pending" | "approved" | "rejected";
+/**
+ * v25: a transport's own state, with no approval step — none asked; «התבקשה» (requested: a kind, not arranged);
+ * «סודרה» (arranged: logistics set a driver and a time). Derived from `transport` and `transport_arranged`
+ * (transportState, src/domain/stages.ts).
+ */
+export type TransportState = "none" | "requested" | "arranged";
 export type PrintWhen = "none" | "before" | "same_day";
 
 /** One lesson — or a shaped cell with no speaker yet (a draft). Every output is derived from these. */
@@ -128,13 +137,20 @@ export interface Lesson {
   audience: string | null;
   teach_min: number | null;
   parallel_reason: string | null;
-  // ---- payment and transport (milestone 3): what the handler asked, and the instructor's word
+  // ---- payment and transport (milestone 3): what the handler asked, and the word on the payment
   /** Whole shekels; null = none asked (a volunteer, or not decided) — never a default. */
   pay_amount: number | null;
   transport: Transport;
+  /**
+   * v25: «סודרה» — logistics set the transport's driver and time (set_transport_driver). The state is the lesson's,
+   * in the Week for every member; the driver, the phone and the pickup stay in transport_details. Never true with
+   * transport 'none'.
+   */
+  transport_arranged: boolean;
+  /** The payment's (v25: the payment's alone). */
   approval: Approval;
   approval_note: string | null;
-  /** The global admin who decided (members.id), and when. */
+  /** Who decided the payment (members.id), and when. */
   approved_by: number | null;
   approved_at: string | null;
   /** Logistics marked the approved payment paid. */
@@ -169,6 +185,7 @@ export interface Lesson {
 export const LESSON_STAGE_DEFAULTS = {
   pay_amount: null,
   transport: "none",
+  transport_arranged: false,
   approval: "none",
   approval_note: null,
   approved_by: null,
@@ -191,7 +208,8 @@ export const LESSON_STAGE_DEFAULTS = {
  * Pickup and driver — personal data: transport_details, reached only through
  * the port's transport calls (app.may_see_transport), never in a Week or Realtime.
  * (v18's `pickup_min`, the pickup time in the day's minutes, comes only with the
- * transports read — LessonTransport, src/data/commands.ts.)
+ * transports read — LessonTransport, src/data/commands.ts.) `arranged` is the
+ * lesson's own state (v25: lessons.transport_arranged), read beside the row.
  */
 export interface TransportDetails {
   pickup_address: string | null;

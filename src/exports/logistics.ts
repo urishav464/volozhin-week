@@ -1,11 +1,11 @@
 // «לוגיסטיקה» (/logistics, milestone 5ב-2): the four lists the logistics team
 // works from, each pure and from a loaded Week — the screen, the printed A4 and
 // the xlsx/CSV are this one list (src/screens/logistics/LogisticsScreen.tsx):
-//   הסעות      the closed lessons whose transport the instructor approved, in grid
-//              order, with what get_transports_for returned (pickup, driver,
-//              «סודר») — the pickup address and the driver's phone only when
-//              «כולל כתובות וטלפונים» is on; v18's read also lists the requests
-//              that still wait for the instructor: this list leaves them out;
+//   הסעות      the closed lessons that ask for a transport (v25: requested or
+//              arranged — no approval; v18–v24 the approved ones alone), in grid
+//              order, each with its state and what get_transports_for returned
+//              (pickup, driver) — the pickup address and the driver's phone only
+//              when «כולל כתובות וטלפונים» is on;
 //   תשלומים    the closed lessons with an approved amount, «שולם» or not, and
 //              the totals;
 //   ספרים      מכריכה לכריכה's groups — one book each for the whole week, its
@@ -13,11 +13,14 @@
 //   הדפסות     the lessons whose sources are printed ahead or on the day, by
 //              that and by day: «מרצה – כותרת», the files and their pages.
 // v20 «הסעות וצוות» (transportStaffTable): the week by day — the staff's shifts
-// and the approved transports at their times, a pickup before 06:30 in the
-// night of the day before (the staff's clock), a round trip's way back at the
-// teaching's end; the address and the driver's phone only with «כולל כתובות
-// וטלפונים». The logistics side's alone: /print/rota, every member's, never
-// has a transport.
+// and the transports at their times, a pickup before 06:30 in the night of the
+// day before (the staff's clock), a round trip's way back at the teaching's
+// end; the address and the driver's phone only with «כולל כתובות וטלפונים».
+// v25 «לוח ההסעות» (transportScheduleByDay / transportScheduleByDriver): every
+// leg of every transport asked, by day and time — or by driver, the arranged
+// ones under their driver and the requested ones last («טרם סודרה»); the same
+// opt-in. The logistics side's alone: /print/rota, every member's, never has a
+// transport.
 // Nothing here fills in a number nobody entered: no amounts, no books, and the
 // copies are what logistics saved — the book order's «הצעה» (signed up +
 // leaders: suggestedCopies, src/domain/kk.ts) fills the screen's field only on
@@ -30,7 +33,7 @@ import { groupName, LEADER_KIND_LABEL, leaderName, leadersOf } from "../domain/k
 import { teachMinutes } from "../domain/message";
 import { displayName } from "../domain/names";
 import { typedPickupMin } from "../domain/pickup";
-import { PRINT_WHEN_LABEL, TRANSPORT_LABEL } from "../domain/stages";
+import { PRINT_WHEN_LABEL, TRANSPORT_LABEL, TRANSPORT_STATE_LABEL, transportState } from "../domain/stages";
 import { DAY_NAMES, type Day, DAYS, fmt, fmtRange, LRM, nightLabel } from "../domain/time";
 import type { Lesson, SourceFile, TransportDetails, Week } from "../domain/types";
 import { staffInOrder, staffWho } from "./rota";
@@ -69,28 +72,27 @@ export interface TransportRow extends When {
   title: string;
   /** «הלוך», «הלוך ושוב». */
   legs: string;
+  /** v25: «התבקשה» or «סודרה» — the lesson's own (the Week says it, whatever the read). */
+  state: "requested" | "arranged";
   /** What get_transports_for returned for it; null: nothing came back (not the caller's to see). */
   details: TransportDetails | null;
 }
 
-/** Is this lesson's transport one the logistics team arranges: closed, asked for, approved. */
-export function approvedTransport(l: Lesson): boolean {
-  return l.state === "closed" && l.kind === "lesson" && l.transport !== "none" && l.approval === "approved";
+/** Is this lesson's transport one the logistics team arranges: closed, a lesson, a transport asked (v25: no approval). */
+export function askedTransport(l: Lesson): boolean {
+  return l.state === "closed" && l.kind === "lesson" && l.transport !== "none";
 }
 
 /**
- * «הסעות» shows APPROVED transports only: the Week's lessons decide the rows (approvedTransport), and of the read
- * (v18: pending requests too, each with its `approval` and `pickup_min`) only an approved row gives its details — the
- * five fields, as before.
+ * «הסעות» (v25): every transport asked — requested or arranged; the Week's lessons decide the rows (askedTransport) and
+ * their state, the read gives each its details — the five fields.
  */
 export function transportRows(week: Week, details: readonly LessonTransport[] | null): TransportRow[] {
   const by = new Map<number, TransportDetails>(
-    (details ?? [])
-      .filter((d) => d.approval === "approved")
-      .map(({ lesson_id, pickup_address, pickup_time, driver_name, driver_phone, arranged }) => [lesson_id, { pickup_address, pickup_time, driver_name, driver_phone, arranged }]),
+    (details ?? []).map(({ lesson_id, pickup_address, pickup_time, driver_name, driver_phone, arranged }) => [lesson_id, { pickup_address, pickup_time, driver_name, driver_phone, arranged }]),
   );
   return week.lessons
-    .filter(approvedTransport)
+    .filter(askedTransport)
     .sort(gridOrder(week))
     .map((l) => ({
       lesson: l,
@@ -99,16 +101,18 @@ export function transportRows(week: Week, details: readonly LessonTransport[] | 
       speaker: speakersOf(week, l.id),
       title: l.title ?? "TBD",
       legs: TRANSPORT_LABEL[l.transport],
+      state: transportState(l) === "arranged" ? ("arranged" as const) : ("requested" as const),
       details: by.get(l.id) ?? null,
     }));
 }
 
 /**
  * The transports' table. `personal`: «כולל כתובות וטלפונים» — the pickup address after the pickup time and the
- * driver's phone after the driver; off, neither column exists. The driver's name and «סודר» are the list itself.
+ * driver's phone after the driver; off, neither column exists. The driver's name and the state (v25: «התבקשה» /
+ * «סודרה») are the list itself.
  */
 export function transportTable(rows: TransportRow[], editionLabel: string, personal: boolean): Table {
-  const headers = ["יום ושעה", "מרצה", "כותרת", "הסעה", "שעת איסוף", ...(personal ? ["כתובת איסוף"] : []), "נהג/ת", ...(personal ? ["טלפון הנהג/ת"] : []), "סודר"];
+  const headers = ["יום ושעה", "מרצה", "כותרת", "הסעה", "שעת איסוף", ...(personal ? ["כתובת איסוף"] : []), "נהג/ת", ...(personal ? ["טלפון הנהג/ת"] : []), "מצב"];
   const widths = [20, 24, 26, 12, 16, ...(personal ? [28] : []), 18, ...(personal ? [18] : []), 10];
   return {
     name: `הסעות ${editionLabel}`,
@@ -117,6 +121,8 @@ export function transportTable(rows: TransportRow[], editionLabel: string, perso
     landscape: true,
     rows: rows.map((r) => {
       const d = r.details;
+      // v25: a driver only once arranged — a name a v24 row kept on a request is not one
+      const driver = r.state === "arranged" ? d : null;
       return [
         whenCell(r),
         r.speaker,
@@ -124,9 +130,9 @@ export function transportTable(rows: TransportRow[], editionLabel: string, perso
         r.legs,
         d?.pickup_time ?? "",
         ...(personal ? [d?.pickup_address ?? ""] : []),
-        d?.driver_name ?? "",
-        ...(personal ? [phoneCell(d?.driver_phone ?? undefined)] : []),
-        d == null ? "" : d.arranged ? "סודר" : "טרם סודר",
+        driver?.driver_name ?? "",
+        ...(personal ? [phoneCell(driver?.driver_phone ?? undefined)] : []),
+        TRANSPORT_STATE_LABEL[r.state],
       ];
     }),
   };
@@ -137,24 +143,21 @@ export function transportTable(rows: TransportRow[], editionLabel: string, perso
 /**
  * v20: the legs of the transports the read returned — only what app.may_see_transport let this viewer read: the way
  * there at the pickup (its minute as every logistics view reads it, typedPickupMin; null when no time is typed) and, for
- * «הלוך ושוב», the way back at the teaching's end (app.teach_end). The APPROVED ones (the print's); `pending` adds the
- * requests that still wait for the decision (the staff's schedule on screen, as the board shows them). In grid order.
- * For the logistics side only.
+ * «הלוך ושוב», the way back at the teaching's end (app.teach_end). v25: every transport asked, each with its state
+ * («התבקשה» / «סודרה», the lesson's). In grid order. For the logistics side only.
  */
 export function transportLegs(
   week: Pick<Week, "lessons" | "lessonSpeakers" | "speakers" | "rooms" | "edition">,
   details: readonly LessonTransport[] | null,
-  opts: { pending?: boolean } = {},
 ): TransportLeg[] {
-  const by = new Map((details ?? []).filter((d) => d.approval === "approved" || (opts.pending && d.approval === "pending")).map((d) => [d.lesson_id, d]));
+  const by = new Map((details ?? []).map((d) => [d.lesson_id, d]));
   const lessonMinutes = week.edition.settings?.lesson_minutes;
-  const asked = (l: Lesson) => l.state === "closed" && l.kind === "lesson" && l.transport !== "none" && (l.approval === "approved" || (opts.pending === true && l.approval === "pending"));
   return week.lessons
-    .filter((l) => asked(l) && by.has(l.id))
+    .filter((l) => askedTransport(l) && by.has(l.id))
     .sort(gridOrder(week))
     .flatMap((l) => {
       const d = by.get(l.id)!;
-      const state: TransportLeg["state"] = l.approval === "pending" || d.approval === "pending" ? "pending" : d.arranged ? "arranged" : "approved";
+      const state: TransportLeg["state"] = transportState(l) === "arranged" ? "arranged" : "requested";
       const there: TransportLeg = { lessonId: l.id, leg: "pickup", day: l.day, min: typedPickupMin(l.start_min, d), start: l.start_min, speaker: speakersOf(week, l.id), state };
       return l.transport === "round_trip" ? [there, { ...there, leg: "return" as const, min: l.start_min + teachMinutes(l, lessonMinutes) }] : [there];
     });
@@ -175,10 +178,10 @@ export interface TransportStaffInput {
 
 /**
  * «הסעות וצוות»: the whole week by day, and in each day by time, the staff's shifts («צוות», who, the hours, the note)
- * and the legs of the approved transports («הסעה הלוך» at the pickup, «הסעה חזרה» at the teaching's end; who = the
- * speaker; the lesson, the driver, «סודר»). On the staff's clock: a night hour is the day before it («ליל ראשון–שני»),
- * so a pickup before 06:30 sits with the night staff who could take it. `personal`: the pickup address (the way there)
- * and the driver's phone; off, neither column exists.
+ * and the legs of the transports («הסעה הלוך» at the pickup, «הסעה חזרה» at the teaching's end; who = the speaker; the
+ * lesson, the driver, the state — v25: every transport asked, «התבקשה» or «סודרה»). On the staff's clock: a night hour
+ * is the day before it («ליל ראשון–שני»), so a pickup before 06:30 sits with the night staff who could take it.
+ * `personal`: the pickup address (the way there) and the driver's phone; off, neither column exists.
  */
 export function transportStaffTable({ week, details, rota, personal }: TransportStaffInput): Table {
   type Item = { col: Day; min: number; order: number; row: string[] };
@@ -206,19 +209,108 @@ export function transportStaffTable({ week, details, rota, personal }: Transport
         LEG_LABEL[g.leg],
         g.speaker || "TBD",
         lesson,
-        d.driver_name ?? "",
-        ...(personal ? [g.leg === "pickup" ? (d.pickup_address ?? "") : "", phoneCell(d.driver_phone ?? undefined)] : []),
-        d.arranged ? "סודר" : "טרם סודר",
+        g.state === "arranged" ? (d.driver_name ?? "") : "",
+        ...(personal ? [g.leg === "pickup" ? (d.pickup_address ?? "") : "", g.state === "arranged" ? phoneCell(d.driver_phone ?? undefined) : ""] : []),
+        TRANSPORT_STATE_LABEL[g.state],
       ],
     });
   }
   items.sort((a, b) => a.col - b.col || a.min - b.min || a.order - b.order);
   return {
     name: `הסעות וצוות ${week.edition.label}`,
-    headers: ["יום", "שעה", "מה", "מי", "פרטים", "נהג/ת", ...(personal ? ["כתובת איסוף", "טלפון הנהג/ת"] : []), "סודר"],
+    headers: ["יום", "שעה", "מה", "מי", "פרטים", "נהג/ת", ...(personal ? ["כתובת איסוף", "טלפון הנהג/ת"] : []), "מצב"],
     widths: [16, 14, 12, 24, 40, 18, ...(personal ? [28, 18] : []), 10],
     landscape: true,
     rows: items.map((i) => i.row),
+  };
+}
+
+// ------------------------------------------------------------------ לוח ההסעות (v25)
+
+/** «לוח ההסעות»'s two shapes: every leg by day and time, or by driver. */
+export type ScheduleView = "day" | "driver";
+
+/** The driver column's word for a transport not yet arranged (no driver: it is logistics' to find one). */
+export const NOT_ARRANGED = "טרם סודרה";
+
+interface ScheduleItem {
+  col: Day;
+  min: number;
+  /** «ראשון» / «ליל ראשון–שני» — the staff's clock. */
+  dayText: string;
+  time: string;
+  what: string;
+  speaker: string;
+  lesson: string;
+  state: string;
+  arranged: boolean;
+  driver: string;
+  address: string;
+  phone: string;
+  lessonId: number;
+  leg: TransportLeg["leg"];
+}
+
+function scheduleItems(week: Week, details: readonly LessonTransport[] | null): ScheduleItem[] {
+  const lessons = new Map(week.lessons.map((l) => [l.id, l]));
+  const by = new Map((details ?? []).map((d) => [d.lesson_id, d]));
+  return transportLegs(week, details)
+    .map((g) => {
+      const l = lessons.get(g.lessonId)!;
+      const d = by.get(g.lessonId)!;
+      const at = g.min ?? g.start;
+      const clock = onStaffClock(g.day, at) ?? { day: g.day, min: at };
+      return {
+        col: clock.day,
+        min: clock.min,
+        dayText: nightLabel(clock.day, clock.min) ?? DAY_NAMES[clock.day],
+        time: g.min == null ? "TBD" : `${LRM}${fmt(g.min)}`,
+        what: LEG_LABEL[g.leg],
+        speaker: g.speaker || "TBD",
+        lesson: `${g.leg === "return" ? "מהשיעור של" : "לשיעור של"} ${LRM}${fmt(g.start)}${clock.day !== g.day ? ` (${DAY_NAMES[g.day]})` : ""} · ${l.title ?? "TBD"}`,
+        state: TRANSPORT_STATE_LABEL[g.state],
+        arranged: g.state === "arranged",
+        driver: g.state === "arranged" ? (d.driver_name?.trim() || "TBD") : "",
+        address: g.leg === "pickup" ? (d.pickup_address ?? "") : "",
+        phone: g.state === "arranged" ? phoneCell(d.driver_phone ?? undefined) : "",
+        lessonId: g.lessonId,
+        leg: g.leg,
+      };
+    })
+    .sort((a, b) => a.col - b.col || a.min - b.min || a.lessonId - b.lessonId || (a.leg === "pickup" ? -1 : 1));
+}
+
+/**
+ * v25 «לוח ההסעות», by day: every leg of every transport asked the caller may read (the read's), on the staff's clock —
+ * the day (a pickup before 06:30 in the night before), the time (TBD when none is typed), the leg, the speaker, the
+ * lesson, the state, the driver; `personal` (the opt-in) adds the pickup address and the driver's phone. Nothing else.
+ */
+export function transportScheduleByDay({ week, details, personal }: { week: Week; details: readonly LessonTransport[] | null; personal: boolean }): Table {
+  return {
+    name: `לוח ההסעות לפי יום ${week.edition.label}`,
+    headers: ["יום", "שעה", "מה", "מרצה", "שיעור", "מצב", "נהג/ת", ...(personal ? ["כתובת איסוף", "טלפון הנהג/ת"] : [])],
+    widths: [16, 12, 12, 24, 36, 10, 20, ...(personal ? [28, 18] : [])],
+    landscape: true,
+    rows: scheduleItems(week, details).map((i) => [i.dayText, i.time, i.what, i.speaker, i.lesson, i.state, i.driver, ...(personal ? [i.address, i.phone] : [])]),
+  };
+}
+
+/**
+ * v25 «לוח ההסעות», by driver: the arranged legs under their driver (by name, then day and time) — a driver's day on one
+ * page —, then every leg not yet arranged under «טרם סודרה». The same columns as by day, the driver first; `personal`
+ * adds the pickup address and the driver's phone.
+ */
+export function transportScheduleByDriver({ week, details, personal }: { week: Week; details: readonly LessonTransport[] | null; personal: boolean }): Table {
+  const items = scheduleItems(week, details);
+  const arranged = items.filter((i) => i.arranged);
+  const waiting = items.filter((i) => !i.arranged);
+  const order = (a: ScheduleItem, b: ScheduleItem) => a.driver.localeCompare(b.driver, "he") || a.col - b.col || a.min - b.min || a.lessonId - b.lessonId;
+  return {
+    name: `לוח ההסעות לפי נהג ${week.edition.label}`,
+    headers: ["נהג/ת", "יום", "שעה", "מה", "מרצה", "שיעור", ...(personal ? ["כתובת איסוף", "טלפון הנהג/ת"] : [])],
+    widths: [20, 16, 12, 12, 24, 36, ...(personal ? [28, 18] : [])],
+    landscape: true,
+    rows: [...arranged.sort(order), ...waiting].map((i) => [i.driver || NOT_ARRANGED, i.dayText, i.time, i.what, i.speaker, i.lesson, ...(personal ? [i.address, i.phone] : [])]),
   };
 }
 

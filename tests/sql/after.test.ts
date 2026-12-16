@@ -167,10 +167,10 @@ describe("after the week", () => {
     await commitAs(A, "select public.propose($1, $2, null, 2, 510, 600, null)", [ed, speaker.s4]);
     lesson.draft = Number(await owner("select id from public.lessons where edition_id = $1 and day = 2 and start_min = 510", [ed]));
     lesson.slot = Number(await commitAs(ED_ADMIN, "select public.add_memorial_slot($1, 0, 780, 795, null)", [ed]));
-    // its transport, approved and arranged; its escort; the edition's links and a tick through one
-    await commitAs(A, "select public.set_payment($1, $2, null, 'round_trip')", [lesson.mon, await lessonVersion(lesson.mon)]);
-    await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.mon, await lessonVersion(lesson.mon)]);
-    await commitAs(A, "select public.set_transport_details($1, $2, '07:15', $3, $4, true)", [lesson.mon, ADDRESS, DRIVER, PHONE]);
+    // its transport, asked and arranged (v25: no approval — logistics, here the global admin, arranges it); its escort;
+    // the edition's links and a tick through one
+    await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [lesson.mon, JSON.stringify({ transport: "round_trip", pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435 })]);
+    await commitAs(ADMIN, "select public.set_transport_driver($1, $2::jsonb)", [lesson.mon, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
     await commitAs(A, "select public.set_escort($1, $2, $3, false, null)", [lesson.mon, await lessonVersion(lesson.mon), trainee]);
     for (const [name, scope, subject] of [["schedule", "schedule", null], ["kk", "kk_signup", null], ["escort", "escort", trainee]] as const) {
       token[name] = String(((await commitAs(ED_ADMIN, "select public.issue_link($1, $2, $3)", [ed, scope, subject])) as { token: string }).token);
@@ -181,9 +181,7 @@ describe("after the week", () => {
     await commitAs(ED_ADMIN, "select public.kk_place($1, $2)", [group, trainee]);
     // another live real edition: a transport and a link of its own (a purge of ed never touches them)
     lesson.other = await closedLesson(OTHER, other, speaker.s5, 1, 510, 600);
-    await commitAs(OTHER, "select public.set_payment($1, $2, null, 'one_way')", [lesson.other, await lessonVersion(lesson.other)]);
-    await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.other, await lessonVersion(lesson.other)]);
-    await commitAs(OTHER, "select public.set_transport_details($1, $2, null, null, null, false)", [lesson.other, ADDRESS]);
+    await commitAs(OTHER, "select public.set_transport_request($1, $2::jsonb)", [lesson.other, JSON.stringify({ transport: "one_way", pickup_address: ADDRESS })]);
     await commitAs(ADMIN, "select public.issue_link($1, 'schedule')", [other]);
     // last year's review of s1 (archived), and a practice week's (never read across the years)
     lesson.old = await pastLesson(old, speaker.s1, "שיעור בשנה הקודמת");

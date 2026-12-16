@@ -3,8 +3,8 @@
 // who introduces the speaker, «משהו שחשוב לדעת»; the speaker's phone only from
 // W−7 (public.escort_view decides — the page shows what came); the driver once
 // the transport is arranged; the four ticks; and, for a lesson whose transport
-// was approved, a pickup address the escort may send — write-only, never shown
-// back. Phone first: one card per lesson. v20: the escort opens the lesson's
+// is asked and not yet arranged (v25), a pickup address the escort may send —
+// write-only, never shown back. Phone first: one card per lesson. v20: the escort opens the lesson's
 // presentation in the hall — escort_view says its state alone (`presentation`),
 // and the card says where the file is on the hall's computer: the day's folder
 // and the name's start, from the day, the start and the room by `entryPrefix`,
@@ -322,7 +322,7 @@ function Pickup({ lesson: l, port, token, onLost }: { lesson: EscortLesson; port
         כתובת איסוף למרצה
       </label>
       <p id={`${id}-hint`} className="text-xs text-ink-soft">
-        ההסעה אושרה. אם {byGender(g, "המרצה מסר לך מאיפה לאסוף אותו", "המרצה מסרה לך מאיפה לאסוף אותה", "המרצה מסר/ה לך מאיפה לאסוף אותו/ה")}, כותבים
+        התבקשה הסעה. אם {byGender(g, "המרצה מסר לך מאיפה לאסוף אותו", "המרצה מסרה לך מאיפה לאסוף אותה", "המרצה מסר/ה לך מאיפה לאסוף אותו/ה")}, כותבים
         כאן. הכתובת עוברת לצוות, ולא מוצגת בדף הזה שוב.
       </p>
       <input

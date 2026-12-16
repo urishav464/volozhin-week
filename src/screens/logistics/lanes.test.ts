@@ -1,16 +1,16 @@
 // The transport board's lane model (the reset, phase 3): which lessons get a lane, the outbound leg (a bar, clamped at
 // 06:30; a marker when the pickup is unknown; the time typed over a stale pickup_min), the return marker of a round trip
 // at the teaching's end with no length,
-// the three states, the staff shifts of the day (a member, a typed name, a cohort's staff), and a day with nothing; and
+// the two states (v25: «התבקשה», «סודרה» — the lesson's), the order by pickup time, the staff shifts of the day (a member, a typed name, a cohort's staff), and a day with nothing; and
 // (v20) who could drive: the staff on shift during the trip — a pickup before 06:30 against the night before — and the
-// cohorts that can drive and are on campus in the pickup's shift, with what a pick writes.
+// cohorts that can drive and are on campus in the pickup's shift, with what a pick writes; (v25) the arrangement form's patch.
 import { describe, expect, it } from "vitest";
 import type { LessonTransport } from "../../data/commands";
 import type { RotaCohort, RotaStaffShift } from "../../data/rota";
 import type { Day } from "../../domain/time";
 import { type Approach, LESSON_STAGE_DEFAULTS, type Lesson, type LessonSpeaker, type Speaker, type Week } from "../../domain/types";
 import {
-  AXIS, AXIS_TICKS, axisPercent, boardCounts, boardDayParam, boardPickupMin, cohortDriverText, defaultBoardDay, driveCohorts, driverPatch, driverSuggestions, lanesPerDay, onBoard,
+  AXIS, AXIS_TICKS, axisPercent, boardCounts, boardDayParam, boardPickupMin, cohortDriverText, defaultBoardDay, driveCohorts, arrangePatch, driverSuggestions, lanesPerDay, onBoard,
   outboundOf, pickupText, teachEndOf, transportLanes, tripPieces,
 } from "./lanes";
 
@@ -21,11 +21,11 @@ const speaker = (id: number, title: string | null = null): Speaker => ({
 
 const lesson = (id: number, extra: Partial<Lesson> = {}): Lesson => ({
   id, kind: "lesson", state: "closed", day: 0, start_min: 510, end_min: 600, room_id: 1, title: `שיעור לדוגמה ${id}`, category_id: null, audience: null,
-  teach_min: null, parallel_reason: null, ...LESSON_STAGE_DEFAULTS, transport: "one_way", approval: "approved", version: 1, updated_by: null, ...extra,
+  teach_min: null, parallel_reason: null, ...LESSON_STAGE_DEFAULTS, transport: "one_way", version: 1, updated_by: null, ...extra,
 });
 
 const transport = (lesson_id: number, extra: Partial<LessonTransport> = {}): LessonTransport => ({
-  lesson_id, pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false, approval: "approved", pickup_min: null, ...extra,
+  lesson_id, pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null, ...extra,
 });
 
 const shift = (id: number, day: Day, start: number, end: number, extra: Partial<RotaStaffShift> = {}): RotaStaffShift => ({
@@ -53,22 +53,33 @@ function weekOf(lessons: Lesson[], links: [number, number, number | null][] = []
 }
 
 describe("which lessons get a lane", () => {
-  it("closed lessons that asked for a transport and wait for the decision or were approved — by start, then id, of that day only", () => {
+  it("closed lessons that asked for a transport, whatever their payment (v25) — by start, then id, of that day only, when no pickup time is known", () => {
     const w = weekOf([
       lesson(1, { start_min: 870, end_min: 960 }),
-      lesson(2, { start_min: 510, approval: "pending" }),
+      lesson(2, { start_min: 510, pay_amount: 300, approval: "pending" }),
       lesson(3, { start_min: 510 }),
       lesson(4, { state: "draft" }),
       lesson(5, { kind: "memorial", start_min: 780, end_min: 795 }),
-      lesson(6, { transport: "none", approval: "approved" }),
-      lesson(7, { approval: "rejected" }),
-      lesson(8, { approval: "none", transport: "none" }),
+      lesson(6, { transport: "none", pay_amount: 300, approval: "approved" }),
+      lesson(7, { start_min: 690, end_min: 780, pay_amount: 300, approval: "rejected" }), // the payment's refusal: the transport stands
+      lesson(8, { transport: "none" }),
       lesson(9, { day: 1 }),
     ]);
-    expect(transportLanes(w, null, null, 0).transports.map((t) => t.lesson.id)).toEqual([2, 3, 1]);
+    expect(transportLanes(w, null, null, 0).transports.map((t) => t.lesson.id)).toEqual([2, 3, 7, 1]);
     expect(transportLanes(w, null, null, 1).transports.map((t) => t.lesson.id)).toEqual([9]);
-    expect(w.lessons.filter(onBoard).map((l) => l.id)).toEqual([1, 2, 3, 9]);
-    expect(lanesPerDay(w)).toEqual({ 0: 3, 1: 1, 2: 0, 3: 0, 4: 0 });
+    expect(w.lessons.filter(onBoard).map((l) => l.id)).toEqual([1, 2, 3, 7, 9]);
+    expect(lanesPerDay(w)).toEqual({ 0: 4, 1: 1, 2: 0, 3: 0, 4: 0 });
+  });
+
+  it("v25: by pickup time — the lesson's start standing in for one not known; then by start, then id", () => {
+    const w = weekOf([
+      lesson(1, { start_min: 510 }), // pickup 07:50
+      lesson(2, { start_min: 600, end_min: 690 }), // pickup 06:10 — earliest
+      lesson(3, { start_min: 690, end_min: 780 }), // no pickup: at its start
+      lesson(4, { start_min: 480, end_min: 510 }), // pickup 07:50 too — the earlier start first
+    ]);
+    const read = [transport(1, { pickup_time: "07:50", pickup_min: 470 }), transport(2, { pickup_time: "06:10", pickup_min: 370 }), transport(4, { pickup_time: "07:50", pickup_min: 470 })];
+    expect(transportLanes(w, read, null, 0).transports.map((t) => t.lesson.id)).toEqual([2, 4, 1, 3]);
   });
 
   it("a day with nothing: no lanes, no shifts — with or without a read and a rota", () => {
@@ -106,8 +117,8 @@ describe("the outbound leg", () => {
     expect(outboundOf(510, 370)).toEqual({ kind: "bar", from: 390, to: 510, clamped: true }); // 06:10
     expect(outboundOf(510, 0)).toEqual({ kind: "bar", from: AXIS.start, to: 510, clamped: true }); // midnight before the day
     expect(outboundOf(1470, 1420)).toEqual({ kind: "bar", from: 1420, to: 1470, clamped: false }); // 23:40 before a 00:30 lesson
-    const w = weekOf([lesson(1, { approval: "pending", transport: "round_trip" })]);
-    expect(transportLanes(w, [transport(1, { approval: "pending", pickup_time: "06:10", pickup_min: 370 })], null, 0).transports[0].outbound).toEqual({ kind: "bar", from: 390, to: 510, clamped: true });
+    const w = weekOf([lesson(1, { transport: "round_trip" })]);
+    expect(transportLanes(w, [transport(1, { pickup_time: "06:10", pickup_min: 370 })], null, 0).transports[0].outbound).toEqual({ kind: "bar", from: 390, to: 510, clamped: true });
   });
 
   it("a pickup at or after the start (typed so): a marker at the pickup, never a bar backwards", () => {
@@ -132,7 +143,7 @@ describe("the outbound leg", () => {
   // minute left behind
   it("a pickup_min that is not the time typed (changed since by the old form) gives way to the time; words or a cleared time leave nothing", () => {
     const wed = lesson(1, { start_min: 600, end_min: 690 });
-    // (a) approved, «08:45» / 525, then 07:30 typed in the old form: 07:30 in the list and the bar from it
+    // (a) «08:45» / 525, then 07:30 typed in the old form: 07:30 in the list and the bar from it
     const moved = transport(1, { pickup_time: "07:30", pickup_min: 525 });
     expect(boardPickupMin(600, moved)).toBe(450);
     expect(pickupText({ lesson: wed, details: moved })).toEqual({ time: "07:30", early: false, words: null });
@@ -144,9 +155,9 @@ describe("the outbound leg", () => {
     const cleared = transport(1, { pickup_time: null, pickup_min: 525 });
     expect(pickupText({ lesson: wed, details: cleared })).toEqual({ time: null, early: false, words: null });
     expect(transportLanes(weekOf([wed]), [cleared], null, 0).transports[0].outbound).toEqual({ kind: "marker", at: 600, known: false });
-    // (b) pending, «06:10» / 370 (clamped), then 07:00: no longer early, no longer clamped
-    const mon = lesson(1, { approval: "pending", transport: "round_trip" });
-    const later = transport(1, { approval: "pending", pickup_time: "07:00", pickup_min: 370 });
+    // (b) a round trip, «06:10» / 370 (clamped), then 07:00: no longer early, no longer clamped
+    const mon = lesson(1, { transport: "round_trip" });
+    const later = transport(1, { pickup_time: "07:00", pickup_min: 370 });
     expect(pickupText({ lesson: mon, details: later })).toEqual({ time: "07:00", early: false, words: null });
     expect(transportLanes(weekOf([mon]), [later], null, 0).transports[0].outbound).toEqual({ kind: "bar", from: 420, to: 510, clamped: false });
     // the same minute of the clock: pickup_min kept — it holds the request's choice of the night after the day
@@ -185,36 +196,35 @@ describe("the return of a round trip", () => {
 });
 
 describe("the states", () => {
-  it("pending (whatever an old row says), approved, arranged (approved and «סודר»)", () => {
+  it("v25: «התבקשה» or «סודרה» — the lesson's own (the Week), whatever the read says or whether it came at all", () => {
     const w = weekOf([
-      lesson(1, { approval: "pending" }),
-      lesson(2, { start_min: 600, end_min: 690 }),
+      lesson(1, { pay_amount: 300, approval: "pending" }),
+      lesson(2, { start_min: 600, end_min: 690, transport_arranged: true }),
       lesson(3, { start_min: 690, end_min: 780 }),
-      lesson(4, { start_min: 870, end_min: 960 }),
+      lesson(4, { start_min: 870, end_min: 960, transport_arranged: true }),
     ]);
-    const read = [transport(1, { approval: "pending", arranged: true }), transport(2, { arranged: true, driver_name: "נהג/ת לדוגמה" }), transport(3)];
+    const read = [transport(1, { arranged: true, state: "arranged" }), transport(2, { arranged: true, state: "arranged", driver_name: "נהג/ת לדוגמה" }), transport(3)];
     expect(transportLanes(w, read, null, 0).transports.map((t) => [t.lesson.id, t.state])).toEqual([
-      [1, "pending"],
+      [1, "requested"], // a read that says otherwise: the lesson decides
       [2, "arranged"],
-      [3, "approved"],
-      [4, "approved"], // not in the read (not the viewer's to see): approved, no details
+      [3, "requested"],
+      [4, "arranged"], // not in the read: still arranged, no details
     ]);
-    expect(transportLanes(w, null, null, 0).transports.map((t) => t.state)).toEqual(["pending", "approved", "approved", "approved"]);
+    expect(transportLanes(w, null, null, 0).transports.map((t) => t.state)).toEqual(["requested", "arranged", "requested", "arranged"]);
   });
 
-  it("the counts, the whole week: pending · approved (arranged among them) · arranged", () => {
+  it("the counts, the whole week, from the Week alone: requested · arranged", () => {
     const w = weekOf([
-      lesson(1, { approval: "pending" }),
-      lesson(2, { day: 1 }),
+      lesson(1, { pay_amount: 300, approval: "pending" }),
+      lesson(2, { day: 1, transport_arranged: true }),
       lesson(3, { day: 2 }),
-      lesson(4, { day: 3, approval: "pending" }),
-      lesson(5, { approval: "rejected" }),
+      lesson(4, { day: 3, transport_arranged: true }),
+      lesson(5, { pay_amount: 300, approval: "rejected" }),
       lesson(6, { transport: "none" }),
+      lesson(7, { state: "draft" }),
     ]);
-    const read = [transport(1, { approval: "pending", arranged: true }), transport(2, { arranged: true }), transport(3), transport(4, { approval: "pending" })];
-    expect(boardCounts(w, read)).toEqual({ pending: 2, approved: 2, arranged: 1 });
-    expect(boardCounts(w, null)).toEqual({ pending: 2, approved: 2, arranged: 0 });
-    expect(boardCounts(weekOf([]), [])).toEqual({ pending: 0, approved: 0, arranged: 0 });
+    expect(boardCounts(w)).toEqual({ requested: 3, arranged: 2 });
+    expect(boardCounts(weekOf([]))).toEqual({ requested: 0, arranged: 0 });
   });
 });
 
@@ -324,7 +334,7 @@ describe("the day the board opens on", () => {
   });
 
   it("today's column while the week is on; else the first day with a transport; else Sunday", () => {
-    const w = weekOf([lesson(1, { day: 2 }), lesson(2, { day: 3, approval: "pending" })]);
+    const w = weekOf([lesson(1, { day: 2 }), lesson(2, { day: 3, transport_arranged: true })]);
     expect(defaultBoardDay(w, "2027-02-14T08:00:00Z")).toBe(2); // no date: the first day with a lane
     expect(defaultBoardDay(weekOf([]), "2027-02-14T08:00:00Z")).toBe(0);
     const dated = { ...w, edition: { ...w.edition, start_date: "2027-02-14" } };
@@ -334,21 +344,37 @@ describe("the day the board opens on", () => {
   });
 });
 
-describe("the driver form's patch", () => {
-  const loaded = { driver_name: "נהג/ת לדוגמה", driver_phone: null, arranged: false };
+describe("v25: the arrangement form's patch («סידור ההסעה»)", () => {
+  const requested = { driver_name: null, driver_phone: null, pickup_time: "07:15", pickup_min: 435, arranged: false };
+  const arranged = { driver_name: "נהג/ת לדוגמה", driver_phone: null, pickup_time: "07:15", pickup_min: 435, arranged: true };
 
-  it("only the keys that changed; a text trimmed, empty → null", () => {
-    expect(driverPatch(loaded, { name: "נהג/ת לדוגמה", phone: "", arranged: false })).toEqual({});
-    expect(driverPatch(loaded, { name: " נהג/ת לדוגמה ", phone: "  ", arranged: true })).toEqual({ arranged: true });
-    expect(driverPatch(loaded, { name: "", phone: "0000000001", arranged: false })).toEqual({ driver_name: null, driver_phone: "0000000001" });
-    expect(driverPatch({ driver_name: null, driver_phone: "0000000001", arranged: true }, { name: "נהג/ת ב׳ לדוגמה", phone: "0000000001", arranged: false })).toEqual({
-      driver_name: "נהג/ת ב׳ לדוגמה",
-      arranged: false,
+  it("a driver's name and a time are needed — the form says which is missing, nothing is sent", () => {
+    expect(arrangePatch(requested, { name: "  ", phone: "", time: "07:15" }, 510)).toEqual({ patch: {}, missing: "name" });
+    expect(arrangePatch(requested, { name: "נהג/ת לדוגמה", phone: "", time: "" }, 510)).toEqual({ patch: {}, missing: "time" });
+    expect(arrangePatch(requested, { name: "נהג/ת לדוגמה", phone: "", time: "25:00" }, 510)).toEqual({ patch: {}, missing: "time" });
+  });
+
+  it("arranging a requested row: arranged, the name, the time and its minute always — the phone only when typed", () => {
+    expect(arrangePatch(requested, { name: " נהג/ת לדוגמה ", phone: "  ", time: "07:15" }, 510)).toEqual({
+      patch: { driver_name: "נהג/ת לדוגמה", pickup_time: "07:15", pickup_min: 435, arranged: true },
+      missing: null,
     });
+    expect(arrangePatch({ ...requested, pickup_time: null, pickup_min: null }, { name: "נהג/ת לדוגמה", phone: "555 0100 25", time: "00:10" }, 1470).patch).toEqual({
+      driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100 25", pickup_time: "00:10", pickup_min: 1450, arranged: true,
+    });
+  });
+
+  it("an arranged row edited: only what differs — nothing changed, nothing sent", () => {
+    expect(arrangePatch(arranged, { name: "נהג/ת לדוגמה", phone: "", time: "07:15" }, 510)).toEqual({ patch: {}, missing: null });
+    expect(arrangePatch(arranged, { name: "נהג/ת ב׳ לדוגמה", phone: "", time: "07:15" }, 510).patch).toEqual({ driver_name: "נהג/ת ב׳ לדוגמה" });
+    expect(arrangePatch(arranged, { name: "נהג/ת לדוגמה", phone: "", time: "07:30" }, 510).patch).toEqual({ pickup_time: "07:30", pickup_min: 450 });
+    expect(arrangePatch({ ...arranged, driver_phone: "555 0100 25" }, { name: "נהג/ת לדוגמה", phone: "", time: "07:15" }, 510).patch).toEqual({ driver_phone: null });
+    // a time typed as the same clock but a minute left behind by an older screen: written whole
+    expect(arrangePatch({ ...arranged, pickup_min: 525 }, { name: "נהג/ת לדוגמה", phone: "", time: "07:15" }, 510).patch).toEqual({ pickup_time: "07:15", pickup_min: 435 });
   });
 });
 
-describe("v20: who could drive an approved transport", () => {
+describe("v20: who could drive a transport", () => {
   const cohort = (id: number, letter: string, extra: Partial<RotaCohort> = {}): RotaCohort => ({
     id, edition_id: 1, letter, name: `מכינה לדוגמה ${letter}`, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: id, ...extra,
   });

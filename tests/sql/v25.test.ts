@@ -32,7 +32,6 @@ const P_L = "practice.logistics@example.org"; // a practice week
 const P_H = "practice.content@example.org";
 const OLD_L = "old.logistics@example.org"; // last year's edition, archived
 const OLD_H = "old.content@example.org";
-const STRANGER = "stranger@example.org";
 // Synthetic: no scanner takes these for a real address, name or phone.
 const ADDRESS = "כתובת איסוף לדוגמה";
 const DRIVER = "נהג/ת לדוגמה";

@@ -7,6 +7,7 @@ import { V19 } from "./scenariosV19";
 import { V20 } from "./scenariosV20";
 import { V21 } from "./scenariosV21";
 import { V22 } from "./scenariosV22";
+import { V25 } from "./scenariosV25";
 
 // Dates and instants relative to now, fixed once for both drivers: the links' rules count from today.
 const NOW = Date.now();
@@ -468,20 +469,20 @@ export const SCENARIOS: Record<string, Step[]> = {
 
   // ------------------------------------------------------------ from placement to arrival (milestone 3)
 
-  "payment and transport: ask, decide, change, ask again": [
+  // v25: the payment alone — 'pending' only with an amount; a transport waits for no decision (its scenarios: V25)
+  "payment: ask, decide, change, ask again — the amount alone (v25)": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
-    { as: "A", pay: [1, 510], amount: 500, transport: "none" }, // a draft: not yet
+    { as: "A", pay: [1, 510], amount: 500 }, // a draft: not yet
     { as: "A", close: "אלפא", at: [1, 510] },
-    { as: "B", pay: [1, 510], amount: 500, transport: "none" }, // not B's speaker
-    { as: "L", pay: [1, 510], amount: 500, transport: "none" }, // logistics asks for nothing
-    { as: "A", pay: [1, 510], amount: 1.5, transport: "none" },
-    { as: "A", pay: [1, 510], amount: 0, transport: "none" },
-    { as: "A", pay: [1, 510], amount: 100001, transport: "none" },
-    { as: "A", pay: [1, 510], amount: 500, transport: "bus" },
-    { as: "A", pay: [1, 510], amount: 500, transport: "none", staleBy: 1 },
-    { as: "A", pay: [1, 510], amount: null, transport: "none" }, // nothing asked, as before: nothing
-    { as: "A", pay: [1, 510], amount: 500, transport: "round_trip" }, // → pending
-    { as: "A", pay: [1, 510], amount: 500, transport: "round_trip" }, // the same again: nothing
+    { as: "B", pay: [1, 510], amount: 500 }, // not B's speaker
+    { as: "L", pay: [1, 510], amount: 500 }, // logistics asks for nothing
+    { as: "A", pay: [1, 510], amount: 1.5 },
+    { as: "A", pay: [1, 510], amount: 0 },
+    { as: "A", pay: [1, 510], amount: 100001 },
+    { as: "A", pay: [1, 510], amount: 500, staleBy: 1 },
+    { as: "A", pay: [1, 510], amount: null, is: "ok" }, // nothing asked, as before: nothing
+    { as: "A", pay: [1, 510], amount: 500, is: "ok" }, // → pending
+    { as: "A", pay: [1, 510], amount: 500, is: "ok" }, // the same again: nothing
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // a content member never decides — their own request least of all
     { as: "admin", decide: [[1, 510]], decision: "maybe", is: "bad_value" },
     { as: "admin", decide: [[1, 510]], decision: "approved", staleBy: 1, is: "stale" }, // changed since the queue was read
@@ -491,20 +492,22 @@ export const SCENARIOS: Record<string, Step[]> = {
     // anything is read, S finds nothing waiting (one decision is enough). The staff's own approvals: «v22 approvals …».
     { as: "E", decide: [[1, 510]], decision: "rejected", is: "forbidden" },
     { as: "S", decide: [[1, 510]], decision: "rejected", is: "stale" },
-    { as: "A", reopen: [1, 510] }, // approved: the instructor's to reopen
-    { as: "A", pay: [1, 510], amount: 400, transport: "round_trip" }, // a change → pending again, the note gone
-    { as: "admin", decide: [[1, 510]], decision: "rejected", note: "לא מאושר (נתון לדוגמה)" },
-    { as: "A", pay: [1, 510], amount: 400, transport: "round_trip" }, // rejected, asked again: pending
+    { as: "A", reopen: [1, 510], is: "approved_locked" }, // approved: the edition's admins' to reopen
+    { as: "A", pay: [1, 510], amount: 400, is: "ok" }, // a change → pending again, the note gone
+    { as: "admin", decide: [[1, 510]], decision: "rejected", note: "לא מאושר (נתון לדוגמה)", is: "ok" },
+    { as: "A", pay: [1, 510], amount: 400, is: "ok" }, // rejected, asked again: pending
     { as: "A", propose: "בטא", cell: [2, 510, 600] },
     { as: "A", close: "בטא", at: [2, 510] },
-    { as: "A", pay: [2, 510], amount: null, transport: "one_way" }, // transport alone
-    { as: "admin", decide: [[2, 510], [1, 510]], decision: "approved", note: "באצווה" }, // a batch
-    { as: "A", pay: [2, 510], amount: 150, transport: "one_way" },
-    { as: "admin", decide: [[1, 510], [2, 510]], decision: "rejected" }, // one is not waiting: the whole batch waits
-    { as: "E", pay: [1, 510], amount: null, transport: "none" }, // the edition's admin may; nothing asked → none
+    // v25: a transport alone waits for no decision — nothing of it is in a batch
+    { as: "A", transportRequest: [2, 510], fields: { transport: "one_way" }, is: "ok" },
+    { as: "admin", decide: [[2, 510], [1, 510]], decision: "approved", note: "באצווה", is: "stale" }, // the transport is no request: the whole batch waits
+    { as: "admin", decide: [[1, 510]], decision: "approved", note: "באצווה", is: "ok" },
+    { as: "A", pay: [2, 510], amount: 150, is: "ok" }, // an amount beside the transport: that waits
+    { as: "admin", decide: [[1, 510], [2, 510]], decision: "rejected", is: "stale" }, // one is not waiting: the whole batch waits
+    { as: "E", pay: [1, 510], amount: null, is: "ok" }, // the edition's admin may; nothing asked → none
     { archive: true },
-    { as: "A", pay: [2, 510], amount: 200, transport: "one_way" },
-    { as: "admin", decide: [[2, 510]], decision: "approved" },
+    { as: "A", pay: [2, 510], amount: 200, is: "archived" },
+    { as: "admin", decide: [[2, 510]], decision: "approved", is: "ok" },
   ],
 
   "the summary message: sent, changed, «לעדכן את המרצה», sent again": [
@@ -522,11 +525,11 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "A", sent: [1, 510] },
     { as: "A", move: [1, 510], to: [1, 510, 600, "כיתה"] }, // another room → flag
     { as: "A", sent: [1, 510, "כיתה"] },
-    { as: "A", pay: [1, 510, "כיתה"], amount: 200, transport: "none" }, // a new amount → flag, and pending
+    { as: "A", pay: [1, 510, "כיתה"], amount: 200 }, // a new amount → flag, and pending
     { as: "A", sent: [1, 510, "כיתה"] }, // waits for the instructor
     { as: "admin", decide: [[1, 510, "כיתה"]], decision: "rejected" },
     { as: "A", sent: [1, 510, "כיתה"] }, // rejected
-    { as: "A", pay: [1, 510, "כיתה"], amount: 200, transport: "none" },
+    { as: "A", pay: [1, 510, "כיתה"], amount: 200 },
     { as: "admin", decide: [[1, 510, "כיתה"]], decision: "approved" },
     { as: "A", sent: [1, 510, "כיתה"] },
     { as: "admin", reopen: [1, 510, "כיתה"] }, // a draft again: its stages start over, the message mark too
@@ -573,96 +576,87 @@ export const SCENARIOS: Record<string, Step[]> = {
   "a reopen starts the stages over: the next speaker's handler inherits nothing; money paid stays": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
-    { as: "A", pay: [1, 510], amount: 700, transport: "round_trip" },
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", time: "07:15" },
+    { as: "A", pay: [1, 510], amount: 700 },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_time: "07:15" }, is: "ok" },
     { as: "A", escort: [1, 510], trainee: "חניכה לדוגמה", selfIntro: true, note: "הערה לדוגמה" },
     { as: "A", sources: [1, 510], kind: "presentation", print: "none", url: "https://example.org/deck", inReader: false },
     { as: "B", readTransport: [1, 510] },
-    { as: "A", reopen: [1, 510] }, // pending, not approved: the handler may — and every stage starts over
-    { as: "admin", decide: [[1, 510]], decision: "approved" }, // nothing waits any more
+    { as: "A", reopen: [1, 510], is: "ok" }, // pending, not approved, not arranged: the handler may — and every stage starts over
+    { as: "admin", decide: [[1, 510]], decision: "approved", is: "stale" }, // nothing waits any more
     { as: "B", propose: "גמא", at: [1, 510] },
     { as: "B", close: "גמא", at: [1, 510] },
     { as: "B", readTransport: [1, 510] }, // the new handler: not the last speaker's pickup
-    { as: "L", readTransport: [1, 510] },
+    { as: "L", readTransport: [1, 510], is: "hidden" },
     { as: "B", sent: [1, 510] }, // nothing asked for this speaker: a first message
     { as: "L", paid: [1, 510], value: true }, // nothing approved for this speaker
-    { as: "B", pay: [1, 510], amount: 900, transport: "one_way" },
+    { as: "B", pay: [1, 510], amount: 900 },
+    { as: "B", transportRequest: [1, 510], fields: { transport: "one_way" }, is: "ok" },
     { as: "admin", decide: [[1, 510]], decision: "approved" },
     { as: "L", paid: [1, 510], value: true },
-    { as: "B", pay: [1, 510], amount: 1000, transport: "one_way" }, // paid: the amount stays what was paid
-    { as: "B", pay: [1, 510], amount: null, transport: "one_way" },
-    { as: "B", pay: [1, 510], amount: 900, transport: "round_trip" }, // the transport may change: pending again, still paid
+    { as: "B", pay: [1, 510], amount: 1000, is: "paid_locked" }, // paid: the amount stays what was paid
+    { as: "B", pay: [1, 510], amount: null, is: "paid_locked" },
+    { as: "B", transportRequest: [1, 510], fields: { transport: "round_trip" }, is: "ok" }, // the transport may change: the payment stays approved and paid
     { as: "B", reopen: [1, 510] }, // paid
-    { as: "admin", reopen: [1, 510] }, // not even the instructor, while it is paid
-    { as: "admin", decide: [[1, 510]], decision: "approved" },
+    { as: "admin", reopen: [1, 510], is: "paid_locked" }, // not even the instructor, while it is paid
     { as: "E", paid: [1, 510], value: false }, // «שולם» undone first …
-    { as: "B", pay: [1, 510], amount: 1000, transport: "round_trip" }, // … then a new amount, back to the instructor
-    { as: "admin", decide: [[1, 510]], decision: "approved" },
-    { as: "B", reopen: [1, 510] }, // approved: the instructor's to reopen
-    { as: "E", reopen: [1, 510] },
-    { as: "admin", decide: [[1, 510]], decision: "rejected" }, // a draft's request is no one's
+    { as: "B", pay: [1, 510], amount: 1000, is: "ok" }, // … then a new amount: it waits again
+    // v25: logistics arrange the transport, whatever the payment — then the handler no longer reopens
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_min: 420, arranged: true }, is: "ok" },
+    { as: "B", reopen: [1, 510], is: "transport_arranged" },
+    { as: "admin", decide: [[1, 510]], decision: "approved", is: "ok" },
+    { as: "B", reopen: [1, 510], is: "approved_locked" }, // approved: the edition's admins' to reopen
+    { as: "E", reopen: [1, 510], is: "ok" }, // the transport and its driver go with the speaker
+    { as: "admin", decide: [[1, 510]], decision: "rejected", is: "stale" }, // a draft's request is no one's
+    { as: "admin", readTransport: [1, 510], is: "seen|addr=-|time=-|drv=-|ph=-|arr=false" },
   ],
 
-  // v18: an edition's admins see every lesson's details, and its logistics from the request on — while it waits or
-  // was approved (before: the handler and the instructor alone, logistics only once approved)
-  "transport details: the handler, the edition's admins, logistics from the request on; paid": [
+  // v18: an edition's admins see every lesson's details; v25: its logistics from the moment a transport is asked,
+  // whatever the payment's approval (v18–v24: while it waited or was approved; before: only once approved)
+  "transport details: the handler, the edition's admins, logistics from the request on (v25: whatever the payment); paid": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
     { as: "A", readTransport: [1, 510] }, // the handler: nothing yet
     { as: "E", readTransport: [1, 510], is: "seen|addr=-|time=-|drv=-|ph=-|arr=false" }, // v18: the edition's admin, though not the handler
     { as: "L", readTransport: [1, 510], is: "hidden" }, // logistics: no transport is asked
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה" }, // no transport asked
-    { as: "A", pay: [1, 510], amount: null, transport: "round_trip" },
-    { as: "A", setTransport: [1, 510], address: " כתובת   לדוגמה ", time: "07:15" },
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", time: "07:15" }, // nothing changed
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", phone: "12-34" },
-    { as: "A", setTransport: [1, 510], address: "א".repeat(201) },
-    // v18: logistics from the request on — before the approval (was: hidden until approved)
-    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false" },
-    // the old command writes all five for whoever may see them: through it logistics may name a driver early
-    // (was: transport_hidden) — the split is set_transport_request / set_transport_driver's to keep
-    { as: "L", setTransport: [1, 510], address: "כתובת לדוגמה", time: "07:15", driver: "נהג/ת לדוגמה", is: "ok" },
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "no_transport" }, // no transport asked
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip" }, is: "ok" },
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: " כתובת   לדוגמה ", pickup_time: "07:15" }, is: "ok" },
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה", pickup_time: "07:15" }, is: "ok" }, // nothing changed
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "א".repeat(201) }, is: "bad_value" },
+    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false" }, // from the request on
     { as: "B", readTransport: [1, 510], is: "hidden" }, // another content member: never
-    { as: "E", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=-|arr=false" }, // v18 (was: hidden — not the handler)
+    { as: "E", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false" },
     { as: "admin", readTransport: [1, 510] },
-    // rejected: logistics loses sight — the request is the handler's to ask again (v22: «צוות לוגיסטיקה» decides)
+    // v25: a payment refused changes nobody's sight of the transport (v18–v24: logistics lost it)
+    { as: "A", pay: [1, 510], amount: 300, is: "ok" },
     { as: "S", decide: [[1, 510]], decision: "rejected", is: "ok" },
-    { as: "S", readTransport: [1, 510], is: "hidden" }, // and loses sight of it as logistics does
-    { as: "L", readTransport: [1, 510], is: "hidden" },
-    { as: "L", setTransport: [1, 510], address: null, is: "transport_hidden" },
-    { as: "A", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=-|arr=false" }, // the handler still sees it
-    { as: "E", readTransport: [1, 510] },
-    { as: "A", pay: [1, 510], amount: null, transport: "round_trip" }, // rejected, asked again: pending
-    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=-|arr=false" }, // … and logistics sees it again
-    { as: "admin", decide: [[1, 510]], decision: "approved" },
-    { as: "L", readTransport: [1, 510] },
-    { as: "L", setTransport: [1, 510], address: "כתובת לדוגמה", time: "07:15", driver: "נהג/ת לדוגמה", phone: "555 0100 99", arranged: true },
+    { as: "S", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false" },
+    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false" },
+    { as: "A", transportRequest: [1, 510], fields: { pickup_time: "07:30" }, is: "ok" }, // the handler corrects it, whatever the payment says
+    { as: "A", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:30|drv=-|ph=-|arr=false" },
     { as: "B", readTransport: [1, 510] },
     { as: "A", handOver: "אלפא", to: "B" },
     { as: "B", readTransport: [1, 510] }, // an offer is not a hand-over yet
     { as: "B", answerHandOver: "אלפא", accept: true },
     { as: "B", readTransport: [1, 510] }, // the new handler
     { as: "A", readTransport: [1, 510], is: "hidden" }, // the old one, no longer
-    { as: "L", paid: [1, 510], value: true }, // transport only: nothing to pay
-    { as: "B", pay: [1, 510], amount: 250, transport: "round_trip" }, // pending again
-    // v18: logistics keeps sight while the request waits (was: lost until it is approved again)
-    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=555 0100 99|arr=true" },
+    { as: "L", paid: [1, 510], value: true, is: "payment_not_approved" }, // refused: nothing to pay
+    { as: "B", pay: [1, 510], amount: 250, is: "ok" }, // pending again
     { as: "admin", decide: [[1, 510]], decision: "approved" },
-    { as: "B", paid: [1, 510], value: true }, // content does not pay
-    { as: "L", paid: [1, 510], value: null },
-    { as: "L", paid: [1, 510], value: true },
-    { as: "L", paid: [1, 510], value: true }, // already
-    { as: "E", paid: [1, 510], value: false }, // an admin may undo
-    { as: "B", pay: [1, 510], amount: 250, transport: "none" }, // no transport: its details go
-    { as: "admin", readTransport: [1, 510] },
-    { as: "L", readTransport: [1, 510], is: "hidden" }, // an amount waits, no transport: nothing of logistics' to see
-    { as: "B", setTransport: [1, 510], address: "כתובת לדוגמה" },
-    { as: "B", pay: [1, 510], amount: 250, transport: "one_way" },
-    { as: "B", setTransport: [1, 510], address: "כתובת לדוגמה" },
+    { as: "B", paid: [1, 510], value: true, is: "forbidden" }, // content does not pay
+    { as: "L", paid: [1, 510], value: null, is: "bad_value" },
+    { as: "L", paid: [1, 510], value: true, is: "ok" },
+    { as: "L", paid: [1, 510], value: true, is: "ok" }, // already
+    { as: "E", paid: [1, 510], value: false, is: "ok" }, // an admin may undo
+    { as: "B", transportRequest: [1, 510], fields: { transport: "none" }, is: "ok" }, // withdrawn: its details go
+    { as: "admin", readTransport: [1, 510], is: "seen|addr=-|time=-|drv=-|ph=-|arr=false" },
+    { as: "L", readTransport: [1, 510], is: "hidden" }, // an amount, no transport: nothing of logistics' to see
+    { as: "B", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "no_transport" },
+    { as: "B", transportRequest: [1, 510], fields: { transport: "one_way", pickup_address: "כתובת לדוגמה" }, is: "ok" },
     { archive: true },
     { as: "B", readTransport: [1, 510] }, // last year's handler
-    { as: "B", setTransport: [1, 510], address: null },
-    { as: "L", paid: [1, 510], value: true }, // an archive
+    { as: "B", transportRequest: [1, 510], fields: { pickup_address: null }, is: "archived" },
+    { as: "L", paid: [1, 510], value: true, is: "archived" }, // an archive
     { as: "E", readTransport: [1, 510], is: "hidden" }, // an archived edition: not its own admin either — the global admin alone
     { as: "L", readTransport: [1, 510], is: "hidden" },
     { as: "admin", readTransport: [1, 510] },
@@ -672,15 +666,15 @@ export const SCENARIOS: Record<string, Step[]> = {
     { sandbox: true },
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
-    { as: "A", pay: [1, 510], amount: null, transport: "one_way" },
-    { as: "A", readTransport: [1, 510] },
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "one_way" }, is: "ok" }, // the kind alone is no personal data
+    { as: "A", readTransport: [1, 510], is: "hidden" },
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "transport_hidden" },
     { as: "E", readTransport: [1, 510], is: "hidden" }, // v18's wider sight is a real edition's: here not the practice week's own admin
-    { as: "L", readTransport: [1, 510], is: "hidden" }, // … nor its logistics, on a waiting request
-    { as: "admin", decide: [[1, 510]], decision: "approved" },
-    { as: "L", readTransport: [1, 510] },
-    { as: "admin", setTransport: [1, 510], address: "כתובת לדוגמה", arranged: true },
-    { as: "admin", readTransport: [1, 510] },
+    { as: "L", readTransport: [1, 510], is: "hidden" }, // … nor its logistics
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_min: 420, arranged: true }, is: "transport_hidden" },
+    { as: "admin", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה", pickup_min: 420 }, is: "ok" },
+    { as: "admin", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" },
+    { as: "admin", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=-|drv=נהג/ת לדוגמה|ph=-|arr=true" },
   ],
 
   "the templates and the duty phrases: the edition's admin, the instructor's wording": [
@@ -793,9 +787,10 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "A", escort: [1, 510], trainee: "חניכה לדוגמה", selfIntro: false, note: "הערה לדוגמה" },
     { as: "A", escort: [1, 600], trainee: "חניכה לדוגמה", selfIntro: true },
     { as: "A", escort: [2, 510], trainee: "חניך לדוגמה", selfIntro: false },
-    { as: "A", pay: [1, 600], amount: 300, transport: "round_trip" },
+    { as: "A", pay: [1, 600], amount: 300 },
     { as: "admin", decide: [[1, 600]], decision: "approved", note: "הערה לדוגמה" },
-    { as: "A", setTransport: [1, 600], address: "כתובת לדוגמה", driver: "נהג/ת לדוגמה", phone: "555 0100 33", arranged: true },
+    // v25: a transport from the moment it is asked — its driver once logistics arrange it (below)
+    { as: "A", transportRequest: [1, 600], fields: { transport: "round_trip", pickup_address: "כתובת לדוגמה" }, is: "ok" },
     { as: "A", sources: [1, 510], kind: "sheet", print: "before", note: "הערת מקורות", inReader: true },
     { as: "E", duty: [{ when: "always", text: "ניסוח לדוגמה" }, { when: "self_intro", text: "ניסוח להצגה עצמית" }, { when: "escort_intro", text: "ניסוח למלווה" }, { when: "transport", text: "ניסוח להסעה" }] },
     { as: "A", issue: "escort", trainee: "חניכה לדוגמה", name: "e1" },
@@ -821,7 +816,11 @@ export const SCENARIOS: Record<string, Step[]> = {
     { anon: "escortPickup", token: "e1", at: [1, 600], address: "   " },
     { anon: "escortPickup", token: "e1", at: [1, 600], address: "א".repeat(201) },
     { anon: "escortPickup", token: "e2", at: [1, 600], address: "כתובת" }, // not e2's lesson
-    { anon: "escortPickup", token: "e1", at: [1, 600], address: " רחוב  לדוגמה 1 " }, // written, never read back
+    { anon: "escortPickup", token: "e1", at: [1, 600], address: " רחוב  לדוגמה 1 ", is: "ok" }, // written, never read back
+    { anon: "escortView", token: "e1" },
+    // v25: arranged — the escort's page shows the driver, and the address is what logistics arranged by
+    { as: "L", transportDriver: [1, 600], fields: { driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100 33", pickup_min: 420, arranged: true }, is: "ok" },
+    { anon: "escortPickup", token: "e1", at: [1, 600], address: "רחוב אחר לדוגמה", is: "transport_arranged" },
     { anon: "escortView", token: "e1" },
     { as: "B", readTransport: [1, 600] },
     { as: "A", readTransport: [1, 600] },
@@ -1163,31 +1162,31 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "B", close: "בטא", at: [1, 600] },
     { as: "A", propose: "גמא", cell: [2, 510, 600] },
     { as: "A", close: "גמא", at: [2, 510] },
-    { as: "A", pay: [1, 510], amount: null, transport: "round_trip" },
-    { as: "B", pay: [1, 600], amount: null, transport: "one_way" },
-    { as: "A", pay: [2, 510], amount: null, transport: "one_way" }, // stays pending
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip" } },
+    { as: "B", transportRequest: [1, 600], fields: { transport: "one_way" } },
+    { as: "A", transportRequest: [2, 510], fields: { transport: "one_way" } }, // stays requested
     // B's second lesson: an amount, no transport — approved, a payment and never a logistics transport
     { as: "B", propose: "זין", cell: [3, 600, 690] },
     { as: "B", close: "זין", at: [3, 600] },
-    { as: "B", pay: [3, 600], amount: 300, transport: "none" },
-    { as: "admin", decide: [[1, 510], [1, 600], [3, 600]], decision: "approved" },
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", time: "07:15", driver: "נהג/ת לדוגמה", phone: "555 0100 99", arranged: true },
-    { as: "A", setTransport: [2, 510], address: "כתובת לדוגמה" },
-    // v18: the read lists the requests that wait too, each saying which (`ap=`) — «לוגיסטיקה ← הסעות» filters the
-    // approved ones itself (transportRows). Before: approved only, and the edition's admin (no handler) saw none.
-    { as: "A", readTransports: true }, // A's own two: the approved one and the one that waits
-    { as: "B", readTransports: true, is: "1|600-690|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|ap=approved|min=-" }, // B's one transport; the amount alone is none
-    { as: "L", readTransports: true }, // logistics: all three, the waiting one too
+    { as: "B", pay: [3, 600], amount: 300 },
+    { as: "admin", decide: [[3, 600]], decision: "approved" },
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה", pickup_time: "07:15" } },
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100 99", pickup_min: 435, arranged: true }, is: "ok" },
+    { as: "A", transportRequest: [2, 510], fields: { pickup_address: "כתובת לדוגמה" } },
+    // v25: every transport asked, each with its state (`st=`) — no approval
+    { as: "A", readTransports: true }, // A's own two: the arranged one and the requested one
+    { as: "B", readTransports: true, is: "1|600-690|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|st=requested|min=-" }, // B's one transport; the amount alone is none
+    { as: "L", readTransports: true }, // logistics: all three
     { as: "E", readTransports: true }, // the edition's admin: all three
     { as: "admin", readTransports: true },
-    // rejected: on nobody's list — the read is of what waits or was approved
-    { as: "S", decide: [[2, 510]], decision: "rejected", is: "ok" }, // v22: «צוות לוגיסטיקה»
+    // cancelled by logistics: on nobody's list
+    { as: "S", transportDriver: [2, 510], fields: { cancel: true }, is: "ok" },
     { as: "A", readTransports: true },
     { as: "L", readTransports: true },
-    { as: "A", readTransport: [2, 510], is: "seen|addr=כתובת לדוגמה|time=-|drv=-|ph=-|arr=false" }, // its handler still reads the lesson's own details
+    { as: "A", readTransport: [2, 510], is: "seen|addr=-|time=-|drv=-|ph=-|arr=false" }, // its handler reads the lesson's own (empty) details
     { as: "A", reopen: [1, 600] }, // (not A's lesson)
     { as: "admin", reopen: [1, 600] }, // a draft again: no closed lesson, no line
-    { as: "L", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=555 0100 99|arr=true|ap=approved|min=-" },
+    { as: "L", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=555 0100 99|arr=true|st=arranged|min=435" },
     { archive: true },
     { as: "A", readTransports: true, is: "none" },
     { as: "L", readTransports: true, is: "none" },
@@ -1442,9 +1441,8 @@ export const SCENARIOS: Record<string, Step[]> = {
   "the purge after the week": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
-    { as: "A", pay: [1, 510], amount: null, transport: "round_trip" },
-    { as: "admin", decide: [[1, 510]], decision: "approved" },
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", driver: "נהג/ת לדוגמה", arranged: true },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_min: 435 } },
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" },
     { as: "E", issue: "schedule", name: "s" },
     { as: "E", issue: "kk_signup", name: "k" },
     { anon: "kkForm", token: "k", from: "198.51.100.1" },
@@ -1658,7 +1656,9 @@ export const SCENARIOS: Record<string, Step[]> = {
   // the same rule, away from the hand-picked cases: range ends on, beside and between the rows' edges
   "v18 availability as time ranges: sixty seeded random sets of ranges — the same answer and the same slots on both sides": randomRanges(60, 5787),
 
-  "v18 transport in two parts: the request by the handler before the approval, the driver by logistics after it": [
+  // v25: the two parts are the transport's two sides — the request (the kind and the pickup) the handler's until it is
+  // arranged, the arrangement (the driver and the time) logistics' — with no approval between them
+  "v18 transport in two parts (v25: the request by the handler until it is arranged, the arrangement by logistics — no approval)": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "not_closed" }, // a draft
     { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "no_transport" },
@@ -1666,8 +1666,8 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "L", transportDriver: [4, 510], fields: {}, is: "stale" },
     { as: "A", close: "אלפא", at: [1, 510] },
     { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "no_transport" }, // none asked
-    { as: "A", pay: [1, 510], amount: null, transport: "round_trip", is: "ok" }, // asked: it waits for the staff
-    // ---- the request: the lesson's handler or an admin of the edition (set_payment's rule)
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip" }, is: "ok" }, // asked: «התבקשה», no approval
+    // ---- the request: the lesson's handler or an admin of the edition
     { as: "B", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "not_handler" },
     { as: "L", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "forbidden" },
     // its shape and its values: every fault `bad_value`
@@ -1683,108 +1683,103 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "A", transportRequest: [1, 510], fields: { pickup_min: -1 }, is: "bad_value" },
     { as: "A", transportRequest: [1, 510], fields: { pickup_address: "א".repeat(201) }, is: "bad_value" },
     { as: "A", transportRequest: [1, 510], fields: { pickup_time: "א".repeat(61) }, is: "bad_value" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "bus" }, is: "bad_value" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: null }, is: "bad_value" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "none", pickup_min: 435 }, is: "bad_value" }, // a withdrawal goes alone
     { as: "A", readTransport: [1, 510], is: "seen|addr=-|time=-|drv=-|ph=-|arr=false" }, // a refusal writes nothing
-    // filled BEFORE the approval; only the keys that are there are written
+    // only the keys that are there are written
     { as: "A", transportRequest: [1, 510], fields: { pickup_address: "  כתובת   לדוגמה ", pickup_min: 435 }, is: "ok" },
     { as: "A", transportRequest: [1, 510], fields: { pickup_time: "07:15" }, is: "ok" }, // the address and the minutes stay
-    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה", pickup_time: " 07:15 ", pickup_min: 435 }, is: "ok" }, // as it is: nothing written, nothing logged
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_time: " 07:15 ", pickup_min: 435 }, is: "ok" }, // as it is: nothing
     { as: "A", transportRequest: [1, 510], fields: {}, is: "ok" }, // no key: nothing
-    { log: ["transport"], is: logs(transportLog("A", ["pickup_address", "pickup_min"]), transportLog("A", ["pickup_time"])) }, // the names, never a value
-    // the read of what waits or was approved: the five fields, which of the two, the minutes — logistics from the request on
-    { as: "L", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false|ap=pending|min=435" },
+    { log: ["transport"], is: logs(transportLog("A", ["transport"]), transportLog("A", ["pickup_address", "pickup_min"]), transportLog("A", ["pickup_time"])) }, // the names, never a value
+    { as: "L", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=07:15|drv=-|ph=-|arr=false|st=requested|min=435" },
     { as: "B", readTransports: true, is: "none" }, // another content member: nothing
     { as: "E", transportRequest: [1, 510], fields: { pickup_min: null, pickup_time: "" }, is: "ok" }, // an admin of the edition; null and an empty text clear
     { as: "E", transportRequest: [1, 510], fields: { pickup_min: 0 }, is: "ok" }, // 00:00 is a minute, not «none»
-    { as: "A", transportRequest: [1, 510], fields: { pickup_min: 1830, pickup_time: "06:30 למחרת" }, is: "ok" },
-    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=06:30 למחרת|drv=-|ph=-|arr=false|ap=pending|min=1830" },
-    // ---- the driver: logistics or an admin of the edition (set_paid's rule), and only once the transport is approved
-    { as: "A", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "forbidden" }, // a content member — the handler too
-    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" }, // it waits
-    { as: "E", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" },
-    { as: "admin", transportDriver: [1, 510], fields: { arranged: "yes" }, is: "transport_hidden" }, // the approval before the patch — the instructor too
-    { as: "S", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" }, // as logistics
-    { as: "S", decide: [[1, 510]], decision: "rejected", is: "ok" }, // v22: «צוות לוגיסטיקה» decides (v18–v21: E)
-    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "transport_hidden" }, // rejected
-    { as: "L", readTransports: true, is: "none" }, // rejected: off logistics' list
-    { as: "A", transportRequest: [1, 510], fields: { pickup_time: "07:15", pickup_min: 435 }, is: "ok" }, // the request is corrected whatever the decision says
-    { as: "A", pay: [1, 510], amount: null, transport: "round_trip", is: "ok" }, // asked again: pending
-    { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // v22: a logistics trainee decides nothing
-    { as: "S", decide: [[1, 510]], decision: "approved", is: "ok" }, // «צוות לוגיסטיקה» approves
+    { as: "A", transportRequest: [1, 510], fields: { transport: "one_way", pickup_min: 1830, pickup_time: "06:30 למחרת" }, is: "ok" }, // the kind changed too
+    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=06:30 למחרת|drv=-|ph=-|arr=false|st=requested|min=1830" },
+    // ---- the arrangement: logistics (both roles) or a global admin — never the edition's admin, never content
+    { as: "A", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "forbidden" }, // the handler
+    { as: "E", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "forbidden" }, // v25: the edition's admin
     { as: "L", transportDriver: [1, 510], fields: null, is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: [], is: "bad_value" },
-    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_address: "כתובת לדוגמה" }, is: "bad_value" }, // the pickup is not the driver's
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_address: "כתובת לדוגמה" }, is: "bad_value" }, // the pickup's address is the handler's
     { as: "L", transportDriver: [1, 510], fields: { driver_name: 5 }, is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: { driver_phone: 5550100 }, is: "bad_value" }, // a phone is text
     { as: "L", transportDriver: [1, 510], fields: { arranged: null }, is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: { arranged: "true" }, is: "bad_value" },
-    { as: "L", transportDriver: [1, 510], fields: { driver_name: "א".repeat(81) }, is: "bad_value" },
+    { as: "L", transportDriver: [1, 510], fields: { cancel: "yes" }, is: "bad_value" },
+    { as: "L", transportDriver: [1, 510], fields: { cancel: true, arranged: false }, is: "bad_value" }, // a cancel goes alone
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "א".repeat(81), arranged: true }, is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: { driver_phone: "5".repeat(41) }, is: "bad_value" },
     { as: "L", transportDriver: [1, 510], fields: { driver_phone: "12-34" }, is: "bad_phone" },
     { as: "L", transportDriver: [1, 510], fields: { driver_phone: "12-34", arranged: 1 }, is: "bad_value" }, // the shape before the values
     { as: "L", transportDriver: [1, 510], fields: { driver_phone: "12-34", driver_name: "א".repeat(81) }, is: "bad_value" }, // the name before the phone
-    { as: "L", transportDriver: [1, 510], fields: { driver_name: " נהג/ת   לדוגמה " }, is: "ok" },
-    { as: "L", transportDriver: [1, 510], fields: { driver_phone: "555 0100 99", arranged: true }, is: "ok" }, // the name stays
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה" }, is: "bad_value" }, // a driver is set by arranging
+    { as: "L", transportDriver: [1, 510], fields: { arranged: true }, is: "bad_value" }, // arranging needs a driver
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_min: null, arranged: true }, is: "bad_value" }, // … and a time
+    { as: "L", transportDriver: [1, 510], fields: { pickup_time: "07:20", pickup_min: 440 }, is: "ok" }, // the time, while requested
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: " נהג/ת   לדוגמה ", driver_phone: "555 0100 99", arranged: true }, is: "ok" }, // «סודרה»
+    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:20|drv=נהג/ת לדוגמה|ph=555 0100 99|arr=true" },
+    // arranged: the request side is refused — the handler, the edition's admin, a withdrawal — they ask logistics
+    { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת אחרת לדוגמה" }, is: "transport_arranged" },
+    { as: "E", transportRequest: [1, 510], fields: { transport: "round_trip" }, is: "transport_arranged" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "none" }, is: "transport_arranged" },
+    { as: "A", transportRequest: [1, 510], fields: "x", is: "transport_arranged" }, // the state, before the fields
+    { as: "S", transportDriver: [1, 510], fields: { driver_phone: null }, is: "ok" }, // edited while arranged, by either role
+    { as: "S", transportDriver: [1, 510], fields: { driver_name: null }, is: "bad_value" }, // never arranged with no driver
     { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" }, // as it is: nothing
-    { as: "E", transportDriver: [1, 510], fields: { arranged: false }, is: "ok" }, // an admin of the edition
-    // the two halves are one row; the lesson's own read answers its five fields, never the minutes
-    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=555 0100 99|arr=false" },
-    { as: "L", transportDriver: [1, 510], fields: { driver_name: null, driver_phone: "" }, is: "ok" }, // cleared
-    // the request after the approval: still the handler's — logistics never writes it
+    // un-arranged: back to «התבקשה», the driver cleared, the time kept — the handler's again
+    { as: "L", transportDriver: [1, 510], fields: { arranged: false, driver_name: "נהג/ת לדוגמה" }, is: "bad_value" },
+    { as: "L", transportDriver: [1, 510], fields: { arranged: false }, is: "ok" },
+    { as: "L", readTransport: [1, 510], is: "seen|addr=כתובת לדוגמה|time=07:20|drv=-|ph=-|arr=false" },
     { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת אחרת לדוגמה" }, is: "ok" },
-    { as: "L", transportRequest: [1, 510], fields: { pickup_min: 440 }, is: "forbidden" },
-    // the old command still writes its five at once, and leaves the minutes
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", driver: "נהג/ת לדוגמה", arranged: true, is: "ok" },
-    { as: "L", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=נהג/ת לדוגמה|ph=-|arr=true|ap=approved|min=435" },
+    { as: "L", transportRequest: [1, 510], fields: { pickup_min: 440 }, is: "forbidden" }, // the request is never logistics'
     {
       log: ["transport"],
       is: logs(
-        transportLog("A", ["pickup_address", "pickup_min"]), transportLog("A", ["pickup_time"]), transportLog("E", ["pickup_time", "pickup_min"]), transportLog("E", ["pickup_min"]),
-        transportLog("A", ["pickup_time", "pickup_min"]), transportLog("A", ["pickup_time", "pickup_min"]),
-        transportLog("L", ["driver_name"]), transportLog("L", ["driver_phone", "arranged"]), transportLog("E", ["arranged"]), transportLog("L", ["driver_name", "driver_phone"]),
-        transportLog("A", ["pickup_address"]), transportLog("A", ["pickup_address", "pickup_time", "driver_name", "arranged"]),
+        transportLog("A", ["transport"]), transportLog("A", ["pickup_address", "pickup_min"]), transportLog("A", ["pickup_time"]), transportLog("E", ["pickup_time", "pickup_min"]),
+        transportLog("E", ["pickup_min"]), transportLog("A", ["transport", "pickup_time", "pickup_min"]),
+        transportLog("L", ["pickup_time", "pickup_min"]), transportLog("L", ["driver_name", "driver_phone", "arranged"]), transportLog("S", ["driver_phone"]),
+        transportLog("L", ["driver_name", "arranged"]), transportLog("A", ["pickup_address"]),
       ),
     },
-    // no transport any more: the row goes, the minutes with it — and a new request starts empty
-    { as: "A", pay: [1, 510], amount: 300, transport: "none", is: "ok" },
+    // withdrawn by the handler: the row goes, the minutes with it — and a new request starts empty
+    { as: "A", transportRequest: [1, 510], fields: { transport: "none" }, is: "ok" },
     { as: "admin", readTransports: true, is: "none" },
-    { as: "A", pay: [1, 510], amount: 300, transport: "one_way", is: "ok" },
-    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|ap=pending|min=-" },
-    { as: "admin", decide: [[1, 510]], decision: "approved", is: "ok" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "one_way" }, is: "ok" },
+    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|st=requested|min=-" },
     { as: "L", transportDriver: [1, 510], fields: { arranged: false }, is: "ok" }, // no row and nothing to change: none is made
-    { as: "L", transportDriver: [1, 510], fields: { arranged: true }, is: "ok" }, // a first write makes the row
-    { as: "A", transportRequest: [1, 510], fields: { pickup_min: 420 }, is: "ok" },
-    // a reopen deletes the row, the minutes with it
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", pickup_time: "07:00", pickup_min: 420, arranged: true }, is: "ok" }, // a first write makes the row
+    // a reopen deletes the row, the minutes with it — the edition's admin's, once arranged
     { as: "B", propose: "בטא", cell: [1, 600, 690] },
     { as: "B", close: "בטא", at: [1, 600] },
-    { as: "B", pay: [1, 600], amount: null, transport: "one_way" },
-    { as: "B", transportRequest: [1, 600], fields: { pickup_min: 500 }, is: "ok" },
-    { as: "E", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=true|ap=approved|min=420 ; 1|600-690|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|ap=pending|min=500" },
+    { as: "B", transportRequest: [1, 600], fields: { transport: "one_way", pickup_min: 500 }, is: "ok" },
+    { as: "E", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=07:00|drv=נהג/ת לדוגמה|ph=-|arr=true|st=arranged|min=420 ; 1|600-690|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|st=requested|min=500" },
     { as: "B", reopen: [1, 600], is: "ok" },
-    { as: "E", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=true|ap=approved|min=420" },
-    // an archived edition: who writes is who reads — its own admin reads nothing there, so writes neither half
-    // (`transport_hidden`, as set_transport_details); the global admin alone, both
+    { as: "E", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=07:00|drv=נהג/ת לדוגמה|ph=-|arr=true|st=arranged|min=420" },
+    // an archived edition: who writes is who reads — its own admin reads nothing there; logistics are told it is
+    // archived; the global admin alone, both sides
     { archive: true },
     { as: "A", transportRequest: [1, 510], fields: { pickup_min: 430 }, is: "archived" },
     { as: "L", transportDriver: [1, 510], fields: { arranged: false }, is: "archived" },
-    { as: "E", transportRequest: [1, 510], fields: { pickup_min: 430 }, is: "transport_hidden" },
-    { as: "E", transportRequest: [1, 510], fields: "x", is: "transport_hidden" }, // who reads, before the fields
-    { as: "E", transportDriver: [1, 510], fields: { arranged: false }, is: "transport_hidden" },
-    { as: "E", setTransport: [1, 510], address: "כתובת לדוגמה", is: "transport_hidden" }, // the old writer's answer
+    { as: "E", transportDriver: [1, 510], fields: { arranged: false }, is: "forbidden" }, // an edition's admin never arranges
     { as: "E", readTransports: true, is: "none" },
-    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=true|ap=approved|min=420" }, // nothing written
-    { as: "admin", transportRequest: [1, 510], fields: { pickup_min: 430 }, is: "ok" },
     { as: "admin", transportDriver: [1, 510], fields: { arranged: false }, is: "ok" },
-    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=-|drv=-|ph=-|arr=false|ap=approved|min=430" },
+    { as: "admin", transportRequest: [1, 510], fields: { pickup_min: 430 }, is: "ok" },
+    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=-|time=07:00|drv=-|ph=-|arr=false|st=requested|min=430" },
   ],
 
-  // v18–v21: the edition's admin and its logistics decided; v22: its «צוות לוגיסטיקה» (S) alone, with a global admin
+  // v18–v21: the edition's admin and its logistics decided; v22: its «צוות לוגיסטיקה» (S) alone, with a global admin;
+  // v25: payments alone
   "v22 approvals: «צוות לוגיסטיקה» or a global admin — never the edition's admin or a logistics trainee; one decision is enough": [
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
     { as: "B", propose: "בטא", cell: [1, 600, 690] },
     { as: "B", close: "בטא", at: [1, 600] },
-    { as: "A", pay: [1, 510], amount: 500, transport: "round_trip" },
-    { as: "B", pay: [1, 600], amount: null, transport: "one_way" },
+    { as: "A", pay: [1, 510], amount: 500 },
+    { as: "B", pay: [1, 600], amount: 250 },
     // a trainee, a logistics trainee, the edition's admin decide no lesson — the answer is the lessons' (the review: no
     // gate before them): nothing is nothing, a bad word is bad_value, a lesson not there stale, one there forbidden
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // their own request
@@ -1807,17 +1802,17 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "S", paid: [1, 510], value: false, is: "ok" }, // and the staff
     // a rejection, with its note
     { as: "S", decide: [[1, 600]], decision: "rejected", note: "לא מאושר (נתון לדוגמה)", is: "ok" },
-    { as: "B", pay: [1, 600], amount: null, transport: "one_way", is: "ok" }, // asked again
-    { as: "A", pay: [1, 510], amount: 600, transport: "round_trip", is: "ok" }, // a new amount: it waits again
+    { as: "B", pay: [1, 600], amount: 250, is: "ok" }, // asked again
+    { as: "A", pay: [1, 510], amount: 600, is: "ok" }, // a new amount: it waits again
     { as: "S", decide: [[1, 600], [1, 510]], decision: "approved", note: "באצווה", is: "ok" }, // a batch
-    { as: "B", pay: [1, 600], amount: 150, transport: "one_way", is: "ok" },
+    { as: "B", pay: [1, 600], amount: 150, is: "ok" },
     { as: "S", decide: [[1, 510], [1, 600]], decision: "rejected", is: "stale" }, // one is not waiting: the whole batch stays
     { as: "A", sent: [1, 510], is: "ok" }, // approved by the staff: the summary message goes out
     // a draft's request is no one's to decide
     { as: "B", reopen: [1, 600], is: "ok" }, // waiting: its handler may reopen
     { as: "S", decide: [[1, 600]], decision: "approved", is: "stale" },
     // an archived edition: the global admin alone, as before — refused at the lesson
-    { as: "A", pay: [1, 510], amount: 700, transport: "round_trip", is: "ok" },
+    { as: "A", pay: [1, 510], amount: 700, is: "ok" },
     { archive: true },
     { as: "S", decide: [[1, 510]], decision: "approved", is: "forbidden" },
     { as: "E", decide: [[1, 510]], decision: "approved", is: "forbidden" },
@@ -1830,11 +1825,11 @@ export const SCENARIOS: Record<string, Step[]> = {
     { sandbox: true },
     { as: "A", propose: "אלפא", cell: [1, 510, 600] },
     { as: "A", close: "אלפא", at: [1, 510] },
-    { as: "A", pay: [1, 510], amount: 200, transport: "one_way" },
-    // the handler reads nothing back here — so writes nothing (`transport_hidden`, set_transport_details' answer)
+    { as: "A", pay: [1, 510], amount: 200, is: "ok" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "one_way" }, is: "ok" }, // the kind alone is no personal data
+    // the handler reads nothing back here — so writes no pickup (`transport_hidden`)
     { as: "A", readTransport: [1, 510], is: "hidden" },
     { as: "A", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה", pickup_min: 420 }, is: "transport_hidden" },
-    { as: "A", setTransport: [1, 510], address: "כתובת לדוגמה", is: "transport_hidden" },
     { as: "E", transportRequest: [1, 510], fields: { pickup_address: null }, is: "transport_hidden" }, // not even a blind clear
     { as: "B", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "not_handler" }, // who, before who reads
     { as: "L", transportRequest: [1, 510], fields: { pickup_address: "כתובת לדוגמה" }, is: "forbidden" },
@@ -1842,7 +1837,7 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "A", readTransports: true, is: "none" },
     { as: "L", readTransports: true, is: "none" },
     { as: "E", readTransports: true, is: "none" },
-    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=-|ph=-|arr=false|ap=pending|min=420" },
+    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=-|ph=-|arr=false|st=requested|min=420" },
     // approvals: a practice week's staff decide nothing — its «צוות לוגיסטיקה» neither (v22) — the global admin alone
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" },
     { as: "L", decide: [[1, 510]], decision: "approved", is: "forbidden" },
@@ -1851,14 +1846,14 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "S", decide: [[1, 510]], decision: "maybe", is: "bad_value" }, // the decision's word before the lesson's edition
     { as: "S", decide: [[4, 510]], decision: "approved", is: "stale" }, // a lesson that is not there, before its edition
     { as: "admin", decide: [[1, 510]], decision: "approved", is: "ok" },
-    // approved: the practice week's logistics and its admin read no driver, so name none
+    // the practice week's logistics read no driver, so arrange none; its admin never arranges; the global admin does
     { as: "L", readTransport: [1, 510], is: "hidden" },
     { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "transport_hidden" },
-    { as: "E", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "transport_hidden" },
+    { as: "E", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "forbidden" },
     { as: "A", transportDriver: [1, 510], fields: { arranged: true }, is: "forbidden" }, // a trainee never does
     { as: "admin", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" },
     { as: "L", readTransports: true, is: "none" },
-    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=נהג/ת לדוגמה|ph=-|arr=true|ap=approved|min=420" },
+    { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=נהג/ת לדוגמה|ph=-|arr=true|st=arranged|min=420" },
     // day owners and availability know no kind of edition
     { as: "E", owners: 1, members: ["A"], is: "ok" },
     { as: "A", seen: 1, is: "ok" },
@@ -1869,4 +1864,5 @@ export const SCENARIOS: Record<string, Step[]> = {
   ...V20,
   ...V21,
   ...V22,
+  ...V25,
 };

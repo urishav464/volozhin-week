@@ -163,9 +163,10 @@ describe("links without an account", () => {
     await commitAs(A, "select public.set_escort($1, $2, $3, true)", [lesson.L3, await version(lesson.L3), roster.r2]);
     await commitAs(OTHER_ADMIN, "select public.set_escort($1, $2, $3, false)", [lesson.other, await version(lesson.other), roster.ro]);
     await commitAs(A, "select public.set_sources($1, $2, 'sheet', 'before', $3, null, true)", [lesson.L1, await version(lesson.L1), SOURCES_NOTE]);
-    await commitAs(A, "select public.set_payment($1, $2, 500, 'round_trip')", [lesson.L2, await version(lesson.L2)]);
+    await commitAs(A, "select public.set_payment($1, $2, 500)", [lesson.L2, await version(lesson.L2)]);
     await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved', $3)", [lesson.L2, await version(lesson.L2), APPROVAL_NOTE]);
-    await commitAs(A, "select public.set_transport_details($1, $2, '07:15', $3, $4, true)", [lesson.L2, ADDRESS, DRIVER, PHONE_2]);
+    // v25: the transport asked (the kind and the pickup) — «התבקשה», no approval; logistics arranges it in the tests below
+    await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [lesson.L2, JSON.stringify({ transport: "round_trip", pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435 })]);
     await commitAs(ED_ADMIN, "select public.set_duty_phrases($1, $2)", [ed, JSON.stringify([{ when: "always", text: "ניסוח לדוגמה לכל שיעור" }, { when: "transport", text: "ניסוח לדוגמה להסעה" }])]);
     const issue = async (email: string, edition: number, scope: string, subject: number | null) =>
       ((await commitAs(email, "select public.issue_link($1, $2, $3)", [edition, scope, subject])) as { token: string }).token;
@@ -510,16 +511,22 @@ describe("links without an account", () => {
       });
     });
 
-    it("shows the driver once the transport is approved and arranged — and says transport only then", async () => {
+    it("shows the driver once the transport is arranged (v25: «סודרה» — no approval of its own) — and lets a pickup be written while it is asked, not arranged", async () => {
       await inTx(async (run) => {
         const l2 = async () => (await view(run)).lessons[1];
+        expect(await l2()).toMatchObject({ driver: null, transport: true }); // asked, not arranged yet: the pickup may be written
+        await run(ADMIN, "select public.set_transport_driver($1, $2::jsonb)", [lesson.L2, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE_2, arranged: true })]);
         expect((await l2()).driver).toEqual({ name: DRIVER, phone: PHONE_2 });
-        expect((await l2()).transport).toBe(true);
+        expect((await l2()).transport).toBe(false); // arranged: logistics' now (escort_pickup refuses it)
         expect((await view(run)).lessons[0]).toMatchObject({ driver: null, transport: false });
-        await run("owner", "update public.transport_details set arranged = false where lesson_id = $1", [lesson.L2]);
-        expect((await l2()).driver).toBeNull();
-        await run("owner", "update public.transport_details set arranged = true where lesson_id = $1", [lesson.L2]);
+        // the payment's approval says nothing of the transport
         await run("owner", "update public.lessons set approval = 'pending' where id = $1", [lesson.L2]);
+        expect(await l2()).toMatchObject({ driver: { name: DRIVER, phone: PHONE_2 }, transport: false });
+        // un-arranged («התבקשה»): a transport, no driver yet
+        await run("owner", "update public.lessons set transport_arranged = false where id = $1", [lesson.L2]);
+        expect(await l2()).toMatchObject({ driver: null, transport: true });
+        // none asked: no transport at all
+        await run("owner", "update public.lessons set transport = 'none' where id = $1", [lesson.L2]);
         expect(await l2()).toMatchObject({ driver: null, transport: false });
       });
     });
@@ -565,19 +572,23 @@ describe("links without an account", () => {
       });
     });
 
-    it("writes the pickup address and never reads it back; only where transport was approved; the log names the field, never the value", async () => {
+    it("writes the pickup address and never reads it back; only where a transport is asked and not yet arranged (v25); the log names the field, never the value", async () => {
       await inTx(async (run) => {
         const r = await run("anon", "select public.escort_pickup($1, $2, '  רחוב לדוגמה  1 ') as v", [token.e1, lesson.L2]);
         expect(r.fields[0].dataTypeID).toBe(2278); // void: nothing comes back
         expect(r.rows[0].v).toBe("");
         const t = (await run("owner", "select * from public.transport_details where lesson_id = $1", [lesson.L2])).rows[0];
-        expect(t).toMatchObject({ pickup_address: "רחוב לדוגמה 1", driver_name: DRIVER, driver_phone: PHONE_2, arranged: true });
+        expect(t).toMatchObject({ pickup_address: "רחוב לדוגמה 1", pickup_time: "07:15", pickup_min: 435 });
         expect(JSON.stringify(await view(run))).not.toContain("רחוב לדוגמה");
         const log = (await run("owner", "select actor, detail from public.activity where entity = 'lessons' and entity_id = $1 and kind = 'transport' order by id desc limit 1", [lesson.L2])).rows[0];
         expect(log).toEqual({ actor: null, detail: { fields: ["pickup_address"], via: "escort_link" } });
         expect(await code(run("anon", "select public.escort_pickup($1, $2, 'כתובת')", [token.e1, lesson.L1]))).toBe("no_transport");
         expect(await code(run("anon", "select public.escort_pickup($1, $2, '   ')", [token.e1, lesson.L2]))).toBe("bad_value");
         expect(await code(run("anon", "select public.escort_pickup($1, $2, $3)", [token.e1, lesson.L2, "א".repeat(201)]))).toBe("bad_value");
+        // arranged: the address is what logistics arranged by — the escort tells them, as the handler does
+        await run(ADMIN, "select public.set_transport_driver($1, $2::jsonb)", [lesson.L2, JSON.stringify({ driver_name: DRIVER, arranged: true })]);
+        expect(await code(run("anon", "select public.escort_pickup($1, $2, 'כתובת אחרת')", [token.e1, lesson.L2]))).toBe("transport_arranged");
+        expect((await run("owner", "select pickup_address from public.transport_details where lesson_id = $1", [lesson.L2])).rows[0].pickup_address).toBe("רחוב לדוגמה 1");
       });
     });
   });

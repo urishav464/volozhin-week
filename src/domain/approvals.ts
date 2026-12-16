@@ -1,10 +1,10 @@
-// «אישורים» (the reset, phase 3): who may decide a payment/transport request, what the header's badge counts for each
-// viewer, and the requests' rows with their pickup — pure, one rule for the approvals page, the lesson page's pay
-// step, the old panel's payment stage and the transport board. The database decides (public.decide_payments): a global
-// admin anywhere; else (v22) a member whose row OF the lesson's real, live edition is «צוות לוגיסטיקה» (logistics_staff;
-// never an all-editions row — the review) — never the edition's admins or its logistics trainees, who see the requests
-// and read the transports (maySeeTransports) but decide nothing. Vetting a speaker stays the global admin's (public.vet_speakers).
-import type { LessonTransport } from "../data/commands";
+// «אישורים» (the reset, phase 3): who may decide a payment request, what the header's badge counts for each viewer, and
+// the requests' rows — pure, one rule for the approvals page, the lesson page's pay step and the old panel's payment
+// stage. The database decides (public.decide_payments): a global admin anywhere; else (v22) a member whose row OF the
+// lesson's real, live edition is «צוות לוגיסטיקה» (logistics_staff; never an all-editions row — the review) — never the
+// edition's admins or its logistics trainees, who see the requests and read the transports (maySeeTransports) but
+// decide nothing. v25: a payment alone — a transport has no approval; logistics arrange it (mayArrangeTransport, the
+// rule of set_transport_driver). Vetting a speaker stays the global admin's (public.vet_speakers).
 import { isLogisticsRole, type Role } from "../data/types";
 import { agreedPending, type PaymentRow, pendingPayments } from "./mine";
 import type { Edition, Week } from "./types";
@@ -43,42 +43,47 @@ export function maySeeTransports(actor: DecideActor, edition: Pick<Edition, "kin
 }
 
 /**
- * app.require_logistics in the browser — who writes the driver (set_transport_driver) and marks «נשלח לדפוס»
- * (set_reader_sent): logistics (either role) or an admin of the edition; an archived edition (or an archive) its admins only.
+ * app.require_logistics in the browser — who marks «שולם» (set_paid) and «נשלח לדפוס» (set_reader_sent): logistics
+ * (either role) or an admin of the edition; an archived edition (or an archive) its admins only. (v18–v24 also the
+ * driver: since v25 mayArrangeTransport.)
  */
 export function mayLogisticsWrite(actor: Pick<DecideActor, "isAdmin" | "role">, edition: Pick<Edition, "kind" | "status">): boolean {
   return actor.isAdmin || (isLogisticsRole(actor.role) && edition.kind !== "archive" && edition.status !== "archived");
 }
 
-/** Who decides a request here, said to a viewer who sees it with no buttons (mayDecide false). */
-export function decideNote(edition: Pick<Edition, "kind" | "status"> | null | undefined): string {
-  return liveReal(edition) ? DECIDERS_NOTE : "אישור תשלום והסעה פתוח רק במחזור האמיתי של השנה.";
+/**
+ * v25: who arranges a transport, un-arranges and cancels it — the rule of set_transport_driver (app.require_transport_
+ * logistics, then app.may_see_transport): a global admin anywhere; logistics (either role) of a real, live edition.
+ * Never an edition's admin (the instructor: only logistics close a transport), never content.
+ */
+export function mayArrangeTransport(actor: Pick<DecideActor, "global" | "role">, edition: Pick<Edition, "kind" | "status"> | null | undefined): boolean {
+  if (actor.global) return true;
+  return liveReal(edition) && isLogisticsRole(actor.role);
 }
 
-/** v22: who approves a payment (and the transport asked with it) in the year's real week — the global admin too. */
-export const DECIDERS_NOTE = "את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.";
+/** Who decides a payment here, said to a viewer who sees it with no buttons (mayDecide false). */
+export function decideNote(edition: Pick<Edition, "kind" | "status"> | null | undefined): string {
+  return liveReal(edition) ? DECIDERS_NOTE : "אישור תשלום פתוח רק במחזור האמיתי של השנה.";
+}
+
+/** v22: who approves a payment in the year's real week — the global admin too. (v25: a transport has no approval.) */
+export const DECIDERS_NOTE = "את התשלומים מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.";
 
 /**
  * The header's badge, per viewer — what THIS viewer may act on: a global admin counts the speakers who agreed and wait
- * for the vetting and the requests; a «צוות לוגיסטיקה» member of a live real edition, the requests; anyone else nothing
- * (an edition's admin and a logistics trainee see the requests, but decide none of them).
+ * for the vetting and the payment requests; a «צוות לוגיסטיקה» member of a live real edition, the payment requests;
+ * anyone else nothing (an edition's admin and a logistics trainee see the requests, but decide none of them). v25:
+ * payments only — a transport waits for no approval.
  */
 export function approvalsBadge(week: Week | null, actor: DecideActor): number {
   if (!week) return 0;
   return (actor.global ? agreedPending(week).length : 0) + (mayDecide(actor, week.edition) ? pendingPayments(week).length : 0);
 }
 
-/** A request on the approvals page: the lesson, its speaker and handler, and the pickup when the viewer may read it. */
-export interface RequestRow extends PaymentRow {
-  /** null: no transport row for the lesson in the read (not sent yet, not visible to this viewer, or the read failed). */
-  pickup: Pick<LessonTransport, "pickup_address" | "pickup_time" | "pickup_min"> | null;
-}
+/** A payment request on the approvals page: the lesson, its speaker and its handler (v25: no pickup — a payment alone). */
+export type RequestRow = PaymentRow;
 
-/** The requests waiting for a decision, by time, each with its lesson's pickup from ONE transports read (or none). */
-export function requestRows(week: Week, transports: readonly LessonTransport[] | null): RequestRow[] {
-  const byLesson = new Map((transports ?? []).map((t) => [t.lesson_id, t]));
-  return pendingPayments(week).map((row) => {
-    const t = row.lesson.transport === "none" ? undefined : byLesson.get(row.lesson.id);
-    return { ...row, pickup: t ? { pickup_address: t.pickup_address, pickup_time: t.pickup_time, pickup_min: t.pickup_min } : null };
-  });
+/** The payment requests waiting for a decision, by time. */
+export function requestRows(week: Week): RequestRow[] {
+  return pendingPayments(week);
 }

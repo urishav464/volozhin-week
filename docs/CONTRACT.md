@@ -104,12 +104,13 @@ draft (`cell_closed` otherwise).
 ### `reopen_lesson(lesson)`
 
 Owner-of-the-lead-speaker's-approach or admin. Closed → draft. If `approval = 'approved'` and the
-actor is not admin → `approved_locked`; if `paid_at` is set → `paid_locked`, for everyone (money
+actor is not admin → `approved_locked`; (v25) if the transport is arranged (`transport_arranged`) and the actor is not
+admin → `transport_arranged`; if `paid_at` is set → `paid_locked`, for everyone (money
 that went out is not erased with the speaker: «שולם» is undone first). Deletes its
 `lesson_speakers`; its `accepted` pitch → `approached`. Does not change times, title, category,
 audience or teaching time. **Its stages start over** — they belonged to the speaker who leaves
 («From placement to arrival»): the lesson's `transport_details` row is deleted, and every stage
-column goes back to its default (`pay_amount` null, `transport` none, `approval` none,
+column goes back to its default (`pay_amount` null, `transport` none, `transport_arranged` false (v25), `approval` none,
 `approval_note approved_by approved_at confirm_sent_at confirm_sent_by` null, `needs_reconfirm`
 false, `escort_roster_id` null, `self_intro` false, `escort_note` null, `sources_kind` pending,
 `print_when` none, `sources_note presentation_url` null, `in_reader` false). So whoever closes the
@@ -166,7 +167,8 @@ either of its rows, never with one-row drafts beside it.
 Exactly the codes above and those of «The speaker pool» below, each with a Hebrew message in
 `src/errors.ts`:
 `not_member forbidden archived speaker_retired approach_owned not_vetted gender_unknown room_taken
-speaker_busy cell_closed merge_blocked bad_shape outside_grid approved_locked paid_locked stale`.
+speaker_busy cell_closed merge_blocked bad_shape outside_grid approved_locked paid_locked stale` — and (v25)
+`transport_arranged`, `reopen_lesson`'s for a non-admin while the transport is arranged.
 SQL raises them as `raise exception using message = '<code>', errcode = 'P0001'` (constraints
 are caught and re-raised under their code), so PostgREST returns the code as the error message.
 
@@ -561,21 +563,22 @@ over like the others.
 
 `not_closed not_handler bad_amount approval_pending approval_rejected bad_escort bad_url
 no_transport transport_hidden payment_not_approved paid_locked bad_phone bad_value` — plus
-`not_member forbidden archived stale`. (`paid_locked` is also `reopen_lesson`'s.)
+`not_member forbidden archived stale`. (`paid_locked` is also `reopen_lesson`'s.) v25 adds `transport_arranged`
+(«v25», below): the request side, `escort_pickup` and a non-admin's `reopen_lesson` once logistics arranged the transport.
 
 ## RPC signatures (milestone 3)
 
 | RPC | Parameters | Returns |
 |---|---|---|
-| `set_payment` | `p_lesson bigint, p_version integer, p_pay_amount numeric, p_transport text` | `void` |
+| `set_payment` | `p_lesson bigint, p_version integer, p_pay_amount numeric` — v25 (v18–v24 also `p_transport text`: dropped) | `void` |
 | `decide_payments` | `p_lessons bigint[], p_versions integer[], p_decision text, p_note text` (default null) | `void` |
 | `mark_confirm_sent` | `p_lesson bigint, p_version integer` | `void` |
 | `set_escort` | `p_lesson bigint, p_version integer, p_roster bigint, p_self_intro boolean, p_note text` (default null) | `void` |
 | `set_sources` | `p_lesson bigint, p_version integer, p_kind text, p_print_when text, p_note text, p_url text, p_in_reader boolean` | `void` |
 | `set_paid` | `p_lesson bigint, p_paid boolean` | `void` |
 | `get_transport_details` | `p_lesson bigint` (invoker) | `jsonb` or null |
-| `set_transport_details` | `p_lesson bigint, p_pickup_address text, p_pickup_time text, p_driver_name text, p_driver_phone text, p_arranged boolean` (default false) | `void` |
-| `set_transport_request`, `set_transport_driver` | `p_lesson bigint, p_fields jsonb` — v18 («v18», below) | `void` |
+| ~~`set_transport_details`~~ | dropped in v25 (`p_lesson bigint, p_pickup_address text, p_pickup_time text, p_driver_name text, p_driver_phone text, p_arranged boolean`) | — |
+| `set_transport_request`, `set_transport_driver` | `p_lesson bigint, p_fields jsonb` — v18 («v18», below); v25 their keys («v25») | `void` |
 | `set_confirm_template` | `p_edition bigint, p_body text` | `void` |
 | `set_duty_phrases` | `p_edition bigint, p_phrases jsonb` | `void` |
 | `set_call_template` | `p_edition bigint, p_body text` — v14 | `void` |
@@ -857,7 +860,7 @@ Realtime (the never-publish list of `schema.sql`).
 ## Errors (milestone 5a)
 
 `link_invalid link_past bad_trainee group_has_signups` — plus `not_member forbidden archived stale
-bad_value bad_escort no_transport`. Since v15 also `place_taken leader_elsewhere leader_signed_up
+bad_value bad_escort no_transport` and (v25) `transport_arranged` (`escort_pickup` once the transport is arranged). Since v15 also `place_taken leader_elsewhere leader_signed_up
 is_leader no_book`; the kk functions no longer raise `title_required` or `outside_grid`.
 
 ## RPC signatures (milestone 5a)
@@ -2718,3 +2721,117 @@ No new SECURITY DEFINER function for any role: the Security Advisor's count stay
 orders, the next year), `tests/sql/food.test.ts` (the move of the items on a database that holds them, once; an item
 refused; «נשלח»'s moment; a key no meal; the cascades), `tests/sql/upgrade.test.ts` runs on eleven bases, v13–v23 (v23 =
 `abea5fc`) — a v19–v23 item moved into a run «מוצ״ש», and what v24 writes between the runs kept.
+
+# v25 — transports owned by logistics, apart from the payment's approval (the logistics, round three — phase E; schema v25)
+
+The instructor's answers (DECISIONS «גרסה 25»): a transport has **no approval**. The handler asks it; logistics arrange
+it and close it; «אישורים» decides payments alone. Where this section and an earlier one differ, this one holds.
+
+## The two states
+
+| What | v25 | Before |
+|---|---|---|
+| `lessons.approval` | the **payment's** alone: `pending` only with an amount (`pay_amount` not null) | the payment and the transport together |
+| a transport's state | `none` (`transport = 'none'`); **`requested`** («התבקשה»: a kind, not arranged); **`arranged`** («סודרה»: `lessons.transport_arranged` — a driver and a time set by logistics) | `approval` + `transport_details.arranged` |
+| `lessons.transport_arranged` | new column, `boolean not null default false`, check `lessons_transport_arranged_check` (`transport <> 'none' or not transport_arranged`); in `load_week`, the Week, Realtime and the archive's lessons | — |
+| `transport_details.arranged` | **dropped** (moved once to the lesson, below) | the row's flag |
+
+Why a column on the lesson and not a state derived from `transport_details`: the state is read by every member — the
+stage dot, «הבא» on «היום שלי», the board's counts, the escorts' duty notes — and the details are personal data that
+never travel in the Week; the state survives the purge (which deletes the details); Realtime fires on `lessons`.
+
+## Who does what
+
+| Action | Who | Refused |
+|---|---|---|
+| ask / change / withdraw a transport — `set_transport_request` | the handler or an admin of the edition (`require_editor` + `require_handler`), on a closed lesson, **while not arranged** | `transport_arranged` once arranged (from then on they ask logistics); `not_handler`, `not_closed`, `forbidden`, `archived`, `not_member` as before |
+| arrange, change the arrangement, un-arrange, cancel — `set_transport_driver` | a **global admin**, or **logistics (either role) of the lesson's edition**, not an archive or archived (`app.require_transport_logistics`) | an edition's admin and content: `forbidden`; another edition's: `not_member`; an archived edition's logistics: `archived` |
+| read the details — `get_transport_details`, `get_transports_for` (`app.may_see_transport`) | a global admin; in a real, live edition its admins, the handler, and logistics **from the moment a transport is asked** | as before (`transport_hidden` / null) |
+| decide a payment — `decide_payments` | unchanged from v22 (a global admin; «צוות לוגיסטיקה» of the real, live edition) | unchanged |
+
+## `setPayment(lesson, version, amount)` — `set_payment(p_lesson, p_version, p_pay_amount)` → `void`
+
+The amount alone (the four-argument function is dropped). Editor, handler or admin, closed, the version, `paid_locked`
+as before. The same amount again, not rejected → no-op. Else `pay_amount` := the amount, `approval` := `pending` with
+an amount and `none` without, the note, `approved_by`, `approved_at` := null, the version + 1. A rejected request asked
+again as it was re-opens it. **The transport is never touched.**
+
+## `setTransportRequest(lesson, patch)` — `set_transport_request(p_lesson, p_fields jsonb)` → `void`
+
+Keys: `transport` (`none`, `one_way`, `round_trip`), `pickup_address`, `pickup_time`, `pickup_min` (as v18). In this
+order: the lesson (`stale`), the editor, the handler; `transport_arranged`; the shape (`bad_value`: another key, a text
+that is not one, a kind not one of the three, or `transport: 'none'` with any pickup key — a withdrawal is the kind
+alone); the values (`bad_value`); a pickup key with no kind, stored or asked: `no_transport`; a pickup key by who may not
+read it back: `transport_hidden` (the kind alone needs no such right — not personal data).
+- `transport: 'none'` withdraws it: the details row deleted, `transport` := `none`, the version + 1, one log line
+  `{fields: ["transport"]}`; on a lesson with none: nothing.
+- Else only what differs is written; a kind changed raises the version; the row is written only for a pickup key that
+  changed. One log line names the fields in the order `transport, pickup_address, pickup_time, pickup_min` — never a value.
+
+## `setTransportDriver(lesson, patch)` — `set_transport_driver(p_lesson, p_fields jsonb)` → `void`
+
+Keys: `driver_name` (≤ 80), `driver_phone` (≤ 40, ≥ 6 digits), `arranged` (a JSON boolean), `pickup_time` (≤ 60),
+`pickup_min` (0–1830 or null) — or `cancel` (JSON `true`, **alone**). In this order: the lesson (`stale`), the caller
+(`require_transport_logistics`), a transport asked (`no_transport`), `may_see_transport` (`transport_hidden`), the shape
+(`bad_value`), the values (the minute, the name, the phone's length, the time; then the phone's digits: `bad_phone`).
+The row as the patch leaves it must be whole:
+- **arranged** («סודרה»): a driver's name and a pickup minute set, else `bad_value`; the phone optional.
+- **not arranged** («התבקשה»): no driver given (`bad_value`); `arranged: false` **un-arranges** — the name and the phone
+  cleared, the time kept. Logistics may set the time while it is requested (they plan first).
+- **`cancel`**: the transport withdrawn whatever its state — the row deleted, `transport` := `none`,
+  `transport_arranged` := false, the version + 1, log `{fields: ["transport"]}`.
+Only what differs is written; `arranged` changed raises the version; one log line names the fields in the order
+`driver_name, driver_phone, arranged, pickup_time, pickup_min`.
+
+## Elsewhere
+
+- `get_transport_details` — the four fields and `arranged` (the lesson's).
+- `get_transports_for(p_edition)` — every closed lesson with a transport the caller may see, **requested and arranged**,
+  each `{lesson_id, pickup_address, pickup_time, driver_name, driver_phone, arranged, state ('requested' | 'arranged'),
+  pickup_min}`; no `approval`. The browser reads an answer of before v25 (no `state`) by its `arranged`.
+- `mark_confirm_sent` — waits for the payment alone (`approval_pending`, `approval_rejected`); a transport not yet
+  arranged does not hold the message.
+- `reopen_lesson` — `transport_arranged` for a non-admin while arranged; resets `transport_arranged`.
+- `app.duty_notes` — «הסעה» applies from the moment a transport is asked.
+- `escort_view` — `transport`: a pickup address may be written (asked, **not arranged**); `driver` once arranged, in a
+  real edition. `escort_pickup` — `no_transport` with none, `transport_arranged` once arranged.
+- `set_transport_details` — **dropped**: it let an edition's admin write a driver, around «only logistics arranges».
+- The stage dot «תשלום/הסעה» and «הבא» (`src/domain/stages.ts` `payStageSettled`): settled when the payment is approved
+  or has no amount **and** the transport is none or arranged; a payment refused is a problem.
+
+## The migration (once, in `schema.sql`, while `transport_details.arranged` exists)
+
+1. `lessons.transport_arranged` := true (the version + 1) where a transport is asked and its row was `arranged` **with
+   a driver's name**; every other transport is `requested` — a v24 request still waiting or refused included.
+2. A lesson with **no amount** whose `approval` is not `none` (a transport-only request: pending, approved or
+   rejected) → `approval` := `none`, its note, `approved_by`, `approved_at` := null (the version + 1). A payment's
+   decision — pending, approved or **rejected** — stays as it was.
+3. `transport_details.arranged` dropped. A re-run finds the column gone and does nothing.
+
+## The archive
+
+`format_version` 10: a lesson carries `transport_arranged`; the personal-data file's transport rows keep their five fields
+(`arranged` read from the lesson).
+
+## Errors (v25)
+
+New: **`transport_arranged`** — «ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה. כדי לפתוח את השיעור מחדש
+פונים לצוות המחזור.» (`set_transport_request`, `escort_pickup`, a non-admin's `reopen_lesson`). The words of
+`approval_pending`, `approval_rejected` and `approved_locked` speak of the payment alone; `transport_hidden`'s no longer
+promises a driver «after the approval».
+
+## RPC signatures (v25)
+
+| RPC | Parameters | Returns |
+|---|---|---|
+| `set_payment` | `p_lesson bigint, p_version integer, p_pay_amount numeric` | `void` |
+| `set_transport_request` | `p_lesson bigint, p_fields jsonb` — keys above | `void` |
+| `set_transport_driver` | `p_lesson bigint, p_fields jsonb` — keys above | `void` |
+
+`app.require_transport_logistics(p_edition bigint) → bigint` (a global admin passes) is a helper, executable by no API
+role. **No new SECURITY DEFINER function a browser may call; one dropped** (`set_transport_details`): the Security
+Advisor's count goes from 83 to **82**; anon's reach is as it was. `tests/sql/v25.test.ts` holds the matrix (request,
+change, withdraw, arrange, un-arrange, cancel, read the details, `get_transports_for`, decide a payment × the handler,
+other content, an edition's admin, logistics, «צוות לוגיסטיקה», another edition's logistics, an archived edition's
+logistics, an inactive member, a global admin, anon) and the catalog; `tests/sql/upgrade.test.ts` runs on twelve bases,
+v13–v24 (v24 = `eb03132`), with the migration's cases; `tests/parity/scenariosV25.ts` pins the engine to the SQL.

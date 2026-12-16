@@ -2,7 +2,7 @@
 //   * members.role takes `logistics_staff`; only a global admin adds one, makes someone one, or changes, deactivates or
 //     deletes one — an edition's admin manages content and logistics rows alone (members_admin_write), as with an
 //     admin's row: otherwise the edition's admins, who no longer decide, could name who does;
-//   * decide_payments — a payment and, until the transports are logistics' own (phase ה), the transport asked with it —
+//   * decide_payments — a payment (and, v22–v24, the transport asked with it; since v25 the payment alone) —
 //     a global admin anywhere, or a `logistics_staff` member of the lesson's own real edition that is not archived.
 //     An edition's admin, a logistics trainee, content, another edition's staff: `forbidden`; an outsider `not_member`;
 //   * everything else a `logistics` member may or may not do, a `logistics_staff` member may or may not do the same —
@@ -193,7 +193,7 @@ describe("v22", () => {
       expect(await once(STRANGER, "select public.decide_payments('{}', '{}', 'approved')")).toBe("not_member");
     });
 
-    it("the decision is written as theirs: approved_by their member row, the note, a new version — the transport approved with it", async () => {
+    it("the decision is written as theirs: approved_by their member row, the note, a new version — the transport as it was (v25: no approval of its own)", async () => {
       await inTx(async (run) => {
         const S = member("live", "logistics_staff");
         const before = Number((await run("owner", "select version from public.lessons where id = $1", [fx.live.pending])).rows[0].version);
@@ -244,9 +244,10 @@ describe("v22", () => {
     type Op = { how: "once" | "read" | "touched"; sql: (kind: Kind) => [string, unknown[]] };
     const OPS: Record<string, Op> = {
       "set_paid": { how: "once", sql: (k) => ["select public.set_paid($1, true)", [fx[k].approved]] },
-      "set_transport_driver": { how: "once", sql: (k) => ["select public.set_transport_driver($1, '{\"driver_name\": \"נהג/ת לדוגמה\", \"arranged\": true}')", [fx[k].approved]] },
-      "set_transport_driver before the approval": { how: "once", sql: (k) => ["select public.set_transport_driver($1, '{\"arranged\": true}')", [fx[k].pending]] },
-      "set_transport_details": { how: "once", sql: (k) => ["select public.set_transport_details($1, 'כתובת לדוגמה', '07:15', 'נהג/ת לדוגמה', null, true)", [fx[k].approved]] },
+      // v25: arranging takes a driver and a time; a transport is arranged whatever its payment's approval
+      "set_transport_driver": { how: "once", sql: (k) => ["select public.set_transport_driver($1, '{\"driver_name\": \"נהג/ת לדוגמה\", \"pickup_min\": 435, \"arranged\": true}')", [fx[k].approved]] },
+      "set_transport_driver beside a payment waiting": { how: "once", sql: (k) => ["select public.set_transport_driver($1, '{\"driver_name\": \"נהג/ת לדוגמה\", \"pickup_min\": 435, \"arranged\": true}')", [fx[k].pending]] },
+      "a transport cancelled": { how: "once", sql: (k) => ["select public.set_transport_driver($1, '{\"cancel\": true}')", [fx[k].pending]] },
       "set_transport_request": { how: "once", sql: (k) => ["select public.set_transport_request($1, '{\"pickup_min\": 435}')", [fx[k].pending]] },
       "get_transport_details": { how: "read", sql: (k) => ["select public.get_transport_details($1) ->> 'pickup_address' as a", [fx[k].pending]] },
       "get_transports_for": { how: "read", sql: (k) => ["select jsonb_array_length(public.get_transports_for($1)) as n", [ed[k]]] },
@@ -275,7 +276,7 @@ describe("v22", () => {
       "set_reader_sent": { how: "once", sql: (k) => ["select public.set_reader_sent($1, true)", [ed[k]]] },
       "set_escort": { how: "once", sql: (k) => [`select public.set_escort($1, ${version(fx[k].approved)}, $2, false, 'הערה למלווה')`, [fx[k].approved, fx[k].t2]] },
       // what neither may do
-      "set_payment (the grid's editors)": { how: "once", sql: (k) => [`select public.set_payment($1, ${version(fx[k].pending)}, 100, 'none')`, [fx[k].pending]] },
+      "set_payment (the grid's editors)": { how: "once", sql: (k) => [`select public.set_payment($1, ${version(fx[k].pending)}, 100)`, [fx[k].pending]] },
       "a memorial slot's liaison": { how: "once", sql: (k) => [`select public.set_escort($1, ${version(fx[k].memorial)}, $2, false)`, [fx[k].memorial, fx[k].t2]] },
       "issue_link schedule": { how: "once", sql: (k) => ["select public.issue_link($1, 'schedule')", [ed[k]]] },
       "revoke_link schedule": { how: "once", sql: (k) => ["select public.revoke_link($1)", [fx[k].scheduleLink]] },
@@ -306,7 +307,7 @@ describe("v22", () => {
 
     it("and in a live edition, what logistics does «צוות לוגיסטיקה» does — never a no on both sides", async () => {
       const S = member("live", "logistics_staff");
-      const ok = ["set_paid", "set_transport_driver", "a duty added", "a head's phone set", "a cohort's phone set", "a trainee added", "kk_set_window", "kk_place", "kk_unplace",
+      const ok = ["set_paid", "set_transport_driver", "set_transport_driver beside a payment waiting", "a transport cancelled", "a duty added", "a head's phone set", "a cohort's phone set", "a trainee added", "kk_set_window", "kk_place", "kk_unplace",
         "issue_link kk_signup", "revoke_link kk_signup", "set_book_order", "set_reader_sent", "set_escort"];
       for (const name of ok) expect(await outcome(S, OPS[name], "live"), name).toBe("ok");
       expect(await outcome(S, OPS["a cohort renamed"], "live")).toBe("rows:1");
@@ -374,8 +375,8 @@ describe("v22", () => {
   });
 
   describe("the catalog", () => {
-    it("is v22 or later (v24 now); app.is_logistics_role pinned, immutable, no API role's to run; members' role check has the four", async () => {
-      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(24);
+    it("is v22 or later (v25 now); app.is_logistics_role pinned, immutable, no API role's to run; members' role check has the four", async () => {
+      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25);
       expect((await db.query(
         `select p.prosecdef, p.provolatile, coalesce(array_to_string(p.proconfig, ','), '') as cfg,
                 has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth, has_function_privilege('anon', p.oid, 'EXECUTE') as anon,

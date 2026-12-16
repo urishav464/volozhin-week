@@ -694,7 +694,7 @@ export function LessonDetails({ model, lesson: l, canEdit, onSave }: { model: Gr
 /**
  * «פתיחה מחדש»: the lesson goes back to a draft, and its stages — the speaker's — start over
  * (CONTRACT reopen_lesson). When any stage holds something, it says what goes before doing it.
- * Paid money is never erased (paid_locked); an approved request is the edition's admins' to reopen.
+ * Paid money is never erased (paid_locked); an approved payment, and (v25) an arranged transport, are the edition's admins' to reopen.
  */
 export function Reopen({ lesson: l, isAdmin, files, onReopen }: { lesson: Lesson; isAdmin: boolean; files: number; onReopen: () => void }) {
   const [asking, setAsking] = useState(false);
@@ -705,7 +705,11 @@ export function Reopen({ lesson: l, isAdmin, files, onReopen }: { lesson: Lesson
     return <p className="text-sm text-ink-soft">שולם — כדי לפתוח מחדש, קודם מבטלים «שולם» בשלב התשלום.</p>;
   }
   if (l.approval === "approved" && !isAdmin) {
-    return <p className="text-sm text-ink-soft">הבקשה אושרה — רק צוות המחזור פותח מחדש.</p>;
+    return <p className="text-sm text-ink-soft">התשלום אושר — רק צוות המחזור פותח מחדש.</p>;
+  }
+  // v25: logistics arranged the transport — the handler asks them (reopen_lesson: `transport_arranged`)
+  if (l.transport_arranged && !isAdmin) {
+    return <p className="text-sm text-ink-soft">ההסעה סודרה — רק צוות המחזור פותח מחדש, או שהלוגיסטיקה מבטלת את ההסעה קודם.</p>;
   }
   if (asking) {
     return (

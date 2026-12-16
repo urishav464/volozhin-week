@@ -1,66 +1,69 @@
-// «לוגיסטיקה ← הסעות וצוות» — the transport board (the reset, phase 3), for logistics and the admins: ONE transports read
-// (cmds.transports(): the requests that wait and the approved ones, each with its pickup_min — personal data, never in
-// the Week) and the edition's staff shifts (useRota: port.rota.load, no phones), re-read when a board lesson's version
-// or decision changes, after every write, and (the review) on the tab's return and every two minutes (useTransports.ts). One day at a time (`?day=`): a time axis from a tablet up (BoardAxis —
-// aria-hidden) and its text twin, the list, which is the phone's whole board. A request is decided right here by whoever
-// public.decide_payments lets (mayDecide — v22 «צוות לוגיסטיקה»; one approval decides the payment and the transport
-// together; a logistics trainee or an edition's admin reads the row and who decides it, decideNote); an approved
-// transport gets its driver and «סודר» through set_transport_driver only (DriverForm — v20: with its two suggestion
-// lists, «במשמרת בשעת האיסוף» and «אחריות של מכינה», lanes.ts driverSuggestions; a cohort's contact's phone only for
-// whom maySeeRotaContacts, read on the click). Beside the day's staff shifts (v19) the cohorts whose staff can drive,
-// those on campus that day first — names only (lanes.ts driveCohorts). The pickup is the handler's: read-only here,
-// written on the lesson page («לדף השיעור»). The addresses and the drivers' phones only behind «כולל כתובות וטלפונים».
-// Print and the files (v20): «הסעות וצוות» — the staff's shifts and the APPROVED transports by day and time
-// (transportStaffTable); the xlsx adds «הסעות», the approved transports alone (transportRows / transportTable).
+// «לוגיסטיקה ← מרצים ← הסעות» — logistics' transport board (the reset, phase 3; v25: the transports are logistics' own,
+// with no approval step). ONE transports read (cmds.transports(): every transport asked, each with its state and its
+// pickup_min — personal data, never in the Week) and the edition's staff shifts (useRota: port.rota.load, no phones),
+// re-read when a board lesson's version or state changes, after every write, and (the review) on the tab's return and
+// every two minutes (useTransports.ts). One day at a time (`?day=`): a time axis from a tablet up (BoardAxis —
+// aria-hidden) and its text twin, the list, which is the phone's whole board. The list is by pickup time: each request
+// with its state («התבקשה» / «סודרה» — the lesson's own, from the Week), the staff on campus during the trip and the
+// cohorts that could drive (lanes.ts driverSuggestions — the crossing of the requests and the staff), and for whom
+// set_transport_driver lets close it (mayArrangeTransport: logistics of the edition, either role, or a global admin —
+// never the edition's admins, who read the board) «סידור ההסעה» (ArrangeForm: a driver from the suggestions or typed, a
+// phone, the time), «ביטול הסידור» (back to «התבקשה», the driver cleared) and «ביטול ההסעה» (back to none). The pickup
+// address is the handler's: written on the lesson page (they change it until it is arranged, then they ask here). The
+// addresses and the drivers' phones only behind «כולל כתובות וטלפונים».
+// Print and the files (v25): «לוח ההסעות» by day or by driver (transportScheduleByDay / ByDriver — the one chosen is
+// printed and the CSV's; the xlsx has both, «הסעות וצוות» and the list «הסעות»).
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { TransportDriverPatch } from "../../data/commands";
-import { decideNote, mayDecide } from "../../domain/approvals";
+import { mayArrangeTransport } from "../../domain/approvals";
 import { lessonPath } from "../../domain/routes";
-import { shekels } from "../../domain/stages";
 import { DAY_NAMES, DAYS, type Day, fmt, fmtRange } from "../../domain/time";
-import { transportRows, transportStaffTable, transportTable } from "../../exports/logistics";
+import { NOT_ARRANGED, type ScheduleView, transportRows, transportScheduleByDay, transportScheduleByDriver, transportStaffTable, transportTable } from "../../exports/logistics";
 import { teachingWhen } from "../../exports/tracking";
 import { Chip } from "../../grid/bits";
 import { maySeeRotaContacts, useRota } from "../rota/shared";
-import { Button, useFocusBack, useFocusRescue, useRunner } from "../settings/kit";
-import { Decide } from "../stages/PaymentStage";
-import { mayArrangeDriver } from "../lesson/StaffTransport";
-import { type Act, LINK_BUTTON, memberName } from "../stages/parts";
+import { Button, Confirm, useFocusBack, useFocusRescue, useRunner } from "../settings/kit";
+import { LINK_BUTTON, memberName } from "../stages/parts";
 import { BoardAxis } from "./BoardAxis";
-import { ARRANGED_NOTE, DriverForm, type DriverSuggest, useCohortPhone } from "./DriverForm";
+import { ArrangeForm, type DriverSuggest, useCohortPhone } from "./DriverForm";
 import {
-  AXIS, boardCounts, boardDayParam, boardPickupMin, type BoardState, defaultBoardDay, type DriveCohort, driverSuggestions, lanesPerDay, pickupText, type ShiftLane, type TransportLane,
-  transportLanes,
+  AXIS, boardCounts, boardDayParam, boardPickupMin, type BoardState, defaultBoardDay, type DriveCohort, type DriverSuggestions, driverSuggestions, lanesPerDay, pickupText,
+  type ShiftLane, type TransportLane, transportLanes,
 } from "./lanes";
 import { Bar, PaperTable, PersonalToggle, type TabProps } from "./parts";
 import { useTransports } from "./useTransports";
 
-/** Where a transport stands, in words (the axis draws it in colour). */
+/** Where a transport stands, in words (the axis draws it in colour) — v25: no approval step. */
 export const BOARD_STATE: Record<BoardState, { text: string; tone: "warn" | "info" | "ok" }> = {
-  pending: { text: "ממתין לאישור", tone: "warn" },
-  approved: { text: "אושר — עוד לא סודר", tone: "info" },
-  arranged: { text: "סודר", tone: "ok" },
+  requested: { text: "התבקשה — עוד לא סודרה", tone: "warn" },
+  arranged: { text: "סודרה", tone: "ok" },
 };
 
-/** An approved transport while the read failed: whether it was arranged is the read's to say. */
-export const APPROVED_UNKNOWN = { text: "אושר", tone: "info" } as const;
 export const NOT_LOADED = "לא נטען";
 
-export const PICKUP_ON_LESSON_PAGE = "את כתובת ושעת האיסוף כותבים בדף השיעור.";
+export const PICKUP_ON_LESSON_PAGE = "את כתובת האיסוף כותבים בדף השיעור — מי שמטפל/ת במרצה, עד שההסעה מסודרת.";
+/** Said to who reads the board but does not close a transport (an edition's admin): who does. */
+export const ARRANGERS_NOTE = "את ההסעות מסדרים צוות הלוגיסטיקה (והמדריך/ה של כל המחזורים).";
 export const DETAILS_HIDDEN = "פרטי ההסעה לא גלויים לך.";
 export const UNKNOWN_PICKUP = "שעת איסוף לא ידועה";
+/** «ביטול הסידור» asks once: the driver goes, and the escort's page stops showing them. */
+export const UNARRANGE_CONFIRM = "לבטל את הסידור? הנהג/ת והטלפון יימחקו, וההסעה תחזור ל«התבקשה».";
+/** «ביטול ההסעה» asks once: the request goes with its address and time. */
+export const CANCEL_CONFIRM = "לבטל את ההסעה? היא תימחק עם כתובת ושעת האיסוף, ומי שמטפל/ת במרצה יראה/תראה שאין הסעה.";
 
 const rowId = (lessonId: number) => `board-row-${lessonId}`;
 
+export const SCHEDULE_VIEW_LABEL: Record<ScheduleView, string> = { day: "לפי יום", driver: "לפי נהג/ת" };
+
 export function TransportBoard({ port, week, actor, notify, clear, label, reload }: TabProps & { reload: () => Promise<void> }) {
   const cmds = useMemo(() => port.commands(week.edition.id), [port, week.edition.id]);
-  // the one transports read: again whenever a board lesson's version or decision changes (a request sent, decided,
-  // changed), when the tab comes back into view and every two minutes while it is (the review: a pickup corrected or a
-  // driver set elsewhere changes no lesson) — useTransports.ts, the staff schedule's too
+  // the one transports read: again whenever a board lesson's version or state changes, when the tab comes back into
+  // view and every two minutes while it is (useTransports.ts — the staff schedule's too)
   const { rows: details, failed, load } = useTransports(port, week);
   // «כולל כתובות וטלפונים»: off by default; the board is keyed by the edition, so another edition starts it off again
   const [personal, setPersonal] = useState(false);
+  const [view, setView] = useState<ScheduleView>("day");
   const [editing, setEditing] = useState<number | null>(null);
   const rota = useRota(port, week.edition.id);
   const { busy, run } = useRunner(notify, clear);
@@ -80,52 +83,58 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
     );
   const perDay = lanesPerDay(week);
   const lanes = useMemo(() => transportLanes(week, details, rota.data, day), [week, details, rota.data, day]);
-  const counts = boardCounts(week, details);
-  const total = DAYS.reduce<number>((n, d) => n + perDay[d], 0);
-  const deciding = mayDecide(actor, week.edition);
-  // set_transport_driver's people (app.require_logistics): logistics or an admin, an archive the admins' only — one
-  // rule with the lesson page's «פרטי ההסעה»
-  const mayDriver = mayArrangeDriver(actor, week);
+  const counts = boardCounts(week);
+  const total = counts.requested + counts.arranged;
+  // set_transport_driver's people (v25): logistics of the edition or a global admin — never an edition's admin
+  const arranges = mayArrangeTransport(actor, week.edition);
   // v20: a cohort's contact's phone into «טלפון הנהג/ת» — only for whom app.may_see_rota_contacts would give one
   const phoneFor = useCohortPhone(port, week.edition.id, maySeeRotaContacts(actor, week.edition));
-  const suggestFor = (t: TransportLane): DriverSuggest => ({
-    lists: rota.data ? driverSuggestions(week, rota.data, t.lesson, boardPickupMin(t.lesson.start_min, t.details)) : null,
-    failed: rota.data == null && rota.failed != null,
-    phoneFor,
-  });
+  const suggestionsOf = (t: TransportLane): DriverSuggestions | null =>
+    rota.data ? driverSuggestions(week, rota.data, t.lesson, boardPickupMin(t.lesson.start_min, t.details)) : null;
+  const suggestFor = (t: TransportLane): DriverSuggest => ({ lists: suggestionsOf(t), failed: rota.data == null && rota.failed != null, phoneFor });
 
   const rows = useMemo(() => transportRows(week, details), [week, details]);
-  // on paper and in the CSV «הסעות וצוות»; the xlsx also the approved transports alone
-  const table = () => transportStaffTable({ week, details, rota: rota.data, personal });
-  const sheets = () => [table(), transportTable(rows, week.edition.label, personal)];
+  // «לוח ההסעות»: the view chosen on paper and in the CSV; the xlsx has both, the staff beside the transports, and the list
+  const byDay = () => transportScheduleByDay({ week, details, personal });
+  const byDriver = () => transportScheduleByDriver({ week, details, personal });
+  const table = () => (view === "day" ? byDay() : byDriver());
+  const sheets = () => [byDay(), byDriver(), transportStaffTable({ week, details, rota: rota.data, personal }), transportTable(rows, week.edition.label, personal)];
 
   /** A write, then the week and the read again (a stale answer: the runner says so, and both are fresh). */
-  const act: Act = async (k, fn, ok, onRefused) => {
-    const done = await run(k, fn, ok, onRefused);
+  const write = async (lessonId: number, what: string, patch: TransportDriverPatch, ok: string, onRefused?: (code: string | null) => boolean) => {
+    const done = await run(`${lessonId}|${what}`, () => cmds.setTransportDriver(lessonId, patch), ok, onRefused);
     await Promise.all([reload(), load()]);
+    // the row may have left the day (cancelled) or changed under the hand: it keeps the focus, else the list's heading
+    rescue(() => document.getElementById(rowId(lessonId)) ?? document.getElementById("board-transports"));
     return done;
   };
   const pick = (lessonId: number) => document.getElementById(rowId(lessonId))?.focus();
 
-  // the read failed: what it alone says (who is arranged, the pickups) is not known — never «סודרו 0»
-  const unknown = details == null && failed;
   const summary =
-    details == null && !failed ? (
-      "טוען…"
-    ) : total === 0 ? (
+    total === 0 ? (
       "אין הסעות שהתבקשו."
     ) : (
       <span data-board-counts>
-        ממתינות לאישור {counts.pending} · אושרו {counts.approved}
-        {!unknown && <> · סודרו {counts.arranged}</>}
+        התבקשו ועוד לא סודרו {counts.requested} · סודרו {counts.arranged}
       </span>
     );
 
   return (
     <>
-      <PaperTable table={table()} title={`${label} · שבוע וולוז'ין ${week.edition.label}${personal ? " · כולל כתובות וטלפונים: מידע אישי" : ""}`} landscape />
+      <PaperTable table={table()} title={`${label} · לוח ההסעות ${SCHEDULE_VIEW_LABEL[view]} · שבוע וולוז'ין ${week.edition.label}${personal ? " · כולל כתובות וטלפונים: מידע אישי" : ""}`} landscape />
       <Bar week={week} tab="transports" table={table} sheets={sheets} personal={personal} notify={notify} summary={summary}>
         <PersonalToggle on={personal} setOn={setPersonal} />
+        <fieldset className="min-w-0" data-schedule-view={view}>
+          <legend className="text-sm font-semibold">לוח ההסעות להדפסה</legend>
+          <div className="flex flex-wrap gap-x-3">
+            {(["day", "driver"] as const).map((v) => (
+              <label key={v} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                <input type="radio" name="schedule-view" checked={view === v} onChange={() => setView(v)} className="size-4 accent-navy" />
+                {SCHEDULE_VIEW_LABEL[v]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </Bar>
       {failed && (
         <div role="alert" className="rounded-lg border border-bad/30 bg-bad/5 p-3 text-sm print:hidden">
@@ -134,11 +143,9 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
         </div>
       )}
       <div className="space-y-1 text-sm text-ink-soft print:hidden">
-        <p>
-          {PICKUP_ON_LESSON_PAGE} {ARRANGED_NOTE}
-        </p>
-        {!deciding && counts.pending > 0 && <p data-decide-note>{decideNote(week.edition)}</p>}
-        <p>בהדפסה ובקבצים: «הסעות וצוות» — משמרות הצוות וההסעות שאושרו, לפי יום ושעה (הסעה לפני 06:30 עם הלילה שלפניה).</p>
+        <p>{PICKUP_ON_LESSON_PAGE}</p>
+        {!arranges && total > 0 && <p data-arrangers-note>{ARRANGERS_NOTE}</p>}
+        <p>בהדפסה ובקבצים: «לוח ההסעות» לפי יום או לפי נהג/ת (הסעה לפני 06:30 עם הלילה שלפניה). בקובץ xlsx — שניהם, ועוד «הסעות וצוות» ורשימת ההסעות.</p>
       </div>
 
       <div role="group" aria-label="ימים" className="flex flex-wrap gap-1.5 print:hidden">
@@ -175,28 +182,25 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
                     lane={t}
                     week={week}
                     loaded={details != null}
-                    unknown={unknown}
+                    unknown={details == null && failed}
                     personal={personal}
-                    deciding={deciding}
-                    mayDriver={mayDriver}
+                    arranges={arranges}
                     busy={busy}
-                    act={act}
-                    decide={cmds.decidePayments}
+                    onCampus={suggestionsOf(t)}
+                    rotaLoading={rota.data == null && rota.failed == null}
                     editing={editing === t.lesson.id}
                     suggest={editing === t.lesson.id ? suggestFor(t) : undefined}
                     onEdit={() => setEditing(t.lesson.id)}
-                    editRef={focus.ref(`driver-${t.lesson.id}`)}
-                    onDecided={() => rescue(() => document.getElementById(rowId(t.lesson.id)) ?? document.getElementById("board-transports"))}
+                    editRef={focus.ref(`arrange-${t.lesson.id}`)}
                     onSave={async (patch, onRefused) => {
-                      const ok = await run(`${t.lesson.id}|driver`, () => cmds.setTransportDriver(t.lesson.id, patch), "פרטי הנהג/ת נשמרו", onRefused);
-                      await load();
-                      // refused because the request changed meanwhile (back to «ממתין»): the form is gone, the row keeps the focus
-                      if (!ok) rescue(() => document.getElementById(rowId(t.lesson.id)) ?? document.getElementById("board-transports"));
+                      const ok = await write(t.lesson.id, "arrange", patch, t.state === "arranged" ? "הסידור נשמר" : "ההסעה סודרה", onRefused);
                       return ok;
                     }}
+                    onUnarrange={() => write(t.lesson.id, "unarrange", { arranged: false }, "הסידור בוטל — ההסעה חזרה ל«התבקשה»")}
+                    onCancel={() => write(t.lesson.id, "cancel", { cancel: true }, "ההסעה בוטלה")}
                     onClose={() => {
                       setEditing(null);
-                      focus.back(`driver-${t.lesson.id}`);
+                      focus.back(`arrange-${t.lesson.id}`);
                     }}
                   />
                 ))}
@@ -213,60 +217,79 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
   );
 }
 
+/**
+ * Who is on campus during the trip — the crossing of a request and the staff (driverSuggestions): the staff on shift
+ * between the pickup and the lesson's start, and the cohorts that can drive and are on campus then. Names and hours
+ * only (no phone). Nothing without a pickup time.
+ */
+function OnCampus({ lists, loading }: { lists: DriverSuggestions | null; loading: boolean }) {
+  if (lists == null) return <>{loading ? "טוען…" : "לא נטען"}</>;
+  if (lists.at == null) return <>אין שעת איסוף</>;
+  const people = lists.staff.map((p) => `${p.who} (${fmtRange(p.shift.start_min, p.shift.end_min)})`);
+  const cohorts = lists.cohorts.map((c) => c.cohort.name);
+  if (people.length === 0 && cohorts.length === 0) return <>אין אנשי צוות במשמרת בשעות האלה</>;
+  return (
+    <span data-on-campus>
+      {people.length > 0 && <bdi>{people.join(" · ")}</bdi>}
+      {people.length > 0 && cohorts.length > 0 && " · "}
+      {cohorts.length > 0 && <>מכינות שיכולות להסיע: {cohorts.join(", ")}</>}
+    </span>
+  );
+}
+
 function TransportItem({
   lane: t,
   week,
   loaded,
   unknown,
   personal,
-  deciding,
-  mayDriver,
+  arranges,
   busy,
-  act,
-  decide,
+  onCampus,
+  rotaLoading,
   editing,
   suggest,
   onEdit,
   editRef,
-  onDecided,
   onSave,
+  onUnarrange,
+  onCancel,
   onClose,
 }: {
   lane: TransportLane;
   week: TabProps["week"];
   loaded: boolean;
-  /** The transports read failed: whether it is arranged, and the pickup, are not known. */
+  /** The transports read failed: the pickup and the driver are not known (the state is: the Week says it). */
   unknown: boolean;
   personal: boolean;
-  deciding: boolean;
-  mayDriver: boolean;
+  /** May this viewer close it (mayArrangeTransport)? Else the row is read-only. */
+  arranges: boolean;
   busy: string | null;
-  act: Act;
-  decide: Parameters<typeof Decide>[0]["decide"];
+  /** The staff and cohorts on campus during the trip (null while the rota loads, or when it failed). */
+  onCampus: DriverSuggestions | null;
+  rotaLoading: boolean;
   editing: boolean;
-  /** v20: who could drive, while the driver's form is open. */
+  /** v20: who could drive, while the form is open. */
   suggest?: DriverSuggest;
   onEdit: () => void;
   editRef: (el: HTMLElement | null) => void;
-  onDecided: () => void;
   onSave: (patch: TransportDriverPatch, onRefused: (code: string | null) => boolean) => Promise<boolean>;
+  onUnarrange: () => Promise<boolean>;
+  onCancel: () => Promise<boolean>;
   onClose: () => void;
 }) {
   const l = t.lesson;
   const d = t.details;
-  // an approved transport whose read failed: «אושר», never «עוד לא סודר» (it may well be)
-  const state = unknown && t.state !== "pending" ? APPROVED_UNKNOWN : BOARD_STATE[t.state];
+  const state = BOARD_STATE[t.state];
   const when = teachingWhen(l, week.edition.settings?.lesson_minutes);
   const handler = memberName(week, t.handler);
   const name = t.speaker || t.title;
-  // this row's own busy key: «<lesson>|<what>» — the Decide box and the form read theirs only
+  // this row's own busy key: «<lesson>|<what>»
   const prefix = `${l.id}|`;
   const mine = busy?.startsWith(prefix) ? busy.slice(prefix.length) : null;
-  const rowAct: Act = async (k, fn, ok, onRefused) => {
-    const done = await act(prefix + k, fn, ok, onRefused);
-    onDecided();
-    return done;
-  };
+  const [asking, setAsking] = useState<"unarrange" | "cancel" | null>(null);
+  const focus = useFocusBack();
+  const rescue = useFocusRescue();
   const p = pickupText(t);
 
   return (
@@ -322,11 +345,15 @@ function TransportItem({
             <dd className="min-w-0 break-words">{d.pickup_address || "—"}</dd>
           </>
         )}
-        {t.state !== "pending" && d && (
+        <dt className="text-ink-soft">בקמפוס בשעת הנסיעה</dt>
+        <dd className="min-w-0 break-words text-ink-soft">
+          <OnCampus lists={onCampus} loading={rotaLoading} />
+        </dd>
+        {t.state === "arranged" && d && (
           <>
             <dt className="text-ink-soft">נהג/ת</dt>
             <dd className="min-w-0 break-words" data-driver>
-              {d.driver_name || "—"}
+              {d.driver_name || NOT_ARRANGED}
             </dd>
             {personal && (
               <>
@@ -338,30 +365,58 @@ function TransportItem({
         )}
       </dl>
 
-      {t.state === "pending" && deciding && (
-        <div className="space-y-2">
-          {l.pay_amount != null && (
-            <p className="text-sm">
-              אישור אחד מחליט גם על התשלום (<bdi>{shekels(l.pay_amount)}</bdi>) וגם על ההסעה.
-            </p>
-          )}
-          <Decide key={l.version} lesson={l} busy={mine} act={rowAct} decide={decide} />
+      {arranges && d && editing && (
+        <div className="rounded-lg border border-line bg-paper-light p-3">
+          <ArrangeForm
+            label={name}
+            d={{ driver_name: d.driver_name, driver_phone: d.driver_phone, pickup_time: d.pickup_time, pickup_min: d.pickup_min, arranged: t.state === "arranged" }}
+            lessonStart={l.start_min}
+            busy={mine === "arrange"}
+            onSave={onSave}
+            onClose={onClose}
+            suggest={suggest}
+          />
         </div>
       )}
 
-      {t.state !== "pending" && mayDriver && d && (
-        editing ? (
-          <div className="rounded-lg border border-line bg-paper-light p-3">
-            <DriverForm label={name} d={d} busy={mine === "driver"} onSave={onSave} onClose={onClose} suggest={suggest} />
-          </div>
-        ) : (
-          <Button ref={editRef} onClick={onEdit} aria-label={`עריכת הנהג/ת: ${name}`}>
-            עריכת הנהג/ת
-          </Button>
-        )
+      {arranges && d && !editing && asking && (
+        <Confirm
+          text={asking === "cancel" ? CANCEL_CONFIRM : UNARRANGE_CONFIRM}
+          confirm={asking === "cancel" ? "ביטול ההסעה" : "ביטול הסידור"}
+          // the way back: «ביטול» would read as the action itself
+          cancel="חזרה"
+          busy={mine === asking}
+          onConfirm={async () => {
+            const done = await (asking === "cancel" ? onCancel() : onUnarrange());
+            if (!done) return;
+            setAsking(null);
+            // the question leaves with its buttons: the row keeps the focus (a cancelled one has left: the list's heading)
+            rescue(() => document.getElementById(rowId(l.id)) ?? document.getElementById("board-transports"));
+          }}
+          onCancel={() => {
+            const k = asking;
+            setAsking(null);
+            focus.back(k);
+          }}
+        />
       )}
 
       <div className="flex flex-wrap gap-2">
+        {arranges && d && !editing && !asking && (
+          <>
+            <Button ref={editRef} kind={t.state === "requested" ? "primary" : "secondary"} onClick={onEdit} aria-label={`${t.state === "requested" ? "סידור ההסעה" : "עריכת הסידור"}: ${name}`}>
+              {t.state === "requested" ? "סידור ההסעה" : "עריכת הסידור"}
+            </Button>
+            {t.state === "arranged" && (
+              <Button ref={focus.ref("unarrange")} kind="quiet" onClick={() => setAsking("unarrange")} aria-label={`ביטול הסידור: ${name}`}>
+                ביטול הסידור
+              </Button>
+            )}
+            <Button ref={focus.ref("cancel")} kind="quiet" onClick={() => setAsking("cancel")} aria-label={`ביטול ההסעה: ${name}`}>
+              ביטול ההסעה
+            </Button>
+          </>
+        )}
         <Link to={lessonPath(l.id, "pay")} className={LINK_BUTTON} aria-label={`לדף השיעור: ${name}`}>
           לדף השיעור
         </Link>

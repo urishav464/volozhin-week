@@ -22,7 +22,7 @@ import { rotaSlots } from "../domain/rota";
 import type { Day } from "../domain/time";
 import {
   type Approach, type Category, type DayOwner, type Gender, LESSON_STAGE_DEFAULTS, type Lesson, type LessonSpeaker, type Pitch, type RosterMember, type SlotAvailability, type SourceFile,
-  type Speaker, type SpeakerContacts, type TransportDetails, type Week,
+  type Speaker, type SpeakerContacts, type Week,
 } from "../domain/types";
 import { addDays, israelDate } from "../domain/israelTime";
 import { demoPhotoBytes } from "./demoPhoto";
@@ -131,7 +131,7 @@ export function demoWeek(): Week {
   // 08:30 is done in every stage; 10:00 and 11:30 share one escort with no break between.
   closed(0, 510, 600, 1, {
     title: "פתיחת השבוע (לדוגמה)", category_id: 3, teach_min: 75,
-    pay_amount: 100, transport: "one_way", ...approved, paid_at: at(12), ...sent(2),
+    pay_amount: 100, transport: "one_way", transport_arranged: true, ...approved, paid_at: at(12), ...sent(2),
     escort_roster_id: 1, sources_kind: "sheet", print_when: "before", sources_note: "דף מקורות (נתון לדוגמה)", in_reader: true,
   });
   closed(0, 600, 690, 3, { ...sent(4), escort_roster_id: 2, sources_kind: "presentation", presentation_url: "https://slides.example/presentation-demo" });
@@ -141,7 +141,7 @@ export function demoWeek(): Week {
   closed(0, 1470, 1560, 2, { self_intro: true, sources_kind: "none" });
 
   // Monday: a 60+30 split at 14:30, and the all-night merge 00:30–05:00 — three women, three men (balanced).
-  closed(1, 510, 600, 4, { pay_amount: 200, transport: "round_trip", approval: "pending" }); // waits for the instructor
+  closed(1, 510, 600, 4, { pay_amount: 200, transport: "round_trip", approval: "pending" }); // the payment waits for its approval; the transport is requested
   closed(1, 600, 690, 25, { pay_amount: 300, approval: "rejected", approval_note: "נתון לדוגמה: לבדוק שוב את הסכום", approved_by: 1, approved_at: at(9) });
   closed(1, 870, 930, 8, { teach_min: 60, ...sent(1), needs_reconfirm: true }); // moved after the message went out
   closed(1, 930, 960, 27, { teach_min: 30, sources_kind: "sheet_video", print_when: "same_day" });
@@ -157,7 +157,7 @@ export function demoWeek(): Week {
   drafted(2, 1200, 1290, [56]);
 
   // Wednesday: a speaker who declined, placed again (a live pitch: «החזרה לתהליך» puts them «לפני שיחה»), and an empty evening.
-  closed(3, 600, 690, 19, { transport: "one_way", ...approved });
+  closed(3, 600, 690, 19, { transport: "one_way" }); // v25: a transport alone — requested, logistics' to arrange (no approval)
   closed(3, 690, 780, 20, { escort_roster_id: 4, escort_note: "נתון לדוגמה: להגיע רבע שעה לפני", ...sent(1) }); // sources still to come
   const declined = approachOf(23, "declined");
   pitches.push({ id: ++pitchId, lesson_id: lesson(3, 870, 960).id, approach_id: declined.id, state: "candidate", proposed_by: 2, at: "2026-11-03T10:00:00Z" });
@@ -276,12 +276,15 @@ export const DEMO_ROSTER: RosterMember[] = [
   ["מלווה לדוגמה ו׳", "f"],
 ].map(([full_name, gender], i) => ({ id: i + 1, full_name: full_name as string, gender: gender as Gender | null }));
 
-/** Transport details for the demo (kept apart from the week, like the database): placeholder words only. */
-export function demoTransport(week: Week): Record<string, TransportDetails> {
+/**
+ * Transport details for the demo (kept apart from the week, like the database): placeholder words only. Sunday's 08:30
+ * is arranged (its lesson's `transport_arranged`), Monday's 08:30 requested with its address.
+ */
+export function demoTransport(week: Week): Record<string, StoredTransport> {
   const key = (day: number, start: number) => `${week.edition.id}:${week.lessons.find((l) => l.day === day && l.start_min === start && l.state === "closed")!.id}`;
   return {
-    [key(0, 510)]: { pickup_address: "כתובת לדוגמה", pickup_time: "07:15 (לדוגמה)", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true },
-    [key(1, 510)]: { pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false },
+    [key(0, 510)]: { pickup_address: "כתובת לדוגמה", pickup_time: "07:15 (לדוגמה)", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה" },
+    [key(1, 510)]: { pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null },
   };
 }
 
@@ -299,8 +302,8 @@ export function demoLogisticsStart(nowIso: string): string {
 /**
  * `?as=logistics` (the reset, phase 3 — that mode only; the default and trainee demos keep no pickup_min and the rota's
  * own three staff shifts): what the transport board draws, synthetic — the demo's three transports get pickup times
- * (Sunday's 08:30, approved and arranged: 07:15; Monday's 08:30, the round trip that waits for the decision: 06:10, before
- * the board's 06:30; Wednesday's 10:00, approved, not arranged: a pickup row of its own at 08:45, no driver yet), and two
+ * (Sunday's 08:30, arranged: 07:15; Monday's 08:30, the round trip requested beside a payment that waits: 06:10, before
+ * the board's 06:30; Wednesday's 10:00, requested: a pickup row of its own at 08:45, no driver yet), and two
  * more staff shifts — Monday morning a name as typed, Wednesday the logistics member's. Placeholder words only («כתובת
  * לדוגמה»), never a number or an address that could be someone's.
  * Phase 4 (v19) adds: cohort «ב»'s staff can drive; and two items to buy («פריט לדוגמה 1/2», «2 (לדוגמה)» each) — v24:
@@ -316,7 +319,7 @@ export function seedDemoLogistics(
   const key = (day: Day, start: number) => `${week.edition.id}:${week.lessons.find((l) => l.kind === "lesson" && l.day === day && l.start_min === start && l.state === "closed")!.id}`;
   const pickup = (day: Day, start: number, patch: Partial<StoredTransport>) => {
     const k = key(day, start);
-    const empty: StoredTransport = { pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false };
+    const empty: StoredTransport = { pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null };
     shared.transport[k] = { ...(shared.transport[k] ?? empty), ...patch };
   };
   // as set_transport_request writes a pickup: the time typed and its minute together (the board trusts a minute only

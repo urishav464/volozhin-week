@@ -72,11 +72,12 @@ export const DUTY_WHEN_LABEL: Record<DutyWhen, string> = {
   always: "כל שיעור",
   self_intro: "הצגה עצמית",
   escort_intro: "המלווה מציג/ה את המרצה",
-  transport: "הסעה שאושרה",
+  transport: "שיעור עם הסעה",
   memorial: "זמן זיכרון",
 };
 
-export function dutyApplies(when: DutyWhen, l: Pick<Lesson, "kind" | "self_intro" | "transport" | "approval">): boolean {
+/** Does a phrase apply to a lesson — `transport` (v25) from the moment one is asked (before, once approved). ≡ app.duty_notes. */
+export function dutyApplies(when: DutyWhen, l: Pick<Lesson, "kind" | "self_intro" | "transport">): boolean {
   switch (when) {
     case "always":
       return true;
@@ -85,14 +86,14 @@ export function dutyApplies(when: DutyWhen, l: Pick<Lesson, "kind" | "self_intro
     case "escort_intro":
       return l.kind === "lesson" && !l.self_intro;
     case "transport":
-      return l.transport !== "none" && l.approval === "approved";
+      return l.transport !== "none";
     case "memorial":
       return l.kind === "memorial";
   }
 }
 
 /** A lesson's duty notes: the instructor's phrases that apply to it, in their order. Never the amount. */
-export function dutyNotes(l: Pick<Lesson, "kind" | "self_intro" | "transport" | "approval">, phrases: readonly DutyPhrase[] | null | undefined): string[] {
+export function dutyNotes(l: Pick<Lesson, "kind" | "self_intro" | "transport">, phrases: readonly DutyPhrase[] | null | undefined): string[] {
   return (phrases ?? []).filter((p) => dutyApplies(p.when, l)).map((p) => p.text);
 }
 

@@ -151,23 +151,23 @@ describe("memorial times and the logistics screen's transports", () => {
     // the practice week plans for fallen 3 (its admin gets no family contact for it)
     plan.sandbox = Number(await commitAs(SANDBOX_ADMIN, "select public.add_memorial_plan($1, $2)", [sandbox, fallen[2]]));
 
-    // transports: A's lesson approved, B's approved, A's second still pending; the practice week's approved too
+    // transports (v25: asked, then arranged by logistics — no approval): A's lesson arranged, B's and A's second
+    // requested; the practice week's requested too
     transport.a = await closedLesson(A, ed, 1, 510, 600);
     transport.b = await closedLesson(B, ed, 1, 600, 690);
     transport.pending = await closedLesson(A, ed, 2, 510, 600);
     transport.sandbox = await closedLesson(SANDBOX, sandbox, 1, 510, 600);
     for (const [who, l] of [[A, transport.a], [B, transport.b], [A, transport.pending], [SANDBOX, transport.sandbox]] as const) {
-      await commitAs(who, "select public.set_payment($1, $2, null, 'round_trip')", [l, await version("lessons", l)]);
+      await commitAs(who, "select public.set_transport_request($1, '{\"transport\": \"round_trip\"}')", [l]);
     }
     // B's second lesson: an amount approved, no transport — a payment, never a logistics transport
     transport.payOnly = await closedLesson(B, ed, 3, 600, 690);
-    await commitAs(B, "select public.set_payment($1, $2, 300, 'none')", [transport.payOnly, await version("lessons", transport.payOnly)]);
-    for (const l of [transport.a, transport.b, transport.sandbox, transport.payOnly]) {
-      await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [l, await version("lessons", l)]);
-    }
-    await commitAs(A, "select public.set_transport_details($1, $2, '07:15', 'נהג/ת לבדיקה', $3, true)", [transport.a, ADDRESS, PHONE_T]);
-    await commitAs(B, "select public.set_transport_details($1, null, '08:00', null, null, false)", [transport.b]);
-    await commitAs(A, "select public.set_transport_details($1, $2, null, null, null, false)", [transport.pending, ADDRESS]);
+    await commitAs(B, "select public.set_payment($1, $2, 300)", [transport.payOnly, await version("lessons", transport.payOnly)]);
+    await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [transport.payOnly, await version("lessons", transport.payOnly)]);
+    await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [transport.a, JSON.stringify({ pickup_address: ADDRESS, pickup_time: "07:15" })]);
+    await commitAs(L, "select public.set_transport_driver($1, $2::jsonb)", [transport.a, JSON.stringify({ driver_name: "נהג/ת לבדיקה", driver_phone: PHONE_T, pickup_min: 435, arranged: true })]);
+    await commitAs(B, "select public.set_transport_request($1, '{\"pickup_time\": \"08:00\"}')", [transport.b]);
+    await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [transport.pending, JSON.stringify({ pickup_address: ADDRESS })]);
   });
 
   afterAll(async () => {
@@ -519,10 +519,10 @@ describe("memorial times and the logistics screen's transports", () => {
       await inTx(async (run) => expect(await sqlstate(run("anon", "select public.get_transports_for($1)", [ed]))).toBe("42501"));
     });
 
-    it("lists each person's transports — pending and approved (v18) — with exactly what get_transport_details shows them, the approval and the pickup minutes", async () => {
+    it("lists each person's transports — every one asked (v25: requested or arranged) — with exactly what get_transport_details shows them, the state and the pickup minutes", async () => {
       const ids = (who: string, edition: number) =>
         inTx(async (run) => ((await val(run, who, "select public.get_transports_for($1)", [edition])) as { lesson_id: number }[]).map((r) => Number(r.lesson_id)));
-      // v18: the pending one too (the screen's builder keeps «הסעות» to the approved); never B's approved amount with no transport
+      // every transport asked; never B's approved amount with no transport
       expect(await ids(ADMIN, ed)).toEqual([transport.a, transport.b, transport.pending]);
       expect(await ids(A, ed)).toEqual([transport.a, transport.pending]);
       expect(await ids(B, ed)).toEqual([transport.b]);
@@ -534,9 +534,9 @@ describe("memorial times and the logistics screen's transports", () => {
       for (const who of [SANDBOX, SANDBOX_ADMIN]) expect(await ids(who, sandbox), who).toEqual([]); // a practice week gives none
       const a = await inTx(async (run) => (await val(run, L, "select public.get_transports_for($1)", [ed])) as Record<string, unknown>[]);
       expect(a).toEqual([
-        { lesson_id: transport.a, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: "נהג/ת לבדיקה", driver_phone: PHONE_T, arranged: true, approval: "approved", pickup_min: null },
-        { lesson_id: transport.b, pickup_address: null, pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false, approval: "approved", pickup_min: null },
-        { lesson_id: transport.pending, pickup_address: ADDRESS, pickup_time: null, driver_name: null, driver_phone: null, arranged: false, approval: "pending", pickup_min: null },
+        { lesson_id: transport.a, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: "נהג/ת לבדיקה", driver_phone: PHONE_T, arranged: true, state: "arranged", pickup_min: 435 },
+        { lesson_id: transport.b, pickup_address: null, pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null },
+        { lesson_id: transport.pending, pickup_address: ADDRESS, pickup_time: null, driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null },
       ]);
     });
 
@@ -548,15 +548,15 @@ describe("memorial times and the logistics screen's transports", () => {
             const got = ((await val(run, who, "select public.get_transports_for($1)", [edition])) as Record<string, unknown>[]) ?? [];
             for (const r of got) {
               const one = await val(run, who, "select public.get_transport_details($1)", [r.lesson_id]);
-              // v18: the list adds the request's approval and the pickup minutes to the five details
-              const { lesson_id: _l, approval: _a, pickup_min: _m, ...rest } = r;
+              // the list adds the state (v25; v18–v24 the request's approval) and the pickup minutes to the five details
+              const { lesson_id: _l, state: _s, pickup_min: _m, ...rest } = r;
               expect(one, `${who} ${r.lesson_id}`).toEqual(rest);
             }
             for (const l of all) {
               const one = await val(run, who, "select public.get_transport_details($1)", [l]);
               const listed = got.some((r) => Number(r.lesson_id) === l);
               const approved = (await run("owner", "select edition_id, approval, transport from public.lessons where id = $1", [l])).rows[0];
-              const due = one != null && Number(approved.edition_id) === edition && ["pending", "approved"].includes(approved.approval) && approved.transport !== "none";
+              const due = one != null && Number(approved.edition_id) === edition && approved.transport !== "none";
               expect(listed, `${who} ${edition} ${l}`).toBe(due);
             }
           }

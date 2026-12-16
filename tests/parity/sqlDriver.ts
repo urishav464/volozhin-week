@@ -398,7 +398,7 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
       // ---- from placement to arrival
       if ("pay" in step) {
         const l = await at(step.pay, step.staleBy);
-        return call(step.as, "select public.set_payment($1, $2, $3, $4)", [l.id, l.version, step.amount, step.transport]);
+        return call(step.as, "select public.set_payment($1, $2, $3)", [l.id, l.version, step.amount]);
       }
       if ("decide" in step) {
         const ls: { id: number; version: number }[] = [];
@@ -420,11 +420,6 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
       if ("paid" in step) return call(step.as, "select public.set_paid($1, $2)", [(await at(step.paid)).id, step.value]);
       if ("readTransport" in step) {
         return call(step.as, "select public.get_transport_details($1)", [(await at(step.readTransport)).id], (v) => transportRead(v as Parameters<typeof transportRead>[0]));
-      }
-      if ("setTransport" in step) {
-        return call(step.as, "select public.set_transport_details($1, $2, $3, $4, $5, $6)", [
-          (await at(step.setTransport)).id, step.address ?? null, step.time ?? null, step.driver ?? null, step.phone ?? null, step.arranged ?? false,
-        ]);
       }
       if ("template" in step) return call(step.as, "select public.set_confirm_template($1, $2)", [ed, step.template]);
       if ("callTemplate" in step) return call(step.as, "select public.set_call_template($1, $2)", [ed, step.callTemplate]);

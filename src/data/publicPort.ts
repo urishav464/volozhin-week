@@ -40,9 +40,9 @@ export interface EscortLesson {
   escort_note: string | null;
   /** The lead speaker's phone — only from W−7 (Israel time) of a real edition with a date. */
   phone: string | null;
-  /** Transport was approved for this lesson: the pickup address may be written. */
+  /** v25: a transport is asked for this lesson and not yet arranged — the pickup address may be written. */
   transport: boolean;
-  /** The driver, once the transport is approved and arranged. */
+  /** The driver, once logistics arranged the transport (a real edition's). */
   driver: { name: string | null; phone: string | null } | null;
   ticks: EscortTicks;
   /** v20: the lesson's presentation, as a state (EscortPresentation). */

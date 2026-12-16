@@ -76,16 +76,21 @@ describe("markdown-lite", () => {
     expect(line).not.toContain("ולצוות הלוגיסטי אחרי האישור");
   });
 
-  it("«עזרה» after the reset's phase 3 (v22: «צוות לוגיסטיקה» approve): one approval, the transport board's driver, no «המרצים שלי»", () => {
+  it("«עזרה» after the reset's phase 3 (v22: «צוות לוגיסטיקה» approve; v25: payments only): one approval, the transport arranged on the board, no «המרצים שלי»", () => {
     const guide = readFileSync(new URL("../../docs/GUIDE.he.md", import.meta.url), "utf8");
-    const pay = guide.split("\n").find((l) => l.startsWith("- **תשלום והסעה:**"));
+    const pay = guide.split("\n").find((l) => l.startsWith("- **תשלום:**"));
     expect(pay).toContain("צוות לוגיסטיקה מאשרים");
     expect(pay).toContain("אישור אחד מספיק");
     expect(pay).not.toContain("צוות המחזור או הצוות הלוגיסטי"); // v18–v21
     expect(pay).not.toContain("המדריך/ה מאשר/ת");
+    // v25: a transport has no approval — asked by the handler, arranged by logistics
+    const ride = guide.split("\n").find((l) => l.startsWith("- **הסעה:**"));
+    expect(ride).toContain("בלי אישור");
+    expect(ride).toContain("צוות הלוגיסטיקה (או המדריך/ה של כל המחזורים) מסדרים אותה");
+    expect(ride).toContain("«סודרה»");
     // v22: the role, where everyone reads who signs in as what; who approves, where the requests are
     expect(intro(guide, "כניסה").join("\n")).toContain("**צוות לוגיסטיקה** (אנשי הצוות שמנהלים את הלוגיסטיקה");
-    expect(intro(guide, "אישורים").join("\n")).toContain("«את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים»");
+    expect(intro(guide, "אישורים").join("\n")).toContain("«את התשלומים מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים»");
     expect(guide).not.toContain("של צוות המחזור או של הצוות הלוגיסטי");
     // the header as each persona sees it (since phase 5 in each persona's own intro), and the pages that replaced the
     // old sheet and «המרצים שלי»
@@ -93,8 +98,8 @@ describe("markdown-lite", () => {
     expect(header).toContain("השבוע · ימים · מרצים · אישורים · לוגיסטיקה");
     expect(guide).not.toContain("המרצים שלי");
     for (const h of ["## ימים", "## מרצים", "## אישורים", "## עמוד המרצה", "## אחרי השבוע"]) expect(guide).toContain(`\n${h}\n`);
-    // the driver is the board's, and «סודר» is what the escort's page shows
-    expect(guide).toContain("כשמסמנים «סודר», דף המלווה מציג את השם והטלפון של הנהג/ת.");
+    // the driver is the board's, and «סודרה» is what the escort's page shows
+    expect(guide).toContain("כשההסעה סודרה, דף המלווה מציג את השם והטלפון של הנהג/ת.");
   });
 
   it("«עזרה» says what «מרצים ← שלי» and the transport board show, as the screens do", () => {
@@ -201,7 +206,7 @@ describe("«עזרה» in v20", () => {
     // the staff's schedule (StaffShifts.tsx): day × the grid's rows, «+», the transports on the logistics side only
     for (const w of ["**משמרות צוות — לו\"ז:**", "**«+»**", "«להאריך עד סוף שורה»", "«מחוץ לשורות הלו״ז»", "**ההסעות בלו\"ז הצוות:**"]) expect(rota).toContain(w);
     const logistics = intro(guide, "לוגיסטיקה").join("\n");
-    for (const w of ["«במשמרת בשעת האיסוף»", "«אחריות של מכינה»", "«צוות מכינת X — איש/אשת קשר: Y»", "**הדפסה וקבצים — «הסעות וצוות»:**"]) expect(logistics).toContain(w);
+    for (const w of ["«במשמרת בשעת האיסוף»", "«אחריות של מכינה»", "«צוות מכינת X — איש/אשת קשר: Y»", "**הדפסה וקבצים — «לוח ההסעות»:**", "«לפי נהג/ת»", "«הסעות וצוות»"]) expect(logistics).toContain(w);
     // the week's zip (weekZipPlan) and the escort's line (escortPresentationLine)
     const decks = intro(guide, "מצגות").join("\n");
     for (const w of ["«0-השבוע»", "«1-ראשון» עד «5-חמישי»", "«שיעור זז מאז ההורדה — מורידים שוב»"]) expect(decks).toContain(w);

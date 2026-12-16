@@ -9,8 +9,7 @@ import { AXIS_TICKS, axisPercent, type BoardState, type ShiftLane, type Transpor
 
 /** A leg's colour by where the transport stands (the list's chips say it in words). */
 const LEG: Record<BoardState, string> = {
-  pending: "bg-wait",
-  approved: "bg-sky",
+  requested: "bg-wait",
   arranged: "bg-ok",
 };
 

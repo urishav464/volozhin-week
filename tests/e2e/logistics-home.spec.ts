@@ -56,7 +56,7 @@ const AREAS: [string, string, [string, string[]][]][] = [
  * builder's — the address and its pill say it landed).
  */
 const LANDS: Record<string, [string, string, ((page: Page) => Locator) | null]> = {
-  "speakers/requests": ["בקשות", "/logistics/speakers/requests", (page) => page.getByRole("region", { name: "בקשות תשלום והסעה" })],
+  "speakers/requests": ["בקשות", "/logistics/speakers/requests", (page) => page.getByRole("region", { name: "בקשות תשלום" })],
   "speakers/transports": ["הסעות", "/logistics/speakers/transports", (page) => page.locator("[data-board-counts]")],
   "speakers/payments": ["תשלומים", "/logistics/speakers/payments", (page) => page.locator("[data-payment-row]").first()],
   "rota/cohorts": ["מכינות", "/logistics/rota/cohorts", (page) => page.getByRole("region", { name: "המכינות" })],
@@ -113,10 +113,10 @@ test.describe("demo build — `?as=logistics`", () => {
       // v20 (plan §א, §ג): the trainees typed are counted (48 + 47 + 40 + «ד»'s 30); «ד» helps in no duty
       presence: ["done", "4 מכינות · 165 חניכים · עוזרות בתורנויות: 3 · יכולות להסיע: 1"],
       assign: ["open", "חסרות קבוצות ב-14 משמרות"], // no assignment yet; v20 (plan §ה): no «אחראי/ת משמרת», so no shift is short of one
-      requests: ["open", "בקשה אחת ממתינה"],
+      requests: ["open", "בקשת תשלום אחת ממתינה"], // v25: payments only
       books: ["open", "3 ספרים עוד לא הוזמנו · ההרשמה עדיין פתוחה"],
       prints: ["open", "שיעור אחד עוד בלי קבצים"],
-      drivers: ["open", "הסעה אחת עוד בלי נהג/ת"],
+      drivers: ["open", "2 הסעות עוד לא סודרו"], // v25: Monday's and Wednesday's, asked — no approval before them
       payments: ["open", "תשלום אחד עוד לא שולם"],
       reader: ["open", "עוד לא נשלחה לדפוס"],
       prep: ["open", "0/4 משימות בוצעו"],
@@ -275,7 +275,7 @@ test.describe("demo build — `?as=logistics`", () => {
     // «אישורים» is the requests' page: /approvals sends logistics there, and «אישורים» is lit — «בית» is not
     await page.goto(`${demoUrl()}/approvals`);
     await expect(page).toHaveURL(`${demoUrl()}/logistics/speakers/requests`);
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "בקשות תשלום" })).toBeVisible();
     await expect(nav(page).getByRole("link", { name: /^אישורים/, includeHidden: true })).toHaveAttribute("aria-current", "page");
     await expect(nav(page).getByRole("link", { name: "בית", exact: true })).not.toHaveAttribute("aria-current", "page");
     await noSidewaysScroll(page);
@@ -382,8 +382,8 @@ async function signedIn(page: Page, opts: { kind?: "real" | "practice"; role?: "
     body: { status: "ok", schema_version: EXPECTED_SCHEMA_VERSION, email, display_name: "חבר/ת צוות לדוגמה", global_admin: false, memberships: [{ edition_id: 7, role, member_id: 5 }] },
   });
   const transports: LessonTransport[] = [
-    { lesson_id: at(0, 510).id, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: null, arranged: true, approval: "approved", pickup_min: 435 },
-    { lesson_id: at(3, 600).id, pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false, approval: "approved", pickup_min: null },
+    { lesson_id: at(0, 510).id, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: null, arranged: true, state: "arranged", pickup_min: 435 },
+    { lesson_id: at(3, 600).id, pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null },
   ];
   sb.answers.set("editions", [week.edition]);
   sb.answers.set("load_week", week);
@@ -428,9 +428,10 @@ test.describe("mock build", () => {
     expect(await states(page)).toMatchObject({
       presence: ["done", "מכינה אחת · 8 חניכים · עוזרות בתורנויות: 0 · יכולות להסיע: 1"],
       assign: ["empty", "עוד אין קבוצות"],
-      requests: ["open", "2 בקשות ממתינות"],
+      requests: ["open", "2 בקשות תשלום ממתינות"],
       books: ["open", "ספר אחד עוד לא הוזמן"],
-      drivers: ["open", "הסעה אחת עוד בלי נהג/ת"],
+      // v25: Monday's and Wednesday's not arranged; Wednesday's read with no time, Monday's not in the read
+      drivers: ["open", "2 הסעות עוד לא סודרו · 2 בלי שעת איסוף"],
       prep: ["done", "1/1 משימות בוצעו"],
     });
     await expect(page.getByRole("alert")).toHaveCount(0);
@@ -513,7 +514,7 @@ test.describe("mock build", () => {
     const now = await states(page);
     for (const k of ["presence", "assign", "prep", "shopping", "catering"]) expect(now[k], k).toEqual(["unknown", "לא נטען"]);
     expect(now.books).toEqual(["open", "ספר אחד עוד לא הוזמן"]);
-    expect(now.drivers).toEqual(["open", "הסעה אחת עוד בלי נהג/ת"]);
+    expect(now.drivers).toEqual(["open", "2 הסעות עוד לא סודרו · 2 בלי שעת איסוף"]);
     await expect(page.getByRole("alert")).toBeVisible();
   });
 
@@ -525,8 +526,8 @@ test.describe("mock build", () => {
     await settled(page);
     expect([...sb.rpc.keys()].sort()).toEqual(["get_transports_for", "load_kk", "load_rota", "load_week"]);
     expect(await states(page)).toMatchObject({
-      requests: ["open", "2 בקשות ממתינות"],
-      drivers: ["open", "הסעה אחת עוד בלי נהג/ת"],
+      requests: ["open", "2 בקשות תשלום ממתינות"],
+      drivers: ["open", "2 הסעות עוד לא סודרו · 2 בלי שעת איסוף"],
       books: ["open", "ספר אחד עוד לא הוזמן"],
     });
     expect(sb.writes).toEqual([]);

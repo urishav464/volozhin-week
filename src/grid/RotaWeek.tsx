@@ -42,8 +42,8 @@ const NAMES: Record<ShiftKind, { week: string; day: string }> = {
 /** What an empty shift says, by kind. */
 export const EMPTY_SHIFT: Record<ShiftKind, string> = { duties: "אין שיבוצים", staff: "אין משמרות צוות", transports: "אין הסעות" };
 
-/** A transport's state as a chip: waits (amber), approved (blue), arranged (green). */
-export const STATE_TONE: Record<TransportOnShift["state"], "warn" | "info" | "ok"> = { pending: "warn", approved: "info", arranged: "ok" };
+/** A transport's state as a chip (v25): requested (amber), arranged (green). */
+export const STATE_TONE: Record<TransportOnShift["state"], "warn" | "info" | "ok"> = { requested: "warn", arranged: "ok" };
 
 export function dateText(edition: Pick<Edition, "start_date">, day: Day): string {
   const date = dateOf(edition.start_date, day);

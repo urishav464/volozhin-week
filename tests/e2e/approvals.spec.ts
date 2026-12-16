@@ -1,24 +1,28 @@
-// «אישורים» and the transport board («לוגיסטיקה ← מרצים ← הסעות» since the logistics areas) — the reset, phase 3 — in a real browser. One approval is
-// enough — since v22 «צוות לוגיסטיקה»'s (`?as=logistics_staff`; the mock's logistics_staff) or the instructor's: a logistics trainee
-// and an edition's admin see the requests with no buttons and one line who decides them, their badge counting nothing, and still
-// set the driver; the vetting of speakers stays the instructor's. Demo build, every width: the
-// instructor (the default demo, a global admin) asks for two payments on the lesson pages (one asked again after a «לא»),
-// decides one request in its row — its pickup beside it — and the other two as a batch, then vets the speaker who
-// agreed: the header's badge counts down to nothing; the vetting itself — who agreed first, the others folded and
-// approved as a batch, a refusal with a word that her chip and «כל הצוות» show, the archive's «אישור באצווה» behind a
-// Confirm whose «ביטול» gives the focus back (it was «המרצים שלי»'s and the old queue's). Logistics (`?as=logistics`: the demo edition made real, the board's
-// synthetic pickup times and staff shifts): their header («בית» first since phase 4), «אישורים» in it counting the requests only — «מרצים ← בקשות»
-// in «לוגיסטיקה» since the logistics areas, /approvals sending them there —, the requests with their pickups and no vetting; the board — the counts, a day at a time on the axis (a tablet up; aria-hidden) with its
-// text twin, the list (the phone's whole board), the clamped early pickup and the round trip's return, the staff shifts
-// (v20: no «אחראי/ת משמרת» — every shift is a shift), a pending request decided on the board (the payment with it), then
-// the driver and «סודר» on it, the addresses and phones only behind «כולל כתובות וטלפונים»; v20's driver suggestions —
-// «במשמרת בשעת האיסוף» and «אחריות של מכינה» — on the board and on the lesson page, a pick filling the fields only. Mock build: decide_payments and set_transport_driver go out
-// by the contract's parameter names with the member's own token — from the approvals page and from the board, for a
-// global admin and for logistics; v20: a pick of the suggestions saves through set_transport_driver alone, the cohort
-// contact's phone read through get_rota_contacts on that click only; a decision someone else made first (`stale`) says so in one line and reads again;
-// an edition's admin decides the requests and only reads how many wait for the vetting; logistics never sends
-// set_transport_request (nor the old screens' set_transport_details); a trainee never sees «אישורים». Synthetic people,
-// places and numbers only («נהג/ת לדוגמה», «כתובת לדוגמה», «123 456 789»).
+// «אישורים» and the transport board («לוגיסטיקה ← מרצים ← הסעות» since the logistics areas) — the reset, phase 3 — in a
+// real browser. v25: «אישורים» decides PAYMENTS only — one approval is enough, «צוות לוגיסטיקה»'s (`?as=logistics_staff`;
+// the mock's logistics_staff) or the instructor's; a logistics trainee and an edition's admin see the requests with no
+// buttons and one line who decides them, their badge counting nothing; the vetting of speakers stays the instructor's. A
+// transport has no approval: the handler asks it on the lesson page, and logistics (either role) or the instructor of
+// all editions arrange it on the board — «סידור ההסעה» (a driver and a time), «עריכת הסידור», «ביטול הסידור», «ביטול
+// ההסעה»; an edition's admin reads the board. Demo build, every width: the instructor (the default demo, a global admin)
+// asks for two payments on the lesson pages (one asked again after a «לא») and a transport beside one — the badge counts
+// the payments alone —, decides one request in its row and the other two as a batch, then vets the speaker who agreed:
+// the header's badge counts down to nothing; the vetting itself — who agreed first, the others folded and approved as a
+// batch, a refusal with a word that her chip and «כל הצוות» show, the archive's «אישור באצווה» behind a Confirm whose
+// «ביטול» gives the focus back. Logistics (`?as=logistics`: the demo edition made real, the board's synthetic pickup times
+// and staff shifts): their header, «אישורים» in it counting the payment requests for «צוות לוגיסטיקה» only, the
+// requests with no pickup and no vetting; the board — the counts from the Week, a day at a time on the axis (a tablet up;
+// aria-hidden) with its text twin, the list by pickup time (the phone's whole board), the clamped early pickup and the
+// round trip's return, who is on campus during the trip, a request arranged there (the driver's suggestions — a pick
+// filling the fields only), un-arranged and cancelled behind one question each, the addresses and phones only behind
+// «כולל כתובות וטלפונים»; a payment decided on the lesson page leaves its transport as it was. Mock build:
+// decide_payments from «אישורים» and set_transport_driver from the board go out by the contract's parameter names with
+// the member's own token, for a global admin and for logistics — only what changed, the time always when it is
+// arranged; v20: a pick of the suggestions saves through set_transport_driver alone, the cohort contact's phone read
+// through get_rota_contacts on that click only; a decision someone else made first (`stale`) says so in one line and
+// reads again; an edition's admin decides no payment and arranges no transport; logistics never send
+// set_transport_request (nor the dropped set_transport_details); a trainee never sees «אישורים». Synthetic people, places
+// and numbers only («נהג/ת לדוגמה», «כתובת לדוגמה», «123 456 789»).
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import type { LessonTransport } from "../../src/data/commands";
 import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
@@ -31,10 +35,14 @@ import { FakeSupabase, signIn } from "./mock";
 const demoUrl = () => process.env.E2E_DEMO_URL!;
 const mockUrl = () => process.env.E2E_MOCK_URL!;
 
+const DECIDERS = "את התשלומים מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.";
+const ARRANGERS = "את ההסעות מסדרים צוות הלוגיסטיקה (והמדריך/ה של כל המחזורים).";
+
 const toast = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
 const nav = (page: Page) => page.getByRole("banner").getByRole("navigation", { name: "אזורי המערכת" });
 const badge = (page: Page) => nav(page).getByRole("link", { name: /^אישורים/ });
-const requestsList = (page: Page) => page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("list", { name: "בקשות שממתינות לאישור" });
+const region = (page: Page) => page.getByRole("region", { name: "בקשות תשלום" });
+const requestsList = (page: Page) => region(page).getByRole("list", { name: "בקשות תשלום שממתינות לאישור" });
 const request = (page: Page, speaker: string) => requestsList(page).locator("[data-request-row]").filter({ hasText: speaker });
 const boardRow = (page: Page, lessonId: number) => page.locator(`li[data-transport-row="${lessonId}"]`);
 const counts = (page: Page) => page.locator("[data-board-counts]");
@@ -66,44 +74,53 @@ async function lessonFromDay(page: Page, day: string, speaker: string) {
 }
 
 test.describe("demo build — the instructor", () => {
-  test("requests asked on their lesson pages, one decided in its row with its pickup, two as a batch; the vetting below; the badge counts down to nothing", async ({ page }) => {
+  test("payments asked on their lesson pages — a transport beside one counts nothing —, one decided in its row, two as a batch; the vetting below; the badge counts down to nothing", async ({ page }) => {
     await page.goto(`${demoUrl()}/day/0`);
-    // the demo's request that waits, and a speaker who agreed and waits for the vetting (v14)
+    // the demo's payment that waits, and a speaker who agreed and waits for the vetting (v14)
     await expect(badge(page)).toHaveAccessibleName("אישורים, 2 ממתינים");
 
-    // Sunday 14:30 «מרצה 07»: a payment, nothing else — sent for approval from the lesson page, and decided right there too
+    // Sunday 14:30 «מרצה 07»: a payment — sent for approval from the lesson page, and decided right there too
     await page.locator("[data-slot-card]").filter({ hasText: "מרצה 07" }).getByRole("link", { name: "לשיעור" }).click();
     let pay = await payStep(page);
-    let form = pay.getByRole("form", { name: "בקשת תשלום והסעה" });
+    let form = pay.getByRole("form", { name: "בקשת תשלום" });
     await form.getByRole("radio", { name: "תשלום", exact: true }).check();
     await form.getByLabel("סכום בשקלים").fill("150");
     await form.getByRole("button", { name: "שליחה לאישור" }).click();
-    await expect(toast(page, "הבקשה נשלחה לאישור")).toBeVisible();
+    await expect(toast(page, "בקשת התשלום נשלחה לאישור")).toBeVisible();
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toBeVisible();
+    await expect(badge(page)).toHaveAccessibleName("אישורים, 3 ממתינים");
+    // v25: a transport asked beside it is no request to approve — logistics arrange it
+    const transport = pay.getByRole("form", { name: "בקשת הסעה" });
+    await transport.getByRole("radio", { name: "הלוך", exact: true }).check();
+    await transport.getByLabel("כתובת איסוף").fill("כתובת לדוגמה 7");
+    await transport.getByLabel("שעת איסוף").fill("13:30");
+    await transport.getByRole("button", { name: "בקשת הסעה" }).click();
+    await expect(toast(page, "ההסעה התבקשה — הלוגיסטיקה תסדר אותה")).toBeVisible();
     await expect(badge(page)).toHaveAccessibleName("אישורים, 3 ממתינים");
 
     // Monday 10:00 «ד״ר מרצה 25»: refused before — asked again as it was
     await lessonFromDay(page, "שני", "מרצה 25");
     pay = await payStep(page);
-    form = pay.getByRole("form", { name: "בקשת תשלום והסעה" });
+    form = pay.getByRole("form", { name: "בקשת תשלום" });
     await expect(form.getByLabel("סכום בשקלים")).toHaveValue("300");
     await form.getByRole("button", { name: "בקשה מחדש" }).click();
-    await expect(toast(page, "הבקשה נשלחה לאישור")).toBeVisible();
+    await expect(toast(page, "בקשת התשלום נשלחה לאישור")).toBeVisible();
     await expect(badge(page)).toHaveAccessibleName("אישורים, 4 ממתינים");
 
     await badge(page).click();
     await expect(page).toHaveURL(/\/approvals$/);
     await expect(badge(page)).toHaveAttribute("aria-current", "page");
-    // one row per request, by time; each the lesson's day, time and speaker as a link to its pay step, then what was asked
+    // one row per payment request, by time; each the lesson's day, time and speaker as a link to its pay step, then the amount
     const rows = requestsList(page).locator("[data-request-row]");
     await expect(rows).toHaveCount(3);
     expect(await rows.evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-lesson-id"))))).toEqual([lessonAt(0, 870), lessonAt(1, 510), lessonAt(1, 600)]);
-    await expect(request(page, "מרצה 07")).toContainText("בטיפול: חניך/ה ג׳ · 150 ₪ · בלי הסעה");
-    await expect(request(page, "מרצה 07").locator("[data-pickup]")).toHaveCount(0); // a payment alone: no pickup
-    await expect(request(page, "מרצה 04")).toContainText("200 ₪ · הלוך ושוב");
-    await expect(request(page, "מרצה 04").locator("[data-pickup]")).toHaveText("איסוף: כתובת לדוגמה"); // ONE transports read for the page
+    await expect(request(page, "מרצה 07")).toContainText("בטיפול: חניך/ה ג׳ · 150 ₪");
+    await expect(request(page, "מרצה 07")).not.toContainText("הלוך"); // payments only: no transport, no pickup
+    await expect(region(page).locator("[data-pickup]")).toHaveCount(0);
+    await expect(request(page, "מרצה 04")).toContainText("200 ₪");
     await expect(request(page, "מרצה 04").getByRole("link")).toHaveAttribute("href", `/lesson/${lessonAt(1, 510)}?step=pay`);
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toContainText("אישור אחד מספיק");
+    await expect(region(page)).toContainText("אישור אחד מספיק");
+    await expect(region(page)).toContainText("הסעות לא מחכות לאישור");
     await noSidewaysScroll(page);
 
     // one, in its row
@@ -121,7 +138,7 @@ test.describe("demo build — the instructor", () => {
     await all.check();
     await page.getByRole("button", { name: "אישור 2 בקשות מסומנות" }).click();
     await expect(toast(page, "2 בקשות אושרו")).toBeVisible();
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toContainText("אין בקשות שממתינות לאישור.");
+    await expect(region(page)).toContainText("אין בקשות תשלום שממתינות לאישור.");
     await expect(badge(page)).toHaveAccessibleName("אישורים, 1 ממתין");
     await focusKept(page);
 
@@ -136,7 +153,7 @@ test.describe("demo build — the instructor", () => {
     await focusKept(page);
     await noSidewaysScroll(page);
 
-    // back on Monday's lesson: approved — the request's step is done, with the batch's note
+    // back on Monday's lesson: approved — with the batch's note
     await lessonFromDay(page, "שני", "מרצה 25");
     pay = await payStep(page);
     await expect(pay.locator("[data-approval]")).toHaveAttribute("data-approval", "approved");
@@ -236,8 +253,9 @@ test.describe("demo build — the instructor's vetting", () => {
   });
 });
 
+
 test.describe("demo build — logistics", () => {
-  test("«אישורים» in the header counts nothing (v22: a logistics trainee decides none); the requests with their pickups, no buttons, and no vetting", async ({ page }) => {
+  test("«אישורים» in the header counts nothing (v22: a logistics trainee decides none); the payment requests, no buttons, and no vetting", async ({ page }) => {
     await page.goto(`${demoUrl()}/?as=logistics`);
     // phase 4: logistics' own header — «בית» (their home, `/` sends them there), «אישורים», the week to read — and no settings
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics$`));
@@ -249,11 +267,12 @@ test.describe("demo build — logistics", () => {
     await expect(badge(page)).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "בקשות" })).toHaveAttribute("aria-current", "page");
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(1);
-    await expect(request(page, "מרצה 04").locator("[data-pickup]")).toHaveText("איסוף: 06:10 · כתובת לדוגמה");
+    await expect(request(page, "מרצה 04")).toContainText("200 ₪");
+    await expect(region(page).locator("[data-pickup]")).toHaveCount(0); // v25: a payment's page — no pickup
     // v22: the request to read — no approve, no refuse, no batch — and who decides it
     await expect(request(page, "מרצה 04").getByRole("button")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("button")).toHaveCount(0);
-    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    await expect(region(page).getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[data-read-only]")).toHaveText(DECIDERS);
     // vetting is the instructor's: not a section, not a count
     await expect(page.locator("#vetting")).toHaveCount(0);
     await expect(page.locator("[data-vetting-count]")).toHaveCount(0);
@@ -269,36 +288,37 @@ test.describe("demo build — logistics", () => {
     await expect(page.locator("[data-logistics-home]")).toBeVisible();
   });
 
-  test("v22 «צוות לוגיסטיקה»: the logistics header, «אישורים» counting the request — approved there, the badge empties; a logistics trainee's board shows it with no buttons", async ({ page }) => {
-    // a logistics trainee's board first: the request that waits, its state, and who decides it — no «אישור הבקשה»
+  test("v22 «צוות לוגיסטיקה»: the logistics header, «אישורים» counting the payment request — approved there, the badge empties; v25: a logistics trainee's board arranges, and decides no payment", async ({ page }) => {
+    // a logistics trainee's board first: the request, «סידור ההסעה» theirs — and no decision of a payment on it
     await page.goto(`${demoUrl()}/logistics/speakers/transports?day=1&as=logistics`);
-    const pending = boardRow(page, lessonAt(1, 510));
-    await expect(pending).toHaveAttribute("data-state", "pending");
-    await expect(pending.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
-    await expect(pending.getByRole("button", { name: /^(אישור|דחייה)/ })).toHaveCount(0);
-    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    const monday = boardRow(page, lessonAt(1, 510));
+    await expect(monday).toHaveAttribute("data-state", "requested");
+    await expect(monday.getByRole("button", { name: "סידור ההסעה: פרופ׳ מרצה 04" })).toBeVisible();
+    await expect(monday.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
+    await expect(monday.getByRole("button", { name: /^(אישור|דחייה)/ })).toHaveCount(0);
+    await expect(page.locator("[data-decide-note], [data-arrangers-note]")).toHaveCount(0);
 
     await page.goto(`${demoUrl()}/?as=logistics_staff`);
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics$`)); // the logistics persona: their home
     await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS);
-    await expect(badge(page)).toHaveAccessibleName("אישורים, 1 ממתין"); // the request — not the speaker who waits for the instructor
+    await expect(badge(page)).toHaveAccessibleName("אישורים, 1 ממתין"); // the payment — not the speaker who waits for the instructor
     await badge(page).click();
     await expect(page).toHaveURL(/\/logistics\/speakers\/requests$/);
     await expect(page.locator("[data-read-only]")).toHaveCount(0);
     await expect(page.locator("#vetting")).toHaveCount(0);
     await requestsList(page).getByRole("button", { name: "אישור הבקשה של פרופ׳ מרצה 04" }).click();
     await expect(toast(page, "הבקשה אושרה")).toBeVisible();
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toContainText("אין בקשות שממתינות לאישור.");
+    await expect(region(page)).toContainText("אין בקשות תשלום שממתינות לאישור.");
     await expect(badge(page)).toHaveAccessibleName("אישורים");
     await focusKept(page);
     await noSidewaysScroll(page);
   });
 
-  test("the board: the counts, a day's lanes and their text twin, an early pickup and a return; a request decided there; the driver and «סודר»", async ({ page }, info) => {
+  test("the board: the counts, a day's lanes and their text twin, an early pickup and a return, who is on campus; arranged there (the suggestions), un-arranged and cancelled — each asked once", async ({ page }, info) => {
     const phone = info.project.name === "phone";
-    // v22: decided by «צוות לוגיסטיקה» — the logistics demo, signed in as its staff member
     await page.goto(`${demoUrl()}/logistics/speakers/transports?as=logistics_staff`);
-    await expect(counts(page)).toHaveText("ממתינות לאישור 1 · אושרו 2 · סודרו 1");
+    // v25: from the Week — Monday's and Wednesday's asked, Sunday's arranged
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 2 · סודרו 1");
     // the days, each with its count; the first day with a transport opens
     const tabs = page.getByRole("group", { name: "ימים" }).getByRole("button");
     await expect(tabs).toHaveCount(5);
@@ -307,7 +327,7 @@ test.describe("demo build — logistics", () => {
     for (const h of await tabs.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44);
     const sunday = boardRow(page, lessonAt(0, 510));
     await expect(sunday).toHaveAttribute("data-state", "arranged");
-    await expect(sunday).toContainText("סודר");
+    await expect(sunday).toContainText("סודרה");
     await expect(sunday.locator("[data-pickup]")).toHaveText("07:15");
     await expect(sunday.locator("[data-driver]")).toHaveText("נהג/ת לדוגמה");
     // the shifts beside it, never a phone — v20 (plan §ה): no «אחראי/ת משמרת», no lead's badge
@@ -321,12 +341,12 @@ test.describe("demo build — logistics", () => {
     await expect(page.getByText("כתובת לדוגמה")).toHaveCount(0);
     await noSidewaysScroll(page);
 
-    // Monday: the round trip that waits — picked up at 06:10, before the axis begins; the return from the lesson's end
+    // Monday: the round trip asked — picked up at 06:10, before the axis begins; the return from the lesson's end
     await page.getByRole("button", { name: "יום שני: הסעה אחת" }).click();
     await expect(page).toHaveURL(/[?&]day=1/);
     const monday = boardRow(page, lessonAt(1, 510));
-    await expect(monday).toHaveAttribute("data-state", "pending");
-    await expect(monday).toContainText("ממתין לאישור");
+    await expect(monday).toHaveAttribute("data-state", "requested");
+    await expect(monday).toContainText("התבקשה — עוד לא סודרה");
     await expect(monday).toContainText("פרופ׳ מרצה 04");
     await expect(monday.locator("[data-pickup]")).toHaveText("06:10 (לפני 06:30)");
     await expect(monday.locator("[data-pickup]")).toHaveAttribute("data-clamped", "true");
@@ -335,7 +355,10 @@ test.describe("demo build — logistics", () => {
     await expect(monday.locator("[data-return]")).toHaveText("· חזרה מ-09:45");
     await expect(monday).toContainText("בטיפול");
     await expect(monday).toContainText("מדריך/ה (הדגמה)");
-    await expect(monday.getByRole("button", { name: /^עריכת הנהג\/ת/ })).toHaveCount(0); // never before the approval
+    // v25: who is on campus during the trip — the night staff, then Monday morning's; «ב»'s staff can drive and is there
+    await expect(monday.locator("[data-on-campus]")).toContainText("איש/אשת צוות לדוגמה ב׳");
+    await expect(monday.locator("[data-on-campus]")).toContainText("מכינות שיכולות להסיע: מכינה לדוגמה ב");
+    await expect(monday.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0); // the payment is «אישורים»'s
     await expect(page.getByRole("list", { name: "משמרות צוות" })).toContainText("איש/אשת צוות לדוגמה ב׳");
 
     const axis = page.locator("[data-board-axis]");
@@ -362,152 +385,165 @@ test.describe("demo build — logistics", () => {
     }
     await noSidewaysScroll(page);
 
-    // decided on the board: one approval decides the payment with the transport — the page says so
-    await expect(monday).toContainText("אישור אחד מחליט גם על התשלום (200 ₪) וגם על ההסעה.");
-    await monday.getByRole("group", { name: "החלטה על הבקשה" }).getByRole("button", { name: "אישור הבקשה" }).click();
-    await expect(toast(page, "הבקשה אושרה")).toBeVisible();
-    await expect(counts(page)).toHaveText("ממתינות לאישור 0 · אושרו 3 · סודרו 1");
-    await expect(monday).toHaveAttribute("data-state", "approved");
-    await expect(monday).toContainText("אושר — עוד לא סודר");
-    await focusKept(page);
-    await expect(badge(page)).toHaveAccessibleName("אישורים");
-
-    // the driver: «ביטול» gives «עריכת הנהג/ת» the focus back; then name, phone and «סודר»
-    const edit = monday.getByRole("button", { name: "עריכת הנהג/ת: פרופ׳ מרצה 04" });
-    await edit.click();
-    const driver = monday.getByRole("form", { name: "עריכת הנהג/ת: פרופ׳ מרצה 04" });
-    await expect(driver.getByLabel("שם הנהג/ת")).toBeFocused();
-    await expect(driver).toContainText("כשמסמנים «סודר», דף המלווה מציג את השם והטלפון של הנהג/ת.");
-    await driver.getByRole("button", { name: "ביטול" }).click();
-    await expect(driver).toHaveCount(0);
-    await expect(edit).toBeFocused();
-    await edit.click();
-    await driver.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה ב׳");
-    await driver.getByLabel("טלפון הנהג/ת").fill("12-34");
-    await driver.getByRole("button", { name: "שמירה" }).click();
-    await expect(driver.getByText("מספר הטלפון לא תקין", { exact: false })).toBeVisible(); // said beside the form, nothing sent
-    await driver.getByLabel("טלפון הנהג/ת").fill("123 456 789");
-    await driver.getByRole("checkbox", { name: "סודר" }).check();
+    // «סידור ההסעה»: «ביטול» gives the button the focus back; then the driver — a suggestion fills the name — and the time
+    const arrangeButton = monday.getByRole("button", { name: "סידור ההסעה: פרופ׳ מרצה 04" });
+    await arrangeButton.click();
+    const form = monday.getByRole("form", { name: "סידור ההסעה: פרופ׳ מרצה 04" });
+    await expect(form.getByLabel("שם הנהג/ת")).toBeFocused();
+    await expect(form.getByLabel("שעת איסוף")).toHaveValue("06:10"); // the request's time
+    await expect(form).toContainText("כשההסעה מסודרת, דף המלווה מציג את השם והטלפון של הנהג/ת");
+    await form.getByRole("button", { name: "ביטול" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(arrangeButton).toBeFocused();
+    await arrangeButton.click();
+    // v20: a pickup at 06:10 is checked against Sunday's night shift, then Monday's morning: «איש/אשת צוות לדוגמה ב׳»
+    // (06:30–12:00); «ב»'s staff can drive and is on campus that night
+    const suggestions = form.locator("[data-driver-suggestions]");
+    await expect(suggestions).toContainText("ליל ראשון–שני");
+    await expect(suggestions.locator("[data-suggest-staff]")).toHaveText([/^איש\/אשת צוות לדוגמה ב׳\s*06:30–12:00$/]);
+    await expect(suggestions.locator("[data-suggest-cohort]")).toHaveText(["צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב"]);
+    await suggestions.locator("[data-suggest-staff]").click();
+    await expect(form.getByLabel("שם הנהג/ת")).toHaveValue("איש/אשת צוות לדוגמה ב׳");
+    await form.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה ב׳");
+    await form.getByLabel("טלפון הנהג/ת").fill("12-34");
+    await form.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(form.getByText("מספר הטלפון לא תקין", { exact: false })).toBeVisible(); // said beside the form, nothing sent
+    await form.getByLabel("טלפון הנהג/ת").fill("123 456 789");
     await noSidewaysScroll(page);
-    await driver.getByRole("button", { name: "שמירה" }).click();
-    await expect(toast(page, "פרטי הנהג/ת נשמרו")).toBeVisible();
-    await expect(counts(page)).toHaveText("ממתינות לאישור 0 · אושרו 3 · סודרו 2");
+    await form.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(toast(page, "ההסעה סודרה")).toBeVisible();
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 1 · סודרו 2");
     await expect(monday).toHaveAttribute("data-state", "arranged");
     await expect(monday.locator("[data-driver]")).toHaveText("נהג/ת לדוגמה ב׳");
     await expect(monday).not.toContainText("123 456 789");
-    await expect(edit).toBeFocused();
+    await focusKept(page);
 
     // «כולל כתובות וטלפונים»: the pickup's address and the driver's phone
     await page.getByRole("checkbox", { name: "כולל כתובות וטלפונים" }).check();
     await expect(monday).toContainText("כתובת לדוגמה");
     await expect(monday).toContainText("123 456 789");
 
-    // Wednesday: approved, a pickup of its own, no driver yet; the logistics member on the day's shift
+    // «ביטול הסידור» asks once — «חזרה» gives it the focus back; then back to «התבקשה», the driver gone
+    const unarrange = monday.getByRole("button", { name: "ביטול הסידור: פרופ׳ מרצה 04" });
+    await unarrange.click();
+    const ask = monday.getByRole("group", { name: "אישור" });
+    await expect(ask).toContainText("לבטל את הסידור? הנהג/ת והטלפון יימחקו, וההסעה תחזור ל«התבקשה».");
+    await ask.getByRole("button", { name: "חזרה" }).click();
+    await expect(unarrange).toBeFocused();
+    await expect(monday).toHaveAttribute("data-state", "arranged"); // nothing was sent
+    await unarrange.click();
+    await ask.getByRole("button", { name: "ביטול הסידור" }).click();
+    await expect(toast(page, "הסידור בוטל — ההסעה חזרה ל«התבקשה»")).toBeVisible();
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 2 · סודרו 1");
+    await expect(monday).toHaveAttribute("data-state", "requested");
+    await expect(monday.locator("[data-driver]")).toHaveCount(0);
+    await expect(monday).not.toContainText("123 456 789");
+    await focusKept(page);
+
+    // Wednesday: asked, a pickup of its own, no driver yet; the logistics member on the day's shift
     await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
     const wednesday = boardRow(page, lessonAt(3, 600));
-    await expect(wednesday).toHaveAttribute("data-state", "approved");
+    await expect(wednesday).toHaveAttribute("data-state", "requested");
     await expect(wednesday.locator("[data-pickup]")).toHaveText("08:45");
-    await expect(wednesday.locator("[data-driver]")).toHaveText("—");
+    await expect(wednesday.locator("[data-driver]")).toHaveCount(0);
     await expect(page.getByRole("list", { name: "משמרות צוות" }).locator("[data-shift]")).toContainText(["לוגיסטיקה (הדגמה)"]);
-    // the pickup is the handler's: read-only here, «לדף השיעור» for it
+    // the pickup's address is the handler's: read-only here, «לדף השיעור» for it
     await expect(wednesday.getByRole("link", { name: /^לדף השיעור/ })).toHaveAttribute("href", `/lesson/${lessonAt(3, 600)}?step=pay`);
     await expect(wednesday.getByLabel("כתובת איסוף")).toHaveCount(0);
     await noSidewaysScroll(page);
 
     // v20 (plan §ו): who could drive — the staff on shift at 08:45 (the logistics member, 08:30–14:30) and the cohorts
     // whose staff can drive and are on campus that morning («ב»); a pick only fills the fields, «ביטול» saves nothing
-    const wedEdit = wednesday.getByRole("button", { name: /^עריכת הנהג\/ת/ });
-    await wedEdit.click();
-    const wedForm = wednesday.getByRole("form", { name: /^עריכת הנהג\/ת/ });
-    const suggestions = wedForm.locator("[data-driver-suggestions]");
-    await expect(suggestions).toContainText("במשמרת בשעת האיסוף");
-    await expect(suggestions.locator("[data-suggest-staff]")).toHaveText([/^לוגיסטיקה \(הדגמה\)\s*08:30–14:30$/]);
-    await expect(suggestions.locator("[data-suggest-cohort]")).toHaveText(["צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב"]);
-    for (const b of await suggestions.locator("[data-suggest-staff], [data-suggest-cohort]").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await suggestions.locator("[data-suggest-staff]").click();
+    const wedArrange = wednesday.getByRole("button", { name: /^סידור ההסעה/ });
+    await wedArrange.click();
+    const wedForm = wednesday.getByRole("form", { name: /^סידור ההסעה/ });
+    const wedSuggestions = wedForm.locator("[data-driver-suggestions]");
+    await expect(wedSuggestions).toContainText("במשמרת בשעת האיסוף");
+    await expect(wedSuggestions.locator("[data-suggest-staff]")).toHaveText([/^לוגיסטיקה \(הדגמה\)\s*08:30–14:30$/]);
+    await expect(wedSuggestions.locator("[data-suggest-cohort]")).toHaveText(["צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב"]);
+    for (const b of await wedSuggestions.locator("[data-suggest-staff], [data-suggest-cohort]").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await wedSuggestions.locator("[data-suggest-staff]").click();
     await expect(wedForm.getByLabel("שם הנהג/ת")).toHaveValue("לוגיסטיקה (הדגמה)");
-    await expect(suggestions.getByRole("status")).toHaveText("מולא שם הנהג/ת: לוגיסטיקה (הדגמה). את הטלפון מקלידים.");
-    await expect(suggestions.locator("[data-suggest-staff]")).toBeFocused(); // the focus stays on the pick
-    await suggestions.locator("[data-suggest-cohort]").click();
+    await expect(wedSuggestions.getByRole("status")).toHaveText("מולא שם הנהג/ת: לוגיסטיקה (הדגמה). את הטלפון מקלידים.");
+    await expect(wedSuggestions.locator("[data-suggest-staff]")).toBeFocused(); // the focus stays on the pick
+    await wedSuggestions.locator("[data-suggest-cohort]").click();
     await expect(wedForm.getByLabel("שם הנהג/ת")).toHaveValue("צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב");
     // the demo's contact phone is a placeholder word, not a number: the phone field stays empty, and the line says why
-    await expect(suggestions.getByRole("status")).toContainText("לא נראה כמו מספר טלפון — אפשר להקליד");
+    await expect(wedSuggestions.getByRole("status")).toContainText("לא נראה כמו מספר טלפון — אפשר להקליד");
     await expect(wedForm.getByLabel("טלפון הנהג/ת")).toHaveValue("");
     await noSidewaysScroll(page);
     await wedForm.getByRole("button", { name: "ביטול" }).click();
     await expect(wedForm).toHaveCount(0);
-    await expect(wedEdit).toBeFocused();
-    await expect(wednesday.locator("[data-driver]")).toHaveText("—"); // nothing was sent
+    await expect(wedArrange).toBeFocused();
+    await expect(wednesday).toHaveAttribute("data-state", "requested"); // nothing was sent
 
-    // «אישורים»: nothing waits now
+    // «ביטול ההסעה» asks once: the transport goes with its pickup — the day has none left
+    await wednesday.getByRole("button", { name: /^ביטול ההסעה/ }).click();
+    const cancel = wednesday.getByRole("group", { name: "אישור" });
+    await expect(cancel).toContainText("לבטל את ההסעה? היא תימחק עם כתובת ושעת האיסוף");
+    await cancel.getByRole("button", { name: "ביטול ההסעה" }).click();
+    await expect(toast(page, "ההסעה בוטלה")).toBeVisible();
+    await expect(wednesday).toHaveCount(0);
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 1 · סודרו 1");
+    await expect(page.getByRole("button", { name: "יום רביעי: 0 הסעות" })).toBeVisible();
+    await focusKept(page);
+
+    // «אישורים»: the payment still waits — a transport arranged or cancelled decides none
+    await expect(badge(page)).toHaveAccessibleName("אישורים, 1 ממתין");
     await badge(page).click();
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" })).toContainText("אין בקשות שממתינות לאישור.");
+    await expect(request(page, "מרצה 04")).toContainText("200 ₪");
   });
 });
 
-test.describe("demo build — logistics: a refusal asks once; the lesson page's driver", () => {
-  test("«דחייה» asks once and «ביטול» gives the focus back; the lesson page gives the driver only once approved — the board's form, never the old one", async ({ page }) => {
+test.describe("demo build — logistics: a refusal asks once; the lesson page", () => {
+  test("«דחייה» asks once and «ביטול» gives the focus back; a payment decided on the lesson page leaves its transport «התבקשה» — the board arranges it, never the lesson page", async ({ page }) => {
     await page.goto(`${demoUrl()}/logistics/speakers/transports?day=1&as=logistics_staff`); // v22: «צוות לוגיסטיקה» decide
     const monday = boardRow(page, lessonAt(1, 510));
-    const decide = monday.getByRole("group", { name: "החלטה על הבקשה" });
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 2 · סודרו 1");
+    await monday.getByRole("link", { name: /^לדף השיעור/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/lesson/${lessonAt(1, 510)}\\?step=pay$`));
+    const pay = await payStep(page);
+    const decide = pay.getByRole("group", { name: "החלטה על הבקשה" });
     const reject = decide.getByRole("button", { name: "דחייה" });
     await reject.click();
     await expect(decide).toContainText("לא לאשר את הבקשה? אחר כך אפשר רק לבקש שוב.");
     await expect(decide.getByRole("button", { name: "ביטול" })).toBeFocused();
     await decide.getByRole("button", { name: "ביטול" }).click();
     await expect(reject).toBeFocused();
-    await expect(monday).toHaveAttribute("data-state", "pending"); // nothing was decided
-    await expect(counts(page)).toHaveText("ממתינות לאישור 1 · אושרו 2 · סודרו 1");
+    await expect(pay.locator("[data-approval]")).toHaveAttribute("data-approval", "pending"); // nothing was decided
 
-    // its lesson page while it waits: the pickup to read, no driver — and never the old whole-details form
-    await monday.getByRole("link", { name: /^לדף השיעור/ }).click();
-    await expect(page).toHaveURL(new RegExp(`/lesson/${lessonAt(1, 510)}\\?step=pay$`));
-    const pay = await payStep(page);
-    const details = pay.getByRole("group", { name: "פרטי ההסעה" });
-    await expect(details).toContainText("06:10");
-    await expect(details).toContainText("את הנהג/ת קובעים אחרי האישור.");
-    await expect(pay.getByRole("button", { name: "עריכת פרטי ההסעה" })).toHaveCount(0);
-    await expect(pay.getByRole("button", { name: "עריכת הנהג/ת" })).toHaveCount(0);
+    // the transport here: its state and pickup to read — no driver form, no «סודרה» button, only the way to the board
+    const transport = pay.getByRole("group", { name: "הסעה" });
+    await expect(transport.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "requested");
+    await expect(transport.locator("[data-pickup-time]")).toHaveText("06:10");
+    await expect(transport.getByRole("button")).toHaveCount(0);
     await expect(pay.getByLabel("שם הנהג/ת")).toHaveCount(0);
     await noSidewaysScroll(page);
 
-    // decided right there: then the driver, on the board's form (name, phone, «סודר» — not the pickup)
-    await pay.getByRole("group", { name: "החלטה על הבקשה" }).getByRole("button", { name: "אישור הבקשה" }).click();
+    // the payment approved right there: the transport stays «התבקשה» — v25: two things
+    await decide.getByRole("button", { name: "אישור הבקשה" }).click();
     await expect(toast(page, "הבקשה אושרה")).toBeVisible();
-    const edit = details.getByRole("button", { name: "עריכת הנהג/ת" });
-    await edit.click();
-    const driver = details.getByRole("form", { name: /^עריכת הנהג\/ת/ });
-    await expect(driver.getByLabel("שם הנהג/ת")).toBeFocused();
-    await expect(driver).toContainText("כשמסמנים «סודר», דף המלווה מציג את השם והטלפון של הנהג/ת.");
-    await expect(driver.getByLabel("כתובת איסוף")).toHaveCount(0);
-    await expect(driver.getByLabel("שעת איסוף")).toHaveCount(0);
-    // v20: the board's suggestions here too — a pickup at 06:10 is checked against Sunday's night shift, then Monday's
-    // morning: «איש/אשת צוות לדוגמה ב׳» (06:30–12:00); «ב»'s staff can drive and is on campus that night
-    const suggestions = driver.locator("[data-driver-suggestions]");
-    await expect(suggestions).toContainText("ליל ראשון–שני");
-    await expect(suggestions.locator("[data-suggest-staff]")).toHaveText([/^איש\/אשת צוות לדוגמה ב׳\s*06:30–12:00$/]);
-    await expect(suggestions.locator("[data-suggest-cohort]")).toHaveText(["צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב"]);
-    await suggestions.locator("[data-suggest-staff]").click();
-    await expect(driver.getByLabel("שם הנהג/ת")).toHaveValue("איש/אשת צוות לדוגמה ב׳");
-    await noSidewaysScroll(page);
-    await driver.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה ב׳");
-    await driver.getByRole("checkbox", { name: "סודר" }).check();
-    await driver.getByRole("button", { name: "שמירה" }).click();
-    await expect(toast(page, "פרטי הנהג/ת נשמרו")).toBeVisible();
-    await expect(details).toContainText("נהג/ת לדוגמה ב׳");
-    await expect(details).toContainText("ההסעה סודרה");
-    await expect(edit).toBeFocused();
-    await noSidewaysScroll(page);
+    await expect(pay.locator("[data-approval]")).toHaveAttribute("data-approval", "approved");
+    await expect(transport.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "requested");
+    await expect(pay).toHaveAttribute("data-state", "waiting"); // the dot waits for the transport
 
-    // the board says the same — «לוגיסטיקה ← מרצים ← הסעות» (the logistics areas)
-    await nav(page).getByRole("link", { name: "בית", exact: true }).click();
-    await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "מרצים" }).click();
-    await page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "הסעות" }).click();
-    await expect(page).toHaveURL(/\/logistics\/speakers\/transports$/);
-    await page.getByRole("button", { name: "יום שני: הסעה אחת" }).click();
-    await expect(boardRow(page, lessonAt(1, 510))).toHaveAttribute("data-state", "arranged");
-    await expect(boardRow(page, lessonAt(1, 510)).locator("[data-driver]")).toHaveText("נהג/ת לדוגמה ב׳");
-    await expect(counts(page)).toHaveText("ממתינות לאישור 0 · אושרו 3 · סודרו 2");
+    // the board says the same, and arranges it there
+    await pay.locator("[data-to-board]").click();
+    await expect(page).toHaveURL(/\/logistics\/speakers\/transports\?day=1$/);
+    await expect(boardRow(page, lessonAt(1, 510))).toHaveAttribute("data-state", "requested");
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 2 · סודרו 1");
+    await boardRow(page, lessonAt(1, 510)).getByRole("button", { name: /^סידור ההסעה/ }).click();
+    const form = boardRow(page, lessonAt(1, 510)).getByRole("form", { name: /^סידור ההסעה/ });
+    await form.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה ב׳");
+    await form.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(toast(page, "ההסעה סודרה")).toBeVisible();
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 1 · סודרו 2");
+    // and the lesson page: «סודרה», the driver's name and the time — its dot done
+    await boardRow(page, lessonAt(1, 510)).getByRole("link", { name: /^לדף השיעור/ }).click();
+    const done = await payStep(page);
+    await expect(done.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "arranged");
+    await expect(done.locator("[data-driver]")).toHaveText("נהג/ת לדוגמה ב׳");
+    await expect(done).toHaveAttribute("data-state", "done");
   });
 });
 
@@ -524,7 +560,7 @@ test.describe("demo build — a trainee", () => {
 
 type Who = { email: string; role: "admin" | "logistics" | "logistics_staff" | "content"; global: boolean; member: number };
 
-/** The demo's week as edition 7, real; two requests waiting (Sunday 14:30 «מרצה 07», a payment; Monday 08:30 «מרצה 04»). */
+/** The demo's week as edition 7, real; two payments waiting (Sunday 14:30 «מרצה 07»; Monday 08:30 «מרצה 04»). */
 function realWeek() {
   const week = demoWeek();
   week.edition.id = 7;
@@ -534,12 +570,12 @@ function realWeek() {
   return week;
 }
 
-/** What get_transports_for answers: the requests that wait and the approved ones, each with its pickup_min. */
+/** What get_transports_for answers (v25): every transport asked, each with its state and its pickup_min. */
 function transportsOf(): LessonTransport[] {
   return [
-    { lesson_id: lessonAt(0, 510), pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת מהשרת", driver_phone: null, arranged: true, approval: "approved", pickup_min: 435 },
-    { lesson_id: lessonAt(1, 510), pickup_address: "כתובת לדוגמה", pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false, approval: "pending", pickup_min: 480 },
-    { lesson_id: lessonAt(3, 600), pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false, approval: "approved", pickup_min: null },
+    { lesson_id: lessonAt(0, 510), pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת מהשרת", driver_phone: null, arranged: true, state: "arranged", pickup_min: 435 },
+    { lesson_id: lessonAt(1, 510), pickup_address: "כתובת לדוגמה", pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: 480 },
+    { lesson_id: lessonAt(3, 600), pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null },
   ];
 }
 
@@ -560,6 +596,13 @@ async function signedIn(page: Page, who: Who, week = realWeek()) {
   const session = await signIn(page, who.email);
   sb.token = session.access_token;
   return { sb, week, session };
+}
+
+/** The week with Wednesday 10:00's transport arranged (the lesson's own state — what the board's row reads). */
+function wednesdayArranged() {
+  const week = realWeek();
+  week.lessons.find((l) => l.id === lessonAt(3, 600))!.transport_arranged = true;
+  return week;
 }
 
 /**
@@ -604,14 +647,15 @@ function desktopOnly(info: TestInfo) {
 }
 
 test.describe("mock build", () => {
-  test("a global admin: decide_payments from the approvals page (one, a batch, a refusal) and the board; set_transport_driver with the changed keys only", async ({ page }, info) => {
+  test("a global admin: decide_payments from the approvals page (one, a batch, a refusal) — no transport read there; on the board set_transport_driver arranges (the time always), edits only what changed, un-arranges and cancels", async ({ page }, info) => {
     desktopOnly(info);
     const { sb, session } = await signedIn(page, { email: "admin@example.org", role: "admin", global: true, member: 1 });
     await page.goto(`${mockUrl()}/approvals`);
-    // one transports read for the page, by the edition
-    await expect(request(page, "מרצה 04").locator("[data-pickup]")).toHaveText("איסוף: 08:00 · כתובת לדוגמה");
-    expect(sb.rpc.get("get_transports_for")).toEqual([{ p_edition: 7 }]);
-    expect(sb.rpc.get("get_transport_details")).toBeUndefined(); // never one lesson at a time here
+    await expect(request(page, "מרצה 04")).toContainText("200 ₪");
+    // v25: a payment's page — no transport read, one lesson or the edition's
+    await expect(region(page).locator("[data-pickup]")).toHaveCount(0);
+    expect(sb.rpc.get("get_transports_for")).toBeUndefined();
+    expect(sb.rpc.get("get_transport_details")).toBeUndefined();
 
     // one, with a note
     await page.getByLabel("הערה לאישור (לא חובה, גלויה לצוות)").first().fill("נתון לדוגמה");
@@ -630,45 +674,63 @@ test.describe("mock build", () => {
     await expect.poll(() => sb.rpc.get("decide_payments")?.length ?? 0).toBe(3);
     expect(sb.rpc.get("decide_payments")![2]).toEqual({ p_lessons: [lessonAt(0, 870)], p_versions: [1], p_decision: "rejected", p_note: "נתון לדוגמה: לבדוק שוב" });
 
-    // the board: the pending one decided there — the same call
+    // the board: Monday's arranged — the driver, the phone, and the request's time with its minute
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=1`);
     const monday = boardRow(page, lessonAt(1, 510));
     await expect(monday.locator("[data-pickup]")).toHaveText("08:00");
-    await monday.getByRole("group", { name: "החלטה על הבקשה" }).getByRole("button", { name: "אישור הבקשה" }).click();
-    await expect.poll(() => sb.rpc.get("decide_payments")?.length ?? 0).toBe(4);
-    expect(sb.rpc.get("decide_payments")![3]).toEqual({ p_lessons: [lessonAt(1, 510)], p_versions: [1], p_decision: "approved", p_note: null });
+    await expect(monday.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0); // no payment decided on the board
+    await monday.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    await monday.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await monday.getByLabel("טלפון הנהג/ת").fill("123 456 789");
+    await monday.getByRole("form").getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(1);
+    expect(sb.rpc.get("set_transport_driver")![0]).toEqual({
+      p_lesson: lessonAt(1, 510), p_fields: { driver_name: "נהג/ת לדוגמה", driver_phone: "123 456 789", pickup_time: "08:00", pickup_min: 480, arranged: true },
+    });
 
-    // Wednesday's approved one: the driver's half only — name, phone, «סודר»
+    // Wednesday's, asked with no time: the time is needed — said, nothing sent; then a time of logistics' own
     await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
     const wednesday = boardRow(page, lessonAt(3, 600));
-    await wednesday.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    await wednesday.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
-    await wednesday.getByLabel("טלפון הנהג/ת").fill("123 456 789");
-    await wednesday.getByRole("checkbox", { name: "סודר" }).check();
-    await wednesday.getByRole("button", { name: "שמירה" }).click();
-    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(1);
-    expect(sb.rpc.get("set_transport_driver")![0]).toEqual({ p_lesson: lessonAt(3, 600), p_fields: { driver_name: "נהג/ת לדוגמה", driver_phone: "123 456 789", arranged: true } });
-    // Sunday's, arranged already: a new name alone is all that goes
+    await wednesday.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    const wedForm = wednesday.getByRole("form", { name: /^סידור ההסעה/ });
+    await wedForm.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await wedForm.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(wedForm.getByRole("alert")).toHaveText("כדי לסדר את ההסעה צריך שעת איסוף.");
+    expect(sb.rpc.get("set_transport_driver")).toHaveLength(1);
+    await wedForm.getByLabel("שעת איסוף").fill("08:45");
+    await wedForm.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(2);
+    expect(sb.rpc.get("set_transport_driver")![1]).toEqual({ p_lesson: lessonAt(3, 600), p_fields: { driver_name: "נהג/ת לדוגמה", pickup_time: "08:45", pickup_min: 525, arranged: true } });
+
+    // Sunday's, arranged already: a new name alone is all that goes; then «ביטול הסידור», then «ביטול ההסעה»
     await page.getByRole("button", { name: "יום ראשון: הסעה אחת" }).click();
     const sunday = boardRow(page, lessonAt(0, 510));
-    await sunday.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
+    await sunday.getByRole("button", { name: /^עריכת הסידור/ }).click();
     await sunday.getByLabel("שם הנהג/ת").fill("נהג/ת אחר/ת לדוגמה");
     await sunday.getByRole("button", { name: "שמירה" }).click();
-    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(2);
-    expect(sb.rpc.get("set_transport_driver")![1]).toEqual({ p_lesson: lessonAt(0, 510), p_fields: { driver_name: "נהג/ת אחר/ת לדוגמה" } });
+    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(3);
+    expect(sb.rpc.get("set_transport_driver")![2]).toEqual({ p_lesson: lessonAt(0, 510), p_fields: { driver_name: "נהג/ת אחר/ת לדוגמה" } });
+    await sunday.getByRole("button", { name: /^ביטול הסידור/ }).click();
+    await sunday.getByRole("group", { name: "אישור" }).getByRole("button", { name: "ביטול הסידור" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(4);
+    expect(sb.rpc.get("set_transport_driver")![3]).toEqual({ p_lesson: lessonAt(0, 510), p_fields: { arranged: false } });
+    await sunday.getByRole("button", { name: /^ביטול ההסעה/ }).click();
+    await sunday.getByRole("group", { name: "אישור" }).getByRole("button", { name: "ביטול ההסעה" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(5);
+    expect(sb.rpc.get("set_transport_driver")![4]).toEqual({ p_lesson: lessonAt(0, 510), p_fields: { cancel: true } });
 
     tokens(sb, session.access_token, ["decide_payments", "set_transport_driver", "get_transports_for", "load_rota"]);
-    // the pickup is the handler's: never written from these pages, nor through the old screens' whole-details call
+    // the pickup's request is the handler's: never written from these pages, nor through the dropped whole-details call
     for (const fn of ["set_transport_request", "set_transport_details", "set_payment"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 
-  test("«צוות לוגיסטיקה» (v22): the same two calls with their own token — never set_transport_request, set_transport_details or the vetting", async ({ page }, info) => {
+  test("«צוות לוגיסטיקה» (v22; v25): decide_payments from «אישורים», set_transport_driver from the board — the lesson page arranges nothing; never set_transport_request, set_transport_details or the vetting", async ({ page }, info) => {
     desktopOnly(info);
     const { sb, session } = await signedIn(page, { email: "logistics.staff@example.org", role: "logistics_staff", global: false, member: 6 });
     await page.goto(mockUrl());
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/logistics$`)); // their home (phase 4)
     await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS); // the logistics areas: six; below 1024px the row's four and «עוד»
-    await expect(badge(page)).toHaveAccessibleName("אישורים, 2 ממתינים"); // the two requests: no vetting is counted
+    await expect(badge(page)).toHaveAccessibleName("אישורים, 2 ממתינים"); // the two payments: no vetting is counted
     await badge(page).click();
     await expect(page.locator("#vetting")).toHaveCount(0);
     await requestsList(page).getByRole("button", { name: "אישור הבקשה של מרצה 07" }).click();
@@ -681,39 +743,36 @@ test.describe("mock build", () => {
     await expect(page).toHaveURL(/\/logistics\/speakers\/transports$/);
     await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
     const wednesday = boardRow(page, lessonAt(3, 600));
-    await wednesday.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    await wednesday.getByRole("checkbox", { name: "סודר" }).check();
-    await wednesday.getByRole("button", { name: "שמירה" }).click();
-    await expect.poll(() => sb.rpc.get("set_transport_driver")).toEqual([{ p_lesson: lessonAt(3, 600), p_fields: { arranged: true } }]);
+    await wednesday.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    await wednesday.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await wednesday.getByLabel("שעת איסוף").fill("08:45");
+    await wednesday.getByRole("form").getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")).toEqual([{ p_lesson: lessonAt(3, 600), p_fields: { driver_name: "נהג/ת לדוגמה", pickup_time: "08:45", pickup_min: 525, arranged: true } }]);
 
-    // the lesson page: what was asked, read-only — no request form to send a pickup with, no driver before the approval
+    // the lesson page: the payment to decide; the transport to read — no request form, no driver form, the way to the board
     sb.answers.set("get_transport_details", { pickup_address: "כתובת לדוגמה", pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false });
     await page.goto(`${mockUrl()}/lesson/${lessonAt(1, 510)}?step=pay`);
-    let pay = page.locator('[data-page-step="pay"]');
+    const pay = page.locator('[data-page-step="pay"]');
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toBeVisible();
-    await expect(pay.getByRole("form", { name: "בקשת תשלום והסעה" })).toHaveCount(0);
+    await expect(pay.getByRole("form", { name: "בקשת תשלום" })).toHaveCount(0);
+    await expect(pay.getByRole("form", { name: "בקשת הסעה" })).toHaveCount(0);
     await expect(pay.getByLabel("כתובת איסוף")).toHaveCount(0);
-    await expect(pay.getByRole("group", { name: "פרטי ההסעה" })).toContainText("את הנהג/ת קובעים אחרי האישור.");
-    await expect(pay.getByRole("button", { name: /^עריכת/ })).toHaveCount(0);
-    // an approved one: the driver's half through set_transport_driver, only the keys that changed
-    await page.goto(`${mockUrl()}/lesson/${lessonAt(3, 600)}?step=pay`);
-    pay = page.locator('[data-page-step="pay"]');
-    await pay.getByRole("group", { name: "פרטי ההסעה" }).getByRole("button", { name: "עריכת הנהג/ת" }).click();
-    await pay.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
-    await pay.getByRole("button", { name: "שמירה" }).click();
-    await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(2);
-    expect(sb.rpc.get("set_transport_driver")![1]).toEqual({ p_lesson: lessonAt(3, 600), p_fields: { driver_name: "נהג/ת לדוגמה" } });
+    const transport = pay.getByRole("group", { name: "הסעה" });
+    await expect(transport.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "requested");
+    await expect(transport.getByRole("button")).toHaveCount(0);
+    await expect(pay.locator("[data-to-board]")).toHaveAttribute("href", "/logistics/speakers/transports?day=1");
 
     tokens(sb, session.access_token, ["decide_payments", "set_transport_driver", "get_transports_for", "get_transport_details"]);
+    expect(sb.rpc.get("set_transport_driver")).toHaveLength(1); // the board's alone
     for (const fn of ["set_transport_request", "set_transport_details", "set_payment", "vet_speakers"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 
-  test("v20 on the wire: the driver's suggestions — a staff pick fills the name, a cohort pick the cohort and its contact (the phone read through get_rota_contacts on that click alone); saved through set_transport_driver, nothing else new", async ({ page }, info) => {
+  test("v20 on the wire: the driver's suggestions — a staff pick fills the name, a cohort pick the cohort and its contact (the phone read through get_rota_contacts on that click alone); arranged through set_transport_driver, nothing else new", async ({ page }, info) => {
     desktopOnly(info);
     const { sb, session } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
     const wed = lessonAt(3, 600);
     sb.answers.set("get_transports_for", [
-      { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name: null, driver_phone: null, arranged: false, approval: "approved", pickup_min: 525 },
+      { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: 525 },
     ] satisfies LessonTransport[]);
     sb.answers.set("load_rota", suggestRota());
     sb.answers.set("get_rota_contacts", [
@@ -723,8 +782,11 @@ test.describe("mock build", () => {
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=3`);
     const row = boardRow(page, wed);
     await expect(row.locator("[data-pickup]")).toHaveText("08:45");
-    await row.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    const form = row.getByRole("form", { name: /^עריכת הנהג\/ת/ });
+    // v25: who is on campus during the trip, on the row itself
+    await expect(row.locator("[data-on-campus]")).toContainText("לוגיסטיקה (הדגמה)");
+    await expect(row.locator("[data-on-campus]")).toContainText("מכינות שיכולות להסיע: מכינה לדוגמה ב");
+    await row.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    const form = row.getByRole("form", { name: /^סידור ההסעה/ });
     const suggestions = form.locator("[data-driver-suggestions]");
     // on shift during the trip (08:45 to 10:00): the logistics member — not the afternoon's; the cohort that can drive and is
     // on campus that morning — not «ג» (another day), not «א» (cannot drive)
@@ -749,12 +811,14 @@ test.describe("mock build", () => {
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("000-000-0077");
     expect(sb.rpc.get("get_rota_contacts")).toHaveLength(2);
     expect(sb.rpc.get("set_transport_driver")).toBeUndefined(); // a pick only fills the fields
-    await form.getByRole("checkbox", { name: "סודר" }).check();
     const before = new Set(sb.rpc.keys());
-    await form.getByRole("button", { name: "שמירה" }).click();
-    await expect(toast(page, "פרטי הנהג/ת נשמרו")).toBeVisible();
+    await form.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(toast(page, "ההסעה סודרה")).toBeVisible();
     expect(sb.rpc.get("set_transport_driver")).toEqual([
-      { p_lesson: wed, p_fields: { driver_name: "צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב", driver_phone: "000-000-0077", arranged: true } },
+      {
+        p_lesson: wed,
+        p_fields: { driver_name: "צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב", driver_phone: "000-000-0077", pickup_time: "08:45", pickup_min: 525, arranged: true },
+      },
     ]);
     // nothing else new: no table written, no link to a shift or a cohort stored; the phone not read again
     await page.waitForLoadState("networkidle");
@@ -766,16 +830,16 @@ test.describe("mock build", () => {
 
   test("the review: a staff pick on an arranged transport whose driver has a phone — the new name is saved with no phone, never the one before", async ({ page }, info) => {
     desktopOnly(info);
-    const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
+    const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 }, wednesdayArranged());
     const wed = lessonAt(3, 600);
     sb.answers.set("get_transports_for", [
-      { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name: "נהג/ת לדוגמה א", driver_phone: "000-000-0001", arranged: true, approval: "approved", pickup_min: 525 },
+      { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name: "נהג/ת לדוגמה א", driver_phone: "000-000-0001", arranged: true, state: "arranged", pickup_min: 525 },
     ] satisfies LessonTransport[]);
     sb.answers.set("load_rota", suggestRota());
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=3`);
     const row = boardRow(page, wed);
-    await row.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    const form = row.getByRole("form", { name: /^עריכת הנהג\/ת/ });
+    await row.getByRole("button", { name: /^עריכת הסידור/ }).click();
+    const form = row.getByRole("form", { name: /^עריכת הסידור/ });
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("000-000-0001");
     await form.locator("[data-driver-suggestions] [data-suggest-staff]").click();
     await expect(form.getByLabel("שם הנהג/ת")).toHaveValue("לוגיסטיקה (הדגמה)");
@@ -785,38 +849,39 @@ test.describe("mock build", () => {
     expect(sb.rpc.get("set_transport_driver")![0]).toEqual({ p_lesson: wed, p_fields: { driver_name: "לוגיסטיקה (הדגמה)", driver_phone: null } });
   });
 
-  test("the last review: a pick of the driver already saved keeps the phone — a staff member's, and a cohort's whose contact has no phone; «סודר» alone is sent", async ({ page }, info) => {
+  test("the last review: a pick of the driver a v24 row kept keeps the phone — a staff member's, and a cohort's whose contact has no phone; arranged with the time alone", async ({ page }, info) => {
     desktopOnly(info);
     const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
     const wed = lessonAt(3, 600);
     const cohortFill = "צוות מכינה לדוגמה ב — איש/אשת קשר: איש/אשת קשר לדוגמה ב";
+    // a row from before v25: a driver written, never «סודר» — moved over as «התבקשה», its driver kept
     const saved = (driver_name: string, driver_phone: string): LessonTransport[] => [
-      { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name, driver_phone, arranged: false, approval: "approved", pickup_min: 525 },
+      { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name, driver_phone, arranged: false, state: "requested", pickup_min: 525 },
     ];
+    const arranged = { p_lesson: wed, p_fields: { pickup_time: "08:45", pickup_min: 525, arranged: true } };
     sb.answers.set("load_rota", suggestRota());
     sb.answers.set("get_rota_contacts", [{ group_id: 11, head_phone: "000-000-0011" }]); // no phone kept for «ב»'s contact
     const row = boardRow(page, wed);
-    const form = row.getByRole("form", { name: /^עריכת הנהג\/ת/ });
+    const form = row.getByRole("form", { name: /^סידור ההסעה/ });
     const suggestions = form.locator("[data-driver-suggestions]");
 
-    // a staff member saved with a phone typed by hand, not yet «סודר»: that member picked again
+    // a staff member saved with a phone typed by hand: that member picked again
     sb.answers.set("get_transports_for", saved("לוגיסטיקה (הדגמה)", "000-000-0001"));
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=3`);
-    await row.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
+    await row.getByRole("button", { name: /^סידור ההסעה/ }).click();
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("000-000-0001");
     await suggestions.locator("[data-suggest-staff]").click();
     await expect(form.getByLabel("שם הנהג/ת")).toHaveValue("לוגיסטיקה (הדגמה)");
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("000-000-0001");
     await expect(suggestions.getByRole("status")).toHaveText("מולא שם הנהג/ת: לוגיסטיקה (הדגמה). השם כבר בשדה, והטלפון שבשדה נשאר.");
-    await form.getByRole("checkbox", { name: "סודר" }).check();
-    await form.getByRole("button", { name: "שמירה" }).click();
+    await form.getByRole("button", { name: "סידור ההסעה" }).click();
     await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(1);
-    expect(sb.rpc.get("set_transport_driver")![0]).toEqual({ p_lesson: wed, p_fields: { arranged: true } });
+    expect(sb.rpc.get("set_transport_driver")![0]).toEqual(arranged);
 
     // a cohort saved with a phone typed by hand (its contact keeps none): the cohort picked again
     sb.answers.set("get_transports_for", saved(cohortFill, "000-000-0099"));
     await page.reload();
-    await row.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
+    await row.getByRole("button", { name: /^סידור ההסעה/ }).click();
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("000-000-0099");
     await suggestions.locator("[data-suggest-cohort]").click();
     await expect(suggestions.getByRole("status")).toHaveText("מולא שם הנהג/ת. לאיש/אשת הקשר של מכינה לדוגמה ב לא שמור טלפון — השם כבר בשדה, והטלפון שבשדה נשאר.");
@@ -829,59 +894,58 @@ test.describe("mock build", () => {
     await expect(suggestions.getByRole("status")).toHaveText("מולא שם הנהג/ת. לאיש/אשת הקשר של מכינה לדוגמה ב לא שמור טלפון — אפשר להקליד.");
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("");
     await form.getByLabel("טלפון הנהג/ת").fill("000-000-0099");
-    await form.getByRole("checkbox", { name: "סודר" }).check();
-    await form.getByRole("button", { name: "שמירה" }).click();
+    await form.getByRole("button", { name: "סידור ההסעה" }).click();
     await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(2);
-    expect(sb.rpc.get("set_transport_driver")![1]).toEqual({ p_lesson: wed, p_fields: { arranged: true } });
+    expect(sb.rpc.get("set_transport_driver")![1]).toEqual(arranged);
   });
 
-  test("the last review: the board read again while the driver's form is open — «שמירה» sends what this form changed, never undoes another device's phone and «סודר»", async ({ page }, info) => {
+  test("the last review: the board read again while the arrangement's form is open — «שמירה» sends what this form changed, never undoes another device's phone", async ({ page }, info) => {
     desktopOnly(info);
-    const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
+    const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 }, wednesdayArranged());
     const wed = lessonAt(3, 600);
-    const row0 = { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name: "נהג/ת לדוגמה א", driver_phone: null, arranged: false, approval: "approved", pickup_min: 525 } satisfies LessonTransport;
+    const row0 = { lesson_id: wed, pickup_address: "כתובת לדוגמה", pickup_time: "08:45", driver_name: "נהג/ת לדוגמה א", driver_phone: null, arranged: true, state: "arranged", pickup_min: 525 } satisfies LessonTransport;
     sb.answers.set("get_transports_for", [row0]);
     sb.answers.set("load_rota", suggestRota());
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=3`);
     const row = boardRow(page, wed);
-    await row.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    const form = row.getByRole("form", { name: /^עריכת הנהג\/ת/ });
+    await row.getByRole("button", { name: /^עריכת הסידור/ }).click();
+    const form = row.getByRole("form", { name: /^עריכת הסידור/ });
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("");
     await page.waitForLoadState("networkidle");
     await expect(form.locator("[data-driver-moved-on]")).toHaveCount(0);
-    // meanwhile another device saves the phone and «סודר»; this tab comes back into view and reads the board again
+    // meanwhile another device saves the phone; this tab comes back into view and reads the board again
     const reads = sb.rpc.get("get_transports_for")?.length ?? 0;
-    sb.answers.set("get_transports_for", [{ ...row0, driver_phone: "000-000-0002", arranged: true }]);
+    sb.answers.set("get_transports_for", [{ ...row0, driver_phone: "000-000-0002" }]);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect.poll(() => sb.rpc.get("get_transports_for")?.length ?? 0).toBe(reads + 1);
-    await expect(form.locator("[data-driver-moved-on]")).toHaveText("פרטי הנהג/ת השתנו במכשיר אחר מאז שהטופס נפתח. «שמירה» שולחת רק את מה ששונה כאן. כדי לראות מה נשמר — «ביטול», ופותחים שוב.");
-    // the form still shows what it opened on; only «סודר» is ticked here
+    await expect(form.locator("[data-driver-moved-on]")).toHaveText("פרטי ההסעה השתנו במכשיר אחר מאז שהטופס נפתח. השמירה שולחת רק את מה ששונה כאן. כדי לראות מה נשמר — «ביטול», ופותחים שוב.");
+    // the form still shows what it opened on; only the time is changed here
     await expect(form.getByLabel("טלפון הנהג/ת")).toHaveValue("");
-    await form.getByRole("checkbox", { name: "סודר" }).check();
+    await form.getByLabel("שעת איסוף").fill("08:50");
     await form.getByRole("button", { name: "שמירה" }).click();
     await expect.poll(() => sb.rpc.get("set_transport_driver")?.length ?? 0).toBe(1);
-    expect(sb.rpc.get("set_transport_driver")![0]).toEqual({ p_lesson: wed, p_fields: { arranged: true } });
+    expect(sb.rpc.get("set_transport_driver")![0]).toEqual({ p_lesson: wed, p_fields: { pickup_time: "08:50", pickup_min: 530 } });
   });
 
-  test("the board when its one transports read fails: it says so, and never what only that read can say — then reads again", async ({ page }, info) => {
+  test("the board when its one transports read fails: it says so, and never what only that read can say — the states are the Week's — then reads again", async ({ page }, info) => {
     desktopOnly(info);
     const { sb } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
     sb.answers.delete("get_transports_for"); // the fake answers 404: the read is refused
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=0`);
     await expect(page.getByRole("alert").filter({ hasText: "לא הצלחנו לטעון את פרטי ההסעות." })).toBeVisible();
-    await expect(counts(page)).toHaveText("ממתינות לאישור 1 · אושרו 2"); // no «סודרו 0»: unknown
+    await expect(counts(page)).toHaveText("התבקשו ועוד לא סודרו 2 · סודרו 1"); // v25: the Week says it
     const sunday = boardRow(page, lessonAt(0, 510));
-    await expect(sunday.getByText("אושר", { exact: true })).toBeVisible();
-    await expect(sunday).not.toContainText("עוד לא סודר");
+    await expect(sunday).toHaveAttribute("data-state", "arranged");
     await expect(sunday.locator("[data-pickup]")).toHaveText("לא נטען"); // never «טוען…» for ever
+    await expect(sunday.locator("[data-driver]")).toHaveCount(0); // the driver is the read's
+    await expect(sunday.getByRole("button", { name: /^(עריכת הסידור|ביטול)/ })).toHaveCount(0); // nothing to edit against
     sb.answers.set("get_transports_for", transportsOf());
     await page.getByRole("alert").getByRole("button", { name: "לנסות שוב" }).click();
-    await expect(counts(page)).toHaveText("ממתינות לאישור 1 · אושרו 2 · סודרו 1");
-    await expect(sunday).toHaveAttribute("data-state", "arranged");
     await expect(sunday.locator("[data-pickup]")).toHaveText("07:15");
+    await expect(sunday.locator("[data-driver]")).toHaveText("נהג/ת מהשרת");
   });
 
-  test("a decision someone else made first: refused as stale — one line says so, the week and the pickups are read again, and the next try goes at the new version", async ({ page }, info) => {
+  test("a decision someone else made first: refused as stale — one line says so, the week is read again, and the next try goes at the new version", async ({ page }, info) => {
     desktopOnly(info);
     const { sb } = await signedIn(page, { email: "logistics.staff@example.org", role: "logistics_staff", global: false, member: 6 });
     // meanwhile the handler changed Monday's request: the database holds version 2
@@ -896,69 +960,72 @@ test.describe("mock build", () => {
     });
     await page.goto(`${mockUrl()}/approvals`);
     await expect(request(page, "מרצה 04")).toContainText("200 ₪");
-    const reads = { week: sb.count("/rest/v1/rpc/load_week"), transports: sb.count("/rest/v1/rpc/get_transports_for") };
+    const reads = sb.count("/rest/v1/rpc/load_week");
     await requestsList(page).getByRole("button", { name: "אישור הבקשה של פרופ׳ מרצה 04" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "מישהו אחר עדכן את זה הרגע. הנתונים נטענו מחדש — אפשר לנסות שוב." })).toBeVisible();
     await expect(page.getByText("stale")).toHaveCount(0);
     await expect(request(page, "מרצה 04")).toContainText("250 ₪"); // the request as it now stands
-    expect(sb.count("/rest/v1/rpc/load_week")).toBeGreaterThan(reads.week);
-    await expect.poll(() => sb.count("/rest/v1/rpc/get_transports_for")).toBeGreaterThan(reads.transports); // its pickup read again
+    expect(sb.count("/rest/v1/rpc/load_week")).toBeGreaterThan(reads);
     await focusKept(page);
     await requestsList(page).getByRole("button", { name: "אישור הבקשה של פרופ׳ מרצה 04" }).click();
     // (the refused call was answered above: the fake database records the second one alone)
     await expect.poll(() => sb.rpc.get("decide_payments")).toEqual([{ p_lessons: [lessonAt(1, 510)], p_versions: [2], p_decision: "approved", p_note: null }]);
   });
 
-  test("an edition's admin reads the requests — no buttons, who decides them (v22) — and how many wait for the instructor's vetting; the badge counts nothing", async ({ page }, info) => {
+  test("an edition's admin reads the payments — no buttons, who decides them (v22) — and how many wait for the instructor's vetting; reads the board and arranges nothing (v25); the badge counts nothing", async ({ page }, info) => {
     desktopOnly(info);
     const { sb } = await signedIn(page, { email: "staff@example.org", role: "admin", global: false, member: 1 });
     await page.goto(`${mockUrl()}/approvals`);
     await expect(badge(page)).toHaveAccessibleName("אישורים"); // v18–v21: the two requests; v22: nothing this viewer decides
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(2);
     await expect(requestsList(page).getByRole("button")).toHaveCount(0);
-    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    await expect(page.locator("[data-read-only]")).toHaveText(DECIDERS);
     await expect(page.locator("#vetting")).toHaveCount(0);
     await expect(page.locator("[data-vetting-count]")).toHaveText("מרצה אחד/ת שהסכים/ה מחכה לאישור המדריך/ה.");
     await expect(page.getByRole("button", { name: /^אישור מרצה/ })).toHaveCount(0);
-    // the lesson page: the request to read, no decision, the line who decides
+    // the lesson page: the payment to read, no decision, the line who decides; the transport theirs to ask — not to arrange
     await page.goto(`${mockUrl()}/lesson/${lessonAt(1, 510)}?step=pay`);
     const pay = page.locator('[data-page-step="pay"]');
-    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    await expect(pay.locator("[data-decide-note]")).toHaveText(DECIDERS);
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
-    for (const fn of ["vet_speakers", "decide_payments"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
+    await expect(pay.locator("[data-to-board]")).toHaveCount(0);
+    // the board: to read — who arranges, no button
+    await page.goto(`${mockUrl()}/logistics/speakers/transports?day=1`);
+    const monday = boardRow(page, lessonAt(1, 510));
+    await expect(monday).toHaveAttribute("data-state", "requested");
+    await expect(monday.getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[data-arrangers-note]")).toHaveText(ARRANGERS);
+    for (const fn of ["vet_speakers", "decide_payments", "set_transport_driver"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 
-  test("a logistics trainee (v22): the requests with their pickups and no button — the badge counts nothing, the board and the lesson page decide nothing; the driver still theirs", async ({ page }, info) => {
+  test("a logistics trainee (v22; v25): the payments with no button — the badge counts nothing; the board theirs to arrange, the lesson page decides nothing", async ({ page }, info) => {
     desktopOnly(info);
     const { sb, session } = await signedIn(page, { email: "logistics@example.org", role: "logistics", global: false, member: 5 });
     await page.goto(mockUrl());
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/logistics$`));
     await expect(badge(page)).toHaveAccessibleName("אישורים");
     await badge(page).click();
-    await expect(request(page, "מרצה 04").locator("[data-pickup]")).toHaveText("איסוף: 08:00 · כתובת לדוגמה"); // the one transports read
     await expect(requestsList(page).locator("[data-request-row]")).toHaveCount(2);
-    await expect(page.getByRole("region", { name: "בקשות תשלום והסעה" }).getByRole("button")).toHaveCount(0);
+    await expect(region(page).getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "סימון כל הבקשות" })).toHaveCount(0);
-    await expect(page.locator("[data-read-only]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
-    // the board: the pending row to read, no decision; an approved one's driver — theirs, as before
+    await expect(page.locator("[data-read-only]")).toHaveText(DECIDERS);
+    // the board: Monday's to arrange, no payment decision
     await page.goto(`${mockUrl()}/logistics/speakers/transports?day=1`);
     const monday = boardRow(page, lessonAt(1, 510));
-    await expect(monday).toHaveAttribute("data-state", "pending");
+    await expect(monday).toHaveAttribute("data-state", "requested");
     await expect(monday.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
-    await expect(page.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
-    await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
-    const wednesday = boardRow(page, lessonAt(3, 600));
-    await wednesday.getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    await wednesday.getByRole("checkbox", { name: "סודר" }).check();
-    await wednesday.getByRole("button", { name: "שמירה" }).click();
-    await expect.poll(() => sb.rpc.get("set_transport_driver")).toEqual([{ p_lesson: lessonAt(3, 600), p_fields: { arranged: true } }]);
-    // the lesson page: the request and the pickup to read, no decision
+    await expect(page.locator("[data-arrangers-note]")).toHaveCount(0);
+    await monday.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    await monday.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await monday.getByRole("form").getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect.poll(() => sb.rpc.get("set_transport_driver")).toEqual([{ p_lesson: lessonAt(1, 510), p_fields: { driver_name: "נהג/ת לדוגמה", pickup_time: "08:00", pickup_min: 480, arranged: true } }]);
+    // the lesson page: the payment and the pickup to read, no decision
     sb.answers.set("get_transport_details", { pickup_address: "כתובת לדוגמה", pickup_time: "08:00", driver_name: null, driver_phone: null, arranged: false });
     await page.goto(`${mockUrl()}/lesson/${lessonAt(1, 510)}?step=pay`);
     const pay = page.locator('[data-page-step="pay"]');
-    await expect(pay.getByRole("group", { name: "פרטי ההסעה" })).toContainText("את הנהג/ת קובעים אחרי האישור.");
+    await expect(pay.getByRole("group", { name: "הסעה" }).locator("[data-pickup-time]")).toHaveText("08:00");
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toHaveCount(0);
-    await expect(pay.locator("[data-decide-note]")).toHaveText("את הבקשות מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים.");
+    await expect(pay.locator("[data-decide-note]")).toHaveText(DECIDERS);
     tokens(sb, session.access_token, ["set_transport_driver", "get_transports_for"]);
     for (const fn of ["decide_payments", "set_transport_request", "set_transport_details", "set_payment", "vet_speakers"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });

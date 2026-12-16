@@ -15,11 +15,11 @@ import { Link, useLocation, useParams } from "react-router";
 import { personaOf } from "../../data/gate";
 import type { DataPort } from "../../data/port";
 import { isLogisticsRole, type Me } from "../../data/types";
-import { decideNote, mayDecide } from "../../domain/approvals";
+import { decideNote, mayArrangeTransport, mayDecide } from "../../domain/approvals";
 import { lessonHandler } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { type PageStep, parseLessonSection, parsePageStep, speakerPath, speakersPath } from "../../domain/routes";
-import { IMPORTED_PAY, type StageState } from "../../domain/stages";
+import { IMPORTED_PAY, type StageState, TRANSPORT_LABEL } from "../../domain/stages";
 import { DAY_NAMES, dateOf, fmtRange, hebrewDate, shortDate } from "../../domain/time";
 import { type Lesson, LIVE_PITCH, type Speaker, type Week } from "../../domain/types";
 import { Chip, GenderDot, NO_TOPIC_COLOR, STAGE_DOT, STAGE_STATE_LABEL } from "../../grid/bits";
@@ -35,10 +35,11 @@ import { DraftFiles, SourceFiles } from "../stages/SourceFiles";
 import { actorIn, useWeekStore } from "../weekStore";
 import { useLessonActions } from "./actions";
 import { GuestLesson } from "./GuestLesson";
+import { logisticsPath } from "../logistics/areas";
 import { LessonPresentations } from "./LessonPresentations";
 import { AFTER_CLOSING, firstOpenStep, pageSteps, type PageStepView } from "./steps";
-import { StaffTransport, TransportReadOnly } from "./StaffTransport";
-import { RequestSummary, TransportRequest } from "./TransportRequest";
+import { TransportReadOnly } from "./StaffTransport";
+import { PaymentRequest, PaymentSummary, TransportPart } from "./TransportRequest";
 
 export function LessonScreen({ port, me }: { port: DataPort; me: Me }) {
   const store = useWeekStore();
@@ -499,13 +500,13 @@ function CloseClosed({ model, ctx, actions }: StepBodyProps) {
 }
 
 /**
- * «תשלום והסעה»: the handler's (or an admin's) request the trainee's way — sent for approval, then only where it
- * stands; anyone else reads what was asked. The staff add their own parts: the decision (who may decide —
- * decide_payments), «שולם», and «פרטי ההסעה» (StaffTransport: the pickup read-only, the driver through
- * set_transport_driver once approved). An archive's lesson (the reset, phase 5): last year's sheet, what was asked,
- * «שולם», and the transport's details to read only — no screen writes them whole any more (set_transport_details).
+ * «תשלום והסעה» (v25: two requests): the payment — the handler's (or an admin's) amount, sent for approval, then only
+ * where it stands; the decision for whoever decide_payments lets decide («צוות לוגיסטיקה», a global admin); «שולם» —
+ * and the transport (TransportPart): its state for everyone, asked, changed and withdrawn by the handler until logistics
+ * arrange it on their board; nothing on this page closes it (logistics get a link to the board). An archive's lesson
+ * (the reset, phase 5): last year's sheet, what was asked, «שולם», and the transport's details to read only.
  */
-function PayStep({ ctx, port }: StepBodyProps) {
+function PayStep({ ctx }: StepBodyProps) {
   const { week, lesson: l, actor, cmds, busy, act, mine } = ctx;
   if (week.edition.kind === "archive") {
     const asked = l.pay_amount != null || l.transport !== "none";
@@ -514,7 +515,8 @@ function PayStep({ ctx, port }: StepBodyProps) {
         <ImportNote cmds={cmds} lessonId={l.id} />
         {asked ? (
           <div className="space-y-2">
-            <RequestSummary lesson={l} />
+            <PaymentSummary lesson={l} />
+            <p className="text-sm">הסעה: {TRANSPORT_LABEL[l.transport]}</p>
             {/* imported: no request was made in the site — the tracking sheet said so */}
             {l.approval === "none" && (
               <p>
@@ -538,23 +540,29 @@ function PayStep({ ctx, port }: StepBodyProps) {
   const decides = mayDecide(actor, week.edition);
   return (
     <>
-      {mine ? (
-        <TransportRequest {...ctx} details={!staff} />
-      ) : (
-        <div className="space-y-2">
-          {l.approval === "none" ? <p className="text-sm">לא התבקשו תשלום או הסעה.</p> : <RequestSummary lesson={l} />}
-          {actor.canEdit && <p className="text-xs text-ink-soft">את הבקשה מגישים מי שמטפל/ת במרצה, או צוות המחזור.</p>}
-        </div>
-      )}
-      {decides && l.approval === "pending" && <Decide key={l.version} lesson={l} busy={busy} act={act} decide={cmds.decidePayments} />}
-      {!decides && staff && l.approval === "pending" && <p className="text-xs text-ink-soft" data-decide-note>{decideNote(week.edition)}</p>}
-      <PaidButton {...ctx} />
-      {staff && l.transport !== "none" && (
-        <div className="border-t border-line pt-3">
-          {/* the pickup read-only, the driver once approved (set_transport_driver) — never the old whole-details form */}
-          <StaffTransport {...ctx} port={port} />
-        </div>
-      )}
+      <div role="group" aria-label="תשלום" className="space-y-3">
+        <p className="text-sm font-bold">תשלום</p>
+        {mine ? (
+          <PaymentRequest {...ctx} />
+        ) : (
+          <div className="space-y-2">
+            {l.pay_amount == null && l.approval === "none" ? <p className="text-sm">לא התבקש תשלום.</p> : <PaymentSummary lesson={l} />}
+            {actor.canEdit && <p className="text-xs text-ink-soft">את הבקשה מגישים מי שמטפל/ת במרצה, או צוות המחזור.</p>}
+          </div>
+        )}
+        {decides && l.approval === "pending" && <Decide key={l.version} lesson={l} busy={busy} act={act} decide={cmds.decidePayments} />}
+        {!decides && staff && l.approval === "pending" && <p className="text-xs text-ink-soft" data-decide-note>{decideNote(week.edition)}</p>}
+        <PaidButton {...ctx} />
+      </div>
+      <div className="border-t border-line pt-3">
+        <TransportPart {...ctx} />
+        {/* logistics close it on their board — never here (v25) */}
+        {l.transport !== "none" && mayArrangeTransport(actor, week.edition) && (
+          <Link to={`${logisticsPath("speakers/transports")}?day=${l.day}`} className={`${LINK_BUTTON} mt-2`} data-to-board>
+            ללוח ההסעות
+          </Link>
+        )}
+      </div>
     </>
   );
 }

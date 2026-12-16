@@ -49,8 +49,7 @@ export function supabaseCommands(sb: SupabaseClient, editionId: number): WeekCom
     updateLesson: async (lessonId, version, patch: LessonPatch) => void (await call("update_lesson", { p_lesson: lessonId, p_version: version, p_patch: patch })),
 
     // ---- milestone 3 (CONTRACT.md «From placement to arrival»)
-    setPayment: async (lessonId, version, amount, transport) =>
-      void (await call("set_payment", { p_lesson: lessonId, p_version: version, p_pay_amount: amount, p_transport: transport })),
+    setPayment: async (lessonId, version, amount) => void (await call("set_payment", { p_lesson: lessonId, p_version: version, p_pay_amount: amount })),
     decidePayments: async (items, decision, note = null) =>
       void (await call("decide_payments", {
         p_lessons: items.map((i) => i.lesson_id),
@@ -95,8 +94,8 @@ export function supabaseCommands(sb: SupabaseClient, editionId: number): WeekCom
         driver_name: (t.driver_name as string | null) ?? null,
         driver_phone: (t.driver_phone as string | null) ?? null,
         arranged: t.arranged === true,
-        // v18: pending or approved; a database from before it lists the approved ones alone, and says nothing
-        approval: t.approval === "pending" ? ("pending" as const) : ("approved" as const),
+        // v25: requested or arranged (`arranged`, the lesson's, says the same)
+        state: t.state === "arranged" || t.arranged === true ? ("arranged" as const) : ("requested" as const),
         pickup_min: t.pickup_min == null ? null : Number(t.pickup_min),
       })),
     addMemorialSlot: async (day, start, end, roomId) =>

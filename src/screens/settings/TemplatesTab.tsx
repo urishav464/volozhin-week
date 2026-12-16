@@ -264,7 +264,7 @@ function TemplatePanel({ edition, onSaved }: { edition: Edition; onSaved: () => 
         template: text,
         lesson: {
           state: "closed", day: 1, start_min: 1200, end_min: 1290, title: "כותרת לדוגמה", teach_min: null, pay_amount: paid === "paid" ? SAMPLE_AMOUNT : null,
-          transport: transport === "yes" ? "round_trip" : "none", approval: paid === "paid" || transport === "yes" ? "approved" : "none", sources_kind: sources === "missing" ? "pending" : "sheet",
+          transport: transport === "yes" ? "round_trip" : "none", approval: paid === "paid" ? "approved" : "none", sources_kind: sources === "missing" ? "pending" : "sheet",
         },
         speaker: { title: "ד״ר", name: speakerGender === "f" ? "פלונית לדוגמה" : "פלוני לדוגמה", gender: speakerGender },
         sender: { gender: senderGender },

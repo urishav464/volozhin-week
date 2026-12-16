@@ -2,9 +2,10 @@
 // pages, ONE tree (areas.ts): five areas, each its pages, and the component that draws each page here (PAGES). Both
 // strips are drawn from it: the areas (with «בית» first — `/logistics` itself, the HOME: LogisticsHome.tsx, a card per
 // area), then the area's pages as smaller pills (none for an area of one page). The areas: «מרצים» — «בקשות» (the
-// requests waiting for a decision, as «אישורים» shows them), «הסעות» (the transport board, TransportBoard.tsx: the
-// requests and the approved transports by day on a time axis beside the staff shifts, decided and given a driver there;
-// it prints the approved ones), «תשלומים» (the approved amounts, «שולם» by the existing command, the totals); «מכינות
+// payment requests waiting for a decision, as «אישורים» shows them), «הסעות» (the transport board, TransportBoard.tsx —
+// v25 logistics' own: every transport asked, by day and pickup time on a time axis beside the staff shifts, arranged
+// there; it prints «לוח ההסעות» by day or by driver), «תשלומים» (the approved amounts, «שולם» by the existing command,
+// the totals); «מכינות
 // ותורנויות» and «צוות» — the campus duty roster (rota/RotaTab.tsx, one read for all its pages); «חניכים» — «מלווים» (the
 // escorts' page, also /escorts) and «מכריכה לכריכה» (the sign-up and the book orders, KkLogistics.tsx); «הדפסות» —
 // «הדפסות» (what is printed ahead or on the day, the files opened through a signed URL) and «מקראה» (the reader, without

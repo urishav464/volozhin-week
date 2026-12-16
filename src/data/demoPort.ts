@@ -364,7 +364,7 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
       reshape: (day, rowStart, op: ReshapeOp) => run(() => e.reshape(day, rowStart, op)),
       updateLesson: (lessonId: number, version: number, patch: LessonPatch) => run(() => e.updateLesson(lessonId, version, patch)),
       // milestone 3 — the same engine, so a preview refuses what production refuses
-      setPayment: (lessonId, version, amount, transport) => run(() => e.setPayment(lessonId, version, amount, transport)),
+      setPayment: (lessonId, version, amount) => run(() => e.setPayment(lessonId, version, amount)),
       decidePayments: (items: PaymentItem[], decision, note) => run(() => e.decidePayments(items, decision, note ?? null)),
       markConfirmSent: (lessonId, version) => run(() => e.markConfirmSent(lessonId, version)),
       setEscort: (lessonId, version, x: EscortPatch) => run(() => e.setEscort(lessonId, version, x)),

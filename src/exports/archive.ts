@@ -179,7 +179,7 @@ export function archiveFiles(input: ArchiveInput): Record<string, Uint8Array> {
   const rosterName = new Map(week.roster.map((r) => [r.id, r.full_name]));
   const edition = {
     format: ARCHIVE_FORMAT,
-    format_version: 9, // v24: rota.json carries meals, mealItems, shopRuns and shopExtras (the preparations are tasks alone); v23: rota.json's cohorts carry staff/staff_diet_*/staff_lodge_m/f, a preparation its cohort_id (no group_id); v20: rota.json's cohorts carry trainees/diet_*/contact_name and cohortDuties, no helps_rota/diets/staff kind; the cohorts' contacts' phones in the personal file; v19: can_drive, prep kind/qty; v16: rota.json; v15: kk.json without tracks (a group is the week's); v14: slot_availability in place of availability
+    format_version: 10, // v25: a lesson carries transport_arranged (the transport's state — «סודרה»), and its approval is the payment's alone; the personal file's transport rows keep their five fields (arranged read from the lesson); v24: rota.json carries meals, mealItems, shopRuns and shopExtras (the preparations are tasks alone); v23: rota.json's cohorts carry staff/staff_diet_*/staff_lodge_m/f, a preparation its cohort_id (no group_id); v20: rota.json's cohorts carry trainees/diet_*/contact_name and cohortDuties, no helps_rota/diets/staff kind; the cohorts' contacts' phones in the personal file; v19: can_drive, prep kind/qty; v16: rota.json; v15: kk.json without tracks (a group is the week's); v14: slot_availability in place of availability
     schema_version: input.schemaVersion,
     exported_at: input.exportedAt,
     edition: week.edition,

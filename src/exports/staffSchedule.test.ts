@@ -111,7 +111,7 @@ describe("the staff's schedule", () => {
 });
 
 describe("the transports on the staff's schedule (the logistics side)", () => {
-  const leg = (extra: Partial<TransportLeg>): TransportLeg => ({ lessonId: 1, leg: "pickup", day: 1, min: 450, start: 510, speaker: "מרצה לדוגמה", state: "approved", ...extra });
+  const leg = (extra: Partial<TransportLeg>): TransportLeg => ({ lessonId: 1, leg: "pickup", day: 1, min: 450, start: 510, speaker: "מרצה לדוגמה", state: "requested", ...extra });
 
   it("a lesson day's minute on the staff's clock: from 06:30 the same; before it the night of the day before (+24h); Sunday's stays", () => {
     expect(onStaffClock(1, 510)).toEqual({ day: 1, min: 510 });

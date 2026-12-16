@@ -1,7 +1,9 @@
-// The driver of an approved transport, on the board and on the lesson page (the reset, phase 3): the driver's name, phone
-// and «סודר» — set_transport_driver's half of the details only (never the pickup, which is the handler's; never before
-// the approval, when the database refuses it: neither screen offers it then). Only what changed is sent; cleaned first,
-// as the database cleans (cleanTransportDriver: a phone of at least six digits), so a refusal is said beside its field.
+// The arrangement of a transport, on the board (the reset, phase 3; v25 — logistics' own, no approval): the driver's
+// name and phone and the pickup time — set_transport_driver's side only (never the address, which is the handler's).
+// «סידור ההסעה» needs a name and a time (arrangePatch: the database refuses an arranged row without them, so the form
+// says so beside its fields first) and makes the transport «סודרה»; on an arranged one «שמירה» sends what changed. Only
+// what changed is sent; cleaned first, as the database cleans (cleanTransportDriver: a phone of at least six digits), so
+// a refusal is said beside its field. The lesson page never shows this form: only logistics close a transport (v25).
 // v20 — two suggestion lists (lanes.ts driverSuggestions; the owner's «הצעה: נהג/ת מהמשמרת»): «במשמרת בשעת האיסוף»
 // (a click fills «שם הנהג/ת») and «אחריות של מכינה» (a click fills «צוות מכינת X — איש/אשת קשר: Y» and — only for whom
 // app.may_see_rota_contacts lets read it, fetched on that click, one call — the contact's phone into «טלפון הנהג/ת»).
@@ -9,7 +11,7 @@
 // «טלפון הנהג/ת», so the phone of whoever was there before (the saved driver, an earlier pick) is never saved under
 // another name. A pick of the name already in the field (the last review) changes no person, so the phone stays — the
 // saved driver's, or one typed — unless the pick has a phone of its own to fill (a cohort's contact).
-// A pick only fills the fields: typing by hand stays, and nothing is sent before «שמירה».
+// A pick only fills the fields: typing by hand stays, and nothing is sent before the button.
 // The patch is against the row the form OPENED on (the last review): the board reads the transports again while the form
 // is open (useTransports — the tab back in view, every two minutes), and a field this form never touched must never
 // undo what another device saved meanwhile; a line says the row changed elsewhere (`movedOn`).
@@ -18,15 +20,19 @@ import { CommandError, type TransportDriverPatch } from "../../data/commands";
 import type { DataPort } from "../../data/port";
 import { isCohortContact } from "../../data/rota";
 import { cleanTransportDriver, STAGE_LIMITS } from "../../data/stageRules";
+import { pickupInput } from "../../domain/pickup";
 import { fmt, fmtRange, nightLabel } from "../../domain/time";
-import type { TransportDetails } from "../../domain/types";
 import { errorMessage } from "../../errors";
 import { Button, Field, INPUT } from "../settings/kit";
 import { Problem } from "../stages/parts";
-import { type CohortPick, type DriverSuggestions, driverPatch } from "./lanes";
+import { type ArrangeBase, arrangePatch, type CohortPick, type DriverSuggestions } from "./lanes";
 
-/** Once «סודר», the escort's link shows the driver — said where it is marked. */
-export const ARRANGED_NOTE = "כשמסמנים «סודר», דף המלווה מציג את השם והטלפון של הנהג/ת.";
+/** Once «סודרה», the escort's link shows the driver, and the lesson page says it — said where it is arranged. */
+export const ARRANGED_NOTE = "כשההסעה מסודרת, דף המלווה מציג את השם והטלפון של הנהג/ת, ובדף השיעור רואים שהיא סודרה ומי הנהג/ת.";
+
+/** What «סידור ההסעה» needs, said beside the form before anything is sent. */
+export const NEED_DRIVER = "כדי לסדר את ההסעה צריך שם נהג/ת.";
+export const NEED_TIME = "כדי לסדר את ההסעה צריך שעת איסוף.";
 
 /** What the form suggests: the lists (null while the rota loads), whether the rota failed, and the contact's phone for whom may read it. */
 export interface DriverSuggest {
@@ -53,9 +59,10 @@ export function useCohortPhone(port: DataPort, editionId: number, allowed: boole
   );
 }
 
-export function DriverForm({
+export function ArrangeForm({
   label,
   d,
+  lessonStart,
   busy,
   onSave,
   onClose,
@@ -63,29 +70,34 @@ export function DriverForm({
 }: {
   /** Whose transport (the speaker, or the lesson's title) — the form's name for a screen reader. */
   label: string;
-  d: Pick<TransportDetails, "driver_name" | "driver_phone" | "arranged">;
+  d: ArrangeBase;
+  /** The lesson's start: the time typed is placed on its grid day (pickupMin). */
+  lessonStart: number;
   busy: boolean;
   /** Sends the patch (set_transport_driver); `onRefused` keeps a field's refusal beside the field. */
   onSave: (patch: TransportDriverPatch, onRefused: (code: string | null) => boolean) => Promise<boolean>;
   /** Closes the form (saved, nothing to save, or «ביטול»). */
   onClose: () => void;
-  /** v20: who could drive (the board, the lesson page). */
+  /** v20: who could drive (the board). */
   suggest?: DriverSuggest;
 }) {
   const id = useId();
   // the row as the form opened on it: what «only what changed» is measured against, whatever is read meanwhile
-  const [base] = useState(() => ({ driver_name: d.driver_name, driver_phone: d.driver_phone, arranged: d.arranged }));
+  const [base] = useState<ArrangeBase>(() => ({ driver_name: d.driver_name, driver_phone: d.driver_phone, pickup_time: d.pickup_time, pickup_min: d.pickup_min, arranged: d.arranged }));
   const [name, setName] = useState(d.driver_name ?? "");
   const [phone, setPhone] = useState(d.driver_phone ?? "");
-  const [arranged, setArranged] = useState(d.arranged);
+  const [time, setTime] = useState(pickupInput(d.pickup_time));
   const [problem, setProblem] = useState<string | null>(null);
   // this form's own save reads the board again before it closes: never «השתנו במכשיר אחר» for that
   const [sending, setSending] = useState(false);
   const changedElsewhere = !sending && movedOn(base, d);
+  // a pickup an older screen wrote as words («אחרי השיעור»): shown beside the time input, which cannot hold it
+  const oldWords = d.pickup_time && pickupInput(d.pickup_time) === "" ? d.pickup_time : null;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setProblem(null);
-    const patch = driverPatch(base, { name, phone, arranged });
+    const { patch, missing } = arrangePatch(base, { name, phone, time }, lessonStart);
+    if (missing) return setProblem(missing === "name" ? NEED_DRIVER : NEED_TIME);
     if (Object.keys(patch).length === 0) return onClose();
     try {
       cleanTransportDriver(patch);
@@ -103,10 +115,19 @@ export function DriverForm({
     setSending(false);
   };
   return (
-    <form onSubmit={(e) => void submit(e)} aria-label={`עריכת הנהג/ת: ${label}`} className="space-y-3" noValidate>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <form onSubmit={(e) => void submit(e)} aria-label={`${base.arranged ? "עריכת הסידור" : "סידור ההסעה"}: ${label}`} className="space-y-3" noValidate>
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field id={`${id}-name`} label="שם הנהג/ת">
-          <input id={`${id}-name`} value={name} maxLength={STAGE_LIMITS.driver_name} onChange={(e) => setName(e.target.value)} className={INPUT} autoComplete="off" autoFocus />
+          <input
+            id={`${id}-name`}
+            value={name}
+            maxLength={STAGE_LIMITS.driver_name}
+            onChange={(e) => setName(e.target.value)}
+            aria-invalid={problem === NEED_DRIVER ? true : undefined}
+            className={INPUT}
+            autoComplete="off"
+            autoFocus
+          />
         </Field>
         <Field id={`${id}-phone`} label="טלפון הנהג/ת">
           <input
@@ -115,23 +136,30 @@ export function DriverForm({
             inputMode="tel"
             dir="ltr"
             value={phone}
-            maxLength={40}
+            maxLength={STAGE_LIMITS.driver_phone}
             onChange={(e) => setPhone(e.target.value)}
-            aria-invalid={problem ? true : undefined}
+            aria-invalid={problem && problem !== NEED_DRIVER && problem !== NEED_TIME ? true : undefined}
             aria-describedby={problem ? `${id}-problem` : undefined}
             className={INPUT}
             autoComplete="off"
           />
         </Field>
+        <Field id={`${id}-time`} label="שעת איסוף" hint={oldWords ? <>נרשם בבקשה: «{oldWords}»</> : undefined}>
+          <input
+            id={`${id}-time`}
+            type="time"
+            step={300}
+            dir="ltr"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            aria-invalid={problem === NEED_TIME ? true : undefined}
+            aria-describedby={oldWords ? `${id}-time-hint` : undefined}
+            className={`${INPUT} tabular-nums`}
+          />
+        </Field>
       </div>
       {suggest && <Suggestions suggest={suggest} name={name} phone={phone} onName={setName} onPhone={setPhone} />}
-      <div>
-        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
-          <input type="checkbox" checked={arranged} onChange={(e) => setArranged(e.target.checked)} className="size-5 accent-navy" />
-          סודר
-        </label>
-        <p className="text-xs text-ink-soft">{ARRANGED_NOTE}</p>
-      </div>
+      <p className="text-xs text-ink-soft">{ARRANGED_NOTE}</p>
       {changedElsewhere && (
         <p role="status" data-driver-moved-on className="rounded-lg border border-line bg-sand-soft p-2 text-sm text-ink">
           {MOVED_ON_NOTE}
@@ -140,7 +168,7 @@ export function DriverForm({
       {problem && <Problem id={`${id}-problem`}>{problem}</Problem>}
       <div className="flex flex-wrap gap-2">
         <Button kind="primary" type="submit" busy={busy} busyLabel="שומר…">
-          שמירה
+          {base.arranged ? "שמירה" : "סידור ההסעה"}
         </Button>
         <Button onClick={onClose}>ביטול</Button>
       </div>
@@ -149,13 +177,17 @@ export function DriverForm({
 }
 
 /** Said in the form when the row it opened on was saved differently elsewhere meanwhile (the last review). */
-export const MOVED_ON_NOTE = "פרטי הנהג/ת השתנו במכשיר אחר מאז שהטופס נפתח. «שמירה» שולחת רק את מה ששונה כאן. כדי לראות מה נשמר — «ביטול», ופותחים שוב.";
-
-type DriverRow = Pick<TransportDetails, "driver_name" | "driver_phone" | "arranged">;
+export const MOVED_ON_NOTE = "פרטי ההסעה השתנו במכשיר אחר מאז שהטופס נפתח. השמירה שולחת רק את מה ששונה כאן. כדי לראות מה נשמר — «ביטול», ופותחים שוב.";
 
 /** Was the row saved differently since the form opened on `base` (a read of the board while the form is open)? */
-export function movedOn(base: DriverRow, now: DriverRow): boolean {
-  return (base.driver_name ?? null) !== (now.driver_name ?? null) || (base.driver_phone ?? null) !== (now.driver_phone ?? null) || base.arranged !== now.arranged;
+export function movedOn(base: ArrangeBase, now: ArrangeBase): boolean {
+  return (
+    (base.driver_name ?? null) !== (now.driver_name ?? null) ||
+    (base.driver_phone ?? null) !== (now.driver_phone ?? null) ||
+    base.arranged !== now.arranged ||
+    (base.pickup_time ?? null) !== (now.pickup_time ?? null) ||
+    (base.pickup_min ?? null) !== (now.pickup_min ?? null)
+  );
 }
 
 /** Is a pick's name the one already in the field (as «שמירה» reads it: trimmed)? Then the pick changes no person. */

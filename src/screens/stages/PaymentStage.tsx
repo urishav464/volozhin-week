@@ -3,8 +3,8 @@
 // logistics or an admin, the amount as typed, and the transport's pickup and driver to read — personal data, fetched
 // one lesson at a time and only for whom app.may_see_transport names (CONTRACT «Transport details»). Nothing here ever
 // fills in an amount: no amount means no payment was asked. The reset, phase 5: the grid's panel no longer has the
-// stage (`PaymentStage`, its request form and the old whole-details transport form are gone); no screen calls
-// set_transport_details — the driver is set_transport_driver's (StaffTransport, the board's DriverForm).
+// stage (`PaymentStage`, its request form and the old whole-details transport form are gone); v25 dropped
+// set_transport_details — a transport is arranged on logistics' board alone (set_transport_driver, ArrangeForm).
 import { useId, useState } from "react";
 import { isLogisticsRole } from "../../data/types";
 import { STAGE_LIMITS } from "../../data/stageRules";
@@ -32,8 +32,8 @@ export function PaidButton({ week, lesson: l, actor, cmds, busy, act }: StageCtx
 export const REJECT_CONFIRM = "לא לאשר את הבקשה? אחר כך אפשר רק לבקש שוב.";
 
 /**
- * Whoever may decide (mayDecide) approves or rejects this one request, with an optional note, at the version on screen
- * — the lesson page's pay step and the transport board's pending rows.
+ * Whoever may decide (mayDecide) approves or rejects this one payment request, with an optional note, at the version on
+ * screen — the lesson page's pay step (v25: the transport board decides nothing — a transport has no approval).
  */
 export function Decide({ lesson: l, busy, act, decide }: { lesson: Lesson; busy: string | null; act: Act; decide: StageCtx["cmds"]["decidePayments"] }) {
   const id = useId();
@@ -87,10 +87,8 @@ export function amountValue(kind: "none" | "paid", raw: string): AmountValue {
 }
 
 /** Why the pickup and the driver are not shown (cmds.transport answered null: app.may_see_transport). */
-export function transportHiddenText(actor: Pick<StageCtx["actor"], "role">, l: Pick<Lesson, "approval">): string {
-  return isLogisticsRole(actor.role) && l.approval !== "approved"
-    ? "פרטי ההסעה גלויים לצוות הלוגיסטי של מחזור אמיתי שלא הועבר לארכיון, כל עוד בקשת ההסעה ממתינה לאישור או אושרה; בקשה שנדחתה נסגרת עד שמבקשים אותה שוב."
-    : errorMessage("transport_hidden");
+export function transportHiddenText(_actor: Pick<StageCtx["actor"], "role">, _l: Pick<Lesson, "transport">): string {
+  return errorMessage("transport_hidden");
 }
 
 /** Pickup and driver as saved (whether it is arranged: a chip in the block's heading). */

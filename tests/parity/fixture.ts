@@ -150,14 +150,14 @@ type Command =
   /** set_slot_availability (v14): a row by its start, or «foreign» — a lesson row of another edition. */
   | { as: ActorKey; slot: string; day: number; row: number | "foreign"; kind: string | null; note?: string | null }
   // from placement to arrival (milestone 3) — lessons by place, trainees by name
-  | { as: ActorKey; pay: At; amount: number | null; transport: string; staleBy?: number }
+  /** set_payment (v25: the amount alone — the transport is a transportRequest step). */
+  | { as: ActorKey; pay: At; amount: number | null; staleBy?: number }
   | { as: ActorKey; decide: At[]; decision: string; note?: string | null; staleBy?: number }
   | { as: ActorKey; sent: At; staleBy?: number }
   | { as: ActorKey; escort: At; trainee: string | null; selfIntro: boolean | null; note?: string | null; staleBy?: number }
   | { as: ActorKey; sources: At; kind: string; print: string; note?: string | null; url?: string | null; inReader: boolean | null; staleBy?: number }
   | { as: ActorKey; paid: At; value: boolean | null }
   | { as: ActorKey; readTransport: At }
-  | { as: ActorKey; setTransport: At; address?: string | null; time?: string | null; driver?: string | null; phone?: string | null; arranged?: boolean }
   | { as: ActorKey; template: string | null }
   /** set_call_template (v14): «נקודות לשיחה». */
   | { as: ActorKey; callTemplate: string | null }
@@ -218,7 +218,7 @@ type Command =
   | { as: ActorKey; deletePlan: string }
   | { as: ActorKey; policy: { placement?: string | null; max_minutes?: number | null; warn_adjacent_meal?: boolean | null } }
   | { as: ActorKey; gridRules: { gender_tolerance: number | null; max_category_per_day: number | null } }
-  /** get_transports_for: the transports the caller may see — waiting or approved (v18), by lesson. */
+  /** get_transports_for: the transports the caller may see — v25 every one asked, each with its state — by lesson. */
   | { as: ActorKey; readTransports: true }
   // the import of 5786 (v12) — a merge names its pool speaker by label, a lesson its category by name
   | { as: ActorKey; importCandidates: ImportSpeakerStep[]; source?: string | null }
@@ -249,7 +249,7 @@ type Command =
   | { as: ActorKey; readOwners: true }
   /** set_availability_ranges — the days, the ranges and the rest as they are (a wrong shape too); answers «marked=N». */
   | { as: ActorKey; ranges: string; days: (number | null)[] | null; list: unknown; rest?: string | null }
-  /** set_transport_request / set_transport_driver: the patch as it is (a wrong shape too). */
+  /** set_transport_request / set_transport_driver: the patch as it is (a wrong shape too) — v25: the kind, the arrangement, a cancel. */
   | { as: ActorKey; transportRequest: At; fields: unknown }
   | { as: ActorKey; transportDriver: At; fields: unknown }
   // v19 (CONTRACT.md «v19»): the reader sent to print, presentations, the guests' words, photos, the guests' schedule
@@ -541,7 +541,7 @@ export function lessonLine(
   key: string,
   l: {
     kind: string; state: string; title: string | null; audience: string | null; teach_min: number | null; parallel_reason: string | null;
-    pay_amount: number | null; transport: string; approval: string; approval_note: string | null; approved_by: unknown; approved_at: unknown; paid_at: unknown;
+    pay_amount: number | null; transport: string; transport_arranged: boolean; approval: string; approval_note: string | null; approved_by: unknown; approved_at: unknown; paid_at: unknown;
     confirm_sent_at: unknown; confirm_sent_by: unknown; needs_reconfirm: boolean; self_intro: boolean; escort_note: string | null;
     sources_kind: string; print_when: string; sources_note: string | null; presentation_url: string | null; in_reader: boolean; version: number;
     public_note?: string | null;
@@ -553,7 +553,7 @@ export function lessonLine(
   const set = (v: unknown) => (v == null ? "-" : "y");
   return [
     key, l.kind, l.state, `t=${d(l.title)}`, `c=${category}`, `a=${d(l.audience)}`, `note=${d(l.public_note)}`, `tm=${d(l.teach_min)}`, `p=${d(l.parallel_reason)}`,
-    `pay=${d(l.pay_amount)}`, `tr=${l.transport}`, `ap=${l.approval}`, `an=${d(l.approval_note)}`, `ab=${member(l.approved_by)}`, `aat=${set(l.approved_at)}`,
+    `pay=${d(l.pay_amount)}`, `tr=${l.transport}`, `ta=${l.transport_arranged}`, `ap=${l.approval}`, `an=${d(l.approval_note)}`, `ab=${member(l.approved_by)}`, `aat=${set(l.approved_at)}`,
     `paid=${set(l.paid_at)}`, `sent=${set(l.confirm_sent_at)}`, `sb=${member(l.confirm_sent_by)}`, `rc=${l.needs_reconfirm}`,
     `es=${trainee}`, `si=${l.self_intro}`, `en=${d(l.escort_note)}`,
     `sk=${l.sources_kind}`, `pw=${l.print_when}`, `sn=${d(l.sources_note)}`, `url=${d(l.presentation_url)}`, `ir=${l.in_reader}`, `v=${l.version}`,
@@ -569,14 +569,20 @@ export function transportLine(label: string, t: { pickup_address: string | null;
   return `${label}|addr=${d(t.pickup_address)}|time=${d(t.pickup_time)}|drv=${d(t.driver_name)}|ph=${d(t.driver_phone)}|arr=${t.arranged}`;
 }
 
-/** A transport_details row as the state compares it: the five fields and (v18) the pickup time in minutes. */
-export function transportRowLine(label: string, t: Parameters<typeof transportLine>[1] & { pickup_min?: number | null }): string {
-  return `${transportLine(label, t)}|min=${d(t.pickup_min)}`;
+/**
+ * A transport_details row as the state compares it: its four fields and (v18) the pickup time in minutes — v25: no
+ * `arranged` (the lesson's own, in lessonLine's `ta=`).
+ */
+export function transportRowLine(
+  label: string,
+  t: { pickup_address: string | null; pickup_time: string | null; driver_name: string | null; driver_phone: string | null; pickup_min?: number | null },
+): string {
+  return `${label}|addr=${d(t.pickup_address)}|time=${d(t.pickup_time)}|drv=${d(t.driver_name)}|ph=${d(t.driver_phone)}|min=${d(t.pickup_min)}`;
 }
 
-/** A line of get_transports_for (v18): the five fields, the request's approval and the pickup time in minutes. */
-export function transportsLine(label: string, t: Parameters<typeof transportLine>[1] & { approval: string; pickup_min: number | null }): string {
-  return `${transportLine(label, t)}|ap=${t.approval}|min=${d(t.pickup_min)}`;
+/** A line of get_transports_for: the five fields, the state (v25: requested | arranged — v18–v24 the request's approval) and the pickup time in minutes. */
+export function transportsLine(label: string, t: Parameters<typeof transportLine>[1] & { state: string; pickup_min: number | null }): string {
+  return `${transportLine(label, t)}|st=${t.state}|min=${d(t.pickup_min)}`;
 }
 
 /** A day's owner as the state (and a read of the Week) compares it. */

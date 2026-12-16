@@ -5,7 +5,9 @@
 // (What each command does, refusal by refusal, is tests/parity: engine and SQL
 // held to one contract.) v18 widened who sees a lesson's transport details —
 // the edition's admins, and logistics from the request on — and who decides a
-// request; the whole matrix is tests/sql/reset.test.ts.
+// request; the whole matrix is tests/sql/reset.test.ts. v25: a transport is
+// logistics' own (no approval; the handler asks it, logistics arranges it), the
+// approval the payment's alone — its matrix is tests/sql/v25.test.ts.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type pg from "pg";
 import { SCHEMA, as, dropDatabase, freshDatabase, google, sqlstate } from "./db";
@@ -74,12 +76,11 @@ describe("from placement to arrival", () => {
     member[ADMIN] = Number((await db.query("select id from public.members where email = $1", [ADMIN])).rows[0].id);
     speaker = Number((await db.query("insert into public.speakers (name, gender, vetted) values ('מרצה לבדיקה', 'f', 'approved') returning id")).rows[0].id);
     trainee = Number((await db.query("insert into public.roster (edition_id, full_name) values ($1, 'חניך/ה לדוגמה') returning id", [ed])).rows[0].id);
-    // A closes a lesson and asks for transport; the instructor approves it.
+    // A closes a lesson and asks for a transport, with its pickup (v25: one call, no approval).
     const p = Number(await commitAs(A, "select (public.propose($1, $2, null, 1, 510, 600, null) ->> 'pitch_id')::bigint", [ed, speaker]));
     await commitAs(A, "select public.close_lesson($1)", [p]);
     lesson = Number((await db.query("select lesson_id from public.pitches where id = $1", [p])).rows[0].lesson_id);
-    await commitAs(A, "select public.set_payment($1, $2, null, 'round_trip')", [lesson, await version(lesson)]);
-    await commitAs(A, "select public.set_transport_details($1, $2, '07:15', null, null, false)", [lesson, ADDRESS]);
+    await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [lesson, JSON.stringify({ transport: "round_trip", pickup_address: ADDRESS, pickup_time: "07:15" })]);
   });
 
   afterAll(async () => {
@@ -89,14 +90,14 @@ describe("from placement to arrival", () => {
   it("exposes the stage RPCs with the contract's parameter names (src/data/supabaseCommands.ts calls them by name)", async () => {
     const sig = async (fn: string) =>
       (await db.query("select pg_get_function_arguments(p.oid) as a from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [fn])).rows.map((r) => r.a);
-    expect(await sig("set_payment")).toEqual(["p_lesson bigint, p_version integer, p_pay_amount numeric, p_transport text"]);
+    expect(await sig("set_payment")).toEqual(["p_lesson bigint, p_version integer, p_pay_amount numeric"]); // v25: the amount alone
     expect(await sig("decide_payments")).toEqual(["p_lessons bigint[], p_versions integer[], p_decision text, p_note text DEFAULT NULL::text"]);
     expect(await sig("mark_confirm_sent")).toEqual(["p_lesson bigint, p_version integer"]);
     expect(await sig("set_escort")).toEqual(["p_lesson bigint, p_version integer, p_roster bigint, p_self_intro boolean, p_note text DEFAULT NULL::text"]);
     expect(await sig("set_sources")).toEqual(["p_lesson bigint, p_version integer, p_kind text, p_print_when text, p_note text, p_url text, p_in_reader boolean"]);
     expect(await sig("set_paid")).toEqual(["p_lesson bigint, p_paid boolean"]);
     expect(await sig("get_transport_details")).toEqual(["p_lesson bigint"]);
-    expect(await sig("set_transport_details")).toEqual(["p_lesson bigint, p_pickup_address text, p_pickup_time text, p_driver_name text, p_driver_phone text, p_arranged boolean DEFAULT false"]);
+    expect(await sig("set_transport_details")).toEqual([]); // v25: dropped
     expect(await sig("set_transport_request")).toEqual(["p_lesson bigint, p_fields jsonb"]); // v18
     expect(await sig("set_transport_driver")).toEqual(["p_lesson bigint, p_fields jsonb"]); // v18
     expect(await sig("set_confirm_template")).toEqual(["p_edition bigint, p_body text"]);
@@ -106,7 +107,7 @@ describe("from placement to arrival", () => {
     expect((await db.query("select data_type from information_schema.columns where table_name = 'lessons' and column_name = 'pay_amount'")).rows[0].data_type).toBe("integer");
   });
 
-  it("shows transport details to the handler, the edition's admins and a global admin; to logistics from the request on (v18); to no one else — the table and the function agree", async () => {
+  it("shows transport details to the handler, the edition's admins and a global admin; to logistics from the request on (v18; v25 whatever a payment's approval); to no one else — the table and the function agree", async () => {
     const read = (email: string) =>
       as(db, "authenticated", google(email), async (q) => {
         const rpc = (await q("select public.get_transport_details($1) as t", [lesson])).rows[0].t;
@@ -121,25 +122,35 @@ describe("from placement to arrival", () => {
     expect(await read(L)).toBe(ADDRESS);
     for (const who of [B, PRACTICE, OLD, STRANGER]) expect(await read(who), who).toBe("hidden");
 
-    // the instructor approves: the same people — logistics of this edition, not last year's
+    // v25: a transport has no approval — a payment asked beside it changes nobody's read
+    await commitAs(A, "select public.set_payment($1, $2, 300)", [lesson, await version(lesson)]);
     await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson, await version(lesson)]);
     for (const who of [A, ADMIN, ED_ADMIN, L]) expect(await read(who), who).toBe(ADDRESS);
     for (const who of [B, PRACTICE, OLD, STRANGER]) expect(await read(who), who).toBe("hidden");
 
-    // writing: the same people
-    for (const who of [B, PRACTICE, OLD]) {
+    // writing: the request side — the handler and the edition's admin; the others are no one's to ask for it
+    for (const [who, want] of [[B, "not_handler"], [PRACTICE, "not_member"], [OLD, "not_member"]] as const) {
       await as(db, "authenticated", google(who), async (q) => {
-        expect(await refusal(q("select public.set_transport_details($1, null, null, 'x', null)", [lesson])), who).toBe("transport_hidden");
+        expect(await refusal(q("select public.set_transport_request($1, '{\"pickup_address\": \"x\"}')", [lesson])), who).toBe(want);
       });
     }
     await as(db, "authenticated", google(ED_ADMIN), async (q) => {
-      expect(await refusal(q("select public.set_transport_details($1, $2, '07:15', 'x', null)", [lesson, ADDRESS]))).toBe("ok");
+      expect(await refusal(q("select public.set_transport_request($1, $2::jsonb)", [lesson, JSON.stringify({ pickup_address: ADDRESS, pickup_time: "07:15" })]))).toBe("ok");
     });
-    expect(await refusal(commitAs(L, "select public.set_transport_details($1, $2, '07:15', 'נהג/ת לדוגמה', $3, true)", [lesson, ADDRESS, PHONE]))).toBe("ok");
+    // the arrangement — logistics of this edition (never last year's, never the edition's admin)
+    await as(db, "authenticated", google(ED_ADMIN), async (q) => {
+      expect(await refusal(q("select public.set_transport_driver($1, '{\"driver_name\": \"x\", \"pickup_min\": 435, \"arranged\": true}')", [lesson]))).toBe("forbidden");
+    });
+    await as(db, "authenticated", google(OLD), async (q) => {
+      expect(await refusal(q("select public.set_transport_driver($1, '{\"driver_name\": \"x\", \"pickup_min\": 435, \"arranged\": true}')", [lesson]))).toBe("not_member");
+    });
+    expect(await refusal(commitAs(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson, JSON.stringify({ driver_name: "נהג/ת לדוגמה", driver_phone: PHONE, pickup_min: 435, arranged: true })]))).toBe("ok");
     await as(db, "authenticated", google(L), async (q) => {
       expect((await q("select public.get_transport_details($1) as t", [lesson])).rows[0].t).toEqual({
         pickup_address: ADDRESS, pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: PHONE, arranged: true,
       });
+      // the state is the lesson's: in the Week for every member, never the driver
+      expect((await q("select transport_arranged from public.lessons where id = $1", [lesson])).rows[0].transport_arranged).toBe(true);
     });
 
     // a practice-week member sees no row of the table at all
@@ -153,12 +164,13 @@ describe("from placement to arrival", () => {
       const w = (await q("select public.load_week($1) as w", [ed])).rows[0].w;
       expect(JSON.stringify(w)).not.toMatch(/synthetic-address|555 0100|נהג\/ת/);
       expect(w.roster).toEqual([{ id: trainee, full_name: "חניך/ה לדוגמה", gender: null }]);
-      expect(Object.keys(w.lessons[0])).toEqual(expect.arrayContaining(["pay_amount", "approval", "approval_note", "confirm_sent_at", "escort_roster_id", "sources_kind", "presentation_url", "paid_at"]));
+      expect(Object.keys(w.lessons[0])).toEqual(expect.arrayContaining(["pay_amount", "approval", "approval_note", "confirm_sent_at", "escort_roster_id", "sources_kind", "presentation_url", "paid_at", "transport_arranged"]));
     });
     for (const who of [ADMIN, A, L]) {
       await as(db, "authenticated", google(who), async (q) => {
         expect(await sqlstate(q("insert into public.transport_details (lesson_id, pickup_address) values ($1, 'x')", [lesson])), who).toBe("42501");
-        expect(await sqlstate(q("update public.transport_details set arranged = false")), who).toBe("42501");
+        expect(await sqlstate(q("update public.transport_details set driver_name = null")), who).toBe("42501");
+        expect(await sqlstate(q("update public.lessons set transport_arranged = false")), who).toBe("42501");
         expect(await sqlstate(q("delete from public.transport_details")), who).toBe("42501");
         expect(await sqlstate(q("update public.lessons set paid_at = now(), approval = 'approved'")), who).toBe("42501");
         expect(await sqlstate(q("select app.lesson_handler($1)", [lesson])), who).toBe("42501");
@@ -166,21 +178,20 @@ describe("from placement to arrival", () => {
     }
     const log = (await db.query("select kind, detail from public.activity where entity = 'lessons' and kind = 'transport' order by id")).rows;
     expect(log.map((r) => r.detail)).toEqual([
-      { fields: ["pickup_address", "pickup_time"] },
-      { fields: ["driver_name", "driver_phone", "arranged"] },
+      { fields: ["transport", "pickup_address", "pickup_time"] },
+      { fields: ["driver_name", "driver_phone", "arranged", "pickup_min"] },
     ]);
     expect(JSON.stringify((await db.query("select detail from public.activity")).rows)).not.toMatch(/synthetic-address|555 0100|נהג/);
   });
 
   it("refuses a stranger every stage function, and anon all of them", async () => {
     const calls: [string, unknown[]][] = [
-      ["select public.set_payment($1, 1, 100, 'none')", [lesson]],
+      ["select public.set_payment($1, 1, 100)", [lesson]],
       ["select public.mark_confirm_sent($1, 1)", [lesson]],
       ["select public.set_escort($1, 1, null, false)", [lesson]],
       ["select public.set_sources($1, 1, 'sheet', 'none', null, null, false)", [lesson]],
       ["select public.set_paid($1, true)", [lesson]],
       ["select public.decide_payments(array[$1::bigint], array[1], 'approved')", [lesson]],
-      ["select public.set_transport_details($1, 'x', null, null, null)", [lesson]],
       ["select public.set_transport_request($1, '{}')", [lesson]],
       ["select public.set_transport_driver($1, '{}')", [lesson]],
       ["select public.set_confirm_template($1, 'x')", [ed]],
@@ -203,7 +214,7 @@ describe("from placement to arrival", () => {
       // v18–v21: logistics of the lesson's edition decided requests; v22: «צוות לוגיסטיקה» alone — the role before the version
       expect(await refusal(q("select public.decide_payments(array[$1::bigint], array[1], 'approved')", [lesson]))).toBe("forbidden");
       expect(await refusal(q("select public.set_transport_request($1, '{}')", [lesson]))).toBe("forbidden"); // the handler's part
-      expect(await refusal(q("select public.set_payment($1, 1, 100, 'none')", [lesson]))).toBe("forbidden");
+      expect(await refusal(q("select public.set_payment($1, 1, 100)", [lesson]))).toBe("forbidden");
       // v21: logistics assign escorts too (app.require_escort_writer) — this call's version is not the lesson's
       expect(await refusal(q("select public.set_escort($1, 1, null, true)", [lesson]))).toBe("stale");
       expect(await refusal(q("select public.set_call_template($1, 'x')", [ed]))).toBe("forbidden"); // an edition admin's
@@ -246,7 +257,7 @@ describe("from placement to arrival", () => {
   });
 
   it("set_paid: logistics or an admin, once a payment is approved", async () => {
-    await commitAs(A, "select public.set_payment($1, $2, 250, 'round_trip')", [lesson, await version(lesson)]);
+    await commitAs(A, "select public.set_payment($1, $2, 250)", [lesson, await version(lesson)]);
     await as(db, "authenticated", google(L), async (q) => {
       expect(await refusal(q("select public.set_paid($1, true)", [lesson]))).toBe("payment_not_approved");
     });
@@ -273,9 +284,11 @@ describe("from placement to arrival", () => {
     });
     expect(await refusal(commitAs(L, "select public.set_paid($1, true)", [lesson]))).toBe("ok");
     expect((await db.query("select paid_at is not null as p from public.lessons where id = $1", [lesson])).rows[0].p).toBe(true);
-    // dropping the transport takes its pickup and driver with it
-    await commitAs(A, "select public.set_payment($1, $2, 250, 'none')", [lesson, await version(lesson)]);
+    // v25: arranged, the handler no longer withdraws it — logistics cancels, and its pickup and driver go with it
+    expect(await refusal(commitAs(A, "select public.set_transport_request($1, '{\"transport\": \"none\"}')", [lesson]))).toBe("transport_arranged");
+    expect(await refusal(commitAs(L, "select public.set_transport_driver($1, '{\"cancel\": true}')", [lesson]))).toBe("ok");
     expect((await db.query("select count(*)::int as n from public.transport_details where lesson_id = $1", [lesson])).rows[0].n).toBe(0);
+    expect((await db.query("select transport, transport_arranged, approval from public.lessons where id = $1", [lesson])).rows[0]).toEqual({ transport: "none", transport_arranged: false, approval: "approved" });
   });
 
   it("keeps the templates and the duty phrases on the edition — never seeded; the next real edition carries them over", async () => {
@@ -326,11 +339,11 @@ describe("a reopen starts the stages over", () => {
     as(db, "authenticated", google(email), async (q) => (await q("select public.get_transport_details($1) as t", [lesson])).rows[0].t);
   const rows = async (lesson: number) => Number((await db.query("select count(*)::int as n from public.transport_details where lesson_id = $1", [lesson])).rows[0].n);
   const stageRow = async (lesson: number) =>
-    (await db.query(`select state, pay_amount, transport, approval, approval_note, approved_by, approved_at, paid_at, confirm_sent_at, confirm_sent_by,
+    (await db.query(`select state, pay_amount, transport, transport_arranged, approval, approval_note, approved_by, approved_at, paid_at, confirm_sent_at, confirm_sent_by,
                             needs_reconfirm, escort_roster_id, self_intro, escort_note, sources_kind, print_when, sources_note, presentation_url, in_reader
                        from public.lessons where id = $1`, [lesson])).rows[0];
   const FRESH = {
-    pay_amount: null, transport: "none", approval: "none", approval_note: null, approved_by: null, approved_at: null, paid_at: null,
+    pay_amount: null, transport: "none", transport_arranged: false, approval: "none", approval_note: null, approved_by: null, approved_at: null, paid_at: null,
     confirm_sent_at: null, confirm_sent_by: null, needs_reconfirm: false, escort_roster_id: null, self_intro: false, escort_note: null,
     sources_kind: "pending", print_when: "none", sources_note: null, presentation_url: null, in_reader: false,
   };
@@ -339,8 +352,8 @@ describe("a reopen starts the stages over", () => {
     const p = Number(await commitAs(A, "select (public.propose($1, $2, null, $3, 510, 600, null) ->> 'pitch_id')::bigint", [ed, s, day]));
     await commitAs(A, "select public.close_lesson($1)", [p]);
     const lesson = Number((await db.query("select lesson_id from public.pitches where id = $1", [p])).rows[0].lesson_id);
-    await commitAs(A, "select public.set_payment($1, $2, $3, 'round_trip')", [lesson, await version(lesson), amount]);
-    await commitAs(A, "select public.set_transport_details($1, $2, '07:15', null, null, false)", [lesson, ADDRESS]);
+    await commitAs(A, "select public.set_payment($1, $2, $3)", [lesson, await version(lesson), amount]);
+    await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [lesson, JSON.stringify({ transport: "round_trip", pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435 })]);
     return lesson;
   }
   /** B places speaker `s` on the reopened draft and closes it. */
@@ -386,6 +399,8 @@ describe("a reopen starts the stages over", () => {
     const lesson = await placed(sp[2], 2, 900);
     await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson, await version(lesson)]);
     await commitAs(A, "select public.mark_confirm_sent($1, $2)", [lesson, await version(lesson)]);
+    // v25: and logistics arranged its transport — the handler's reopen is refused for either lock
+    await commitAs(L, "select public.set_transport_driver($1, '{\"driver_name\": \"נהג/ת לדוגמה\", \"arranged\": true}')", [lesson]);
     expect(await refusal(commitAs(A, "select public.reopen_lesson($1)", [lesson]))).toBe("approved_locked");
     expect(await refusal(commitAs(ED_ADMIN, "select public.reopen_lesson($1)", [lesson]))).toBe("ok");
     await closedByB(lesson, sp[3]);
@@ -399,11 +414,11 @@ describe("a reopen starts the stages over", () => {
     const lesson = await placed(sp[4], 3, 500);
     await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson, await version(lesson)]);
     await commitAs(L, "select public.set_paid($1, true)", [lesson]);
-    expect(await refusal(commitAs(A, "select public.set_payment($1, $2, 800, 'round_trip')", [lesson, await version(lesson)]))).toBe("paid_locked");
-    expect(await refusal(commitAs(A, "select public.set_payment($1, $2, null, 'round_trip')", [lesson, await version(lesson)]))).toBe("paid_locked");
+    expect(await refusal(commitAs(A, "select public.set_payment($1, $2, 800)", [lesson, await version(lesson)]))).toBe("paid_locked");
+    expect(await refusal(commitAs(A, "select public.set_payment($1, $2, null)", [lesson, await version(lesson)]))).toBe("paid_locked");
     expect(await refusal(commitAs(ADMIN, "select public.reopen_lesson($1)", [lesson]))).toBe("paid_locked");
     expect(await refusal(commitAs(L, "select public.set_paid($1, false)", [lesson]))).toBe("ok");
-    expect(await refusal(commitAs(A, "select public.set_payment($1, $2, 800, 'round_trip')", [lesson, await version(lesson)]))).toBe("ok");
+    expect(await refusal(commitAs(A, "select public.set_payment($1, $2, 800)", [lesson, await version(lesson)]))).toBe("ok");
     // a pending request left on a draft (only a hand edit gets there): stale, never approved
     await db.query("update public.lessons set state = 'draft' where id = $1", [lesson]);
     expect(await refusal(commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson, await version(lesson)]))).toBe("stale");

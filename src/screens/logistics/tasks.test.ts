@@ -46,7 +46,7 @@ const kkOf = (groups: KkGroup[], orders: KkData["orders"] = [], signups: KkData[
 const signup = (id: number, group_id: number, roster_id: number): KkData["signups"][number] => ({ id, group_id, roster_id, via: "link", created_at: "2027-01-20T10:00:00Z" });
 
 const transport = (lesson_id: number, arranged: boolean): LessonTransport => ({
-  lesson_id, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged, approval: "approved", pickup_min: null,
+  lesson_id, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged, state: arranged ? "arranged" : "requested", pickup_min: null,
 });
 
 let fileSeq = 1;
@@ -86,7 +86,7 @@ describe("the five areas", () => {
       expect(areas.map((a) => a.pages.map((p) => [p.label, p.tasks.map((t) => [t.key, t.title])]))).toEqual([
         [
           ["בקשות", [["requests", "בקשות שממתינות"]]],
-          ["הסעות", [["drivers", "נהגים"]]],
+          ["הסעות", [["drivers", "הסעות"]]], // v25: every transport asked, «סודרה» or not
           ["תשלומים", [["payments", "תשלומים"]]],
         ],
         [
@@ -115,7 +115,7 @@ describe("the five areas", () => {
     }
   });
 
-  it("an edition with nothing yet: every task «empty» but the transports' (none approved) — never a false «done»", () => {
+  it("an edition with nothing yet: every task «empty» — no transport asked is not a false «done»", () => {
     const states = [...tasksOf(input()).values()].map((t) => [t.key, t.state]);
     expect(states).toEqual([
       ["requests", "empty"],
@@ -183,25 +183,25 @@ describe("a read that failed (null) turns only its own tasks «לא נטען»",
     expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["signups", "books"]);
   });
 
-  it("the transports: «נהגים» alone — the requests come from the Week", () => {
+  it("the transports read: none of the tasks waits on it (v25: «הסעות» counts from the Week — the read only adds the pickups' times)", () => {
     const t = tasksOf(input({ transports: null }));
-    expect(stateLine(t.get("drivers")!)).toEqual(["unknown", "לא נטען"]);
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["drivers"]);
+    expect(stateLine(t.get("drivers")!)).toEqual(["empty", "עוד לא התבקשו הסעות"]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual([]);
   });
 
   it("all three at once: the Week's own tasks still say what stands", () => {
     const t = tasksOf(input({ rota: null, kk: null, transports: null }));
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["drivers", "presence", "assign", "prep", "shopping", "catering", "signups", "books"]);
-    expect(["requests", "prints", "payments", "reader", "escorts"].map((k) => t.get(k as TaskKey)!.state)).toEqual(["empty", "empty", "empty", "empty", "empty"]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "prep", "shopping", "catering", "signups", "books"]);
+    expect(["requests", "drivers", "prints", "payments", "reader", "escorts"].map((k) => t.get(k as TaskKey)!.state)).toEqual(["empty", "empty", "empty", "empty", "empty", "empty"]);
   });
 });
 
 describe("a viewer the transports read answers nothing here (seesTransports false: a practice or demo week, an archive)", () => {
-  it("«בקשות שממתינות» and «נהגים» are «לא זמין במחזור הזה» — whatever the read says (get_transports_for answers [] there)", () => {
+  it("«בקשות שממתינות» and «הסעות» are «לא זמין במחזור הזה» — whatever the read says (get_transports_for answers [] there)", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 300, transport: "one_way" }), s);
-    closeWith(w, addLesson(w, 1, 510, 600, { approval: "approved", transport: "one_way" }), s);
+    closeWith(w, addLesson(w, 1, 510, 600, { transport: "one_way" }), s);
     for (const transports of [[], null]) {
       const t = tasksOf(input({ week: w, transports, seesTransports: false }));
       expect(stateLine(t.get("requests")!)).toEqual(["unknown", NOT_HERE]);
@@ -209,7 +209,7 @@ describe("a viewer the transports read answers nothing here (seesTransports fals
     }
     expect(NOT_HERE).toBe("לא זמין במחזור הזה");
     // the payments come from the Week: still counted
-    expect(one("payments", input({ week: w, seesTransports: false })).state).toBe("empty"); // the approved one has no amount
+    expect(one("payments", input({ week: w, seesTransports: false })).state).toBe("empty"); // none approved
   });
 });
 
@@ -364,23 +364,25 @@ describe("«שיבוץ התורנויות»", () => {
 });
 
 describe("«בקשות שממתינות»", () => {
-  it("empty: nobody asked for a payment or a transport yet (a draft's or a «none» does not count)", () => {
+  it("empty: nobody asked for a payment yet (a draft's, a «none», or a transport alone does not count — v25: no approval)", () => {
     const w = emptyWeek();
-    closeWith(w, addLesson(w, 0, 510, 600), addSpeaker(w, "m"));
-    addLesson(w, 1, 510, 600, { approval: "pending" }); // a draft: not a request
-    expect(stateLine(one("requests", input({ week: w })))).toEqual(["empty", "עוד לא התבקשו תשלומים או הסעות"]);
+    const s = addSpeaker(w, "m");
+    closeWith(w, addLesson(w, 0, 510, 600), s);
+    closeWith(w, addLesson(w, 2, 510, 600, { transport: "round_trip" }), s); // a transport: logistics', not a request to decide
+    addLesson(w, 1, 510, 600, { approval: "pending", pay_amount: 300 }); // a draft: not a request
+    expect(stateLine(one("requests", input({ week: w })))).toEqual(["empty", "עוד לא התבקשו תשלומים"]);
   });
 
-  it("open: the requests that wait (pendingPayments), singular and plural; done: none waits", () => {
+  it("open: the payment requests that wait (pendingPayments), singular and plural; done: none waits", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     const a = closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 300 }), s);
-    expect(stateLine(one("requests", input({ week: w })))).toEqual(["open", "בקשה אחת ממתינה"]);
-    closeWith(w, addLesson(w, 1, 510, 600, { approval: "pending", transport: "round_trip" }), s);
+    expect(stateLine(one("requests", input({ week: w })))).toEqual(["open", "בקשת תשלום אחת ממתינה"]);
+    closeWith(w, addLesson(w, 1, 510, 600, { approval: "pending", pay_amount: 250, transport: "round_trip" }), s);
     closeWith(w, addLesson(w, 2, 510, 600, { approval: "pending", pay_amount: 100 }), s);
-    expect(stateLine(one("requests", input({ week: w })))).toEqual(["open", "3 בקשות ממתינות"]);
+    expect(stateLine(one("requests", input({ week: w })))).toEqual(["open", "3 בקשות תשלום ממתינות"]);
     for (const l of w.lessons) l.approval = l.id === a.id ? "rejected" : "approved";
-    expect(stateLine(one("requests", input({ week: w })))).toEqual(["done", "אין בקשות שממתינות"]);
+    expect(stateLine(one("requests", input({ week: w })))).toEqual(["done", "אין בקשות תשלום שממתינות"]);
   });
 });
 
@@ -440,30 +442,44 @@ describe("«הדפסות»", () => {
   });
 });
 
-describe("«נהגים»", () => {
+describe("«הסעות» (v25: logistics' own — no approval before it)", () => {
   function withTransports() {
     const w = emptyWeek();
     w.edition.kind = "real";
     const s = addSpeaker(w, "f");
-    const a = closeWith(w, addLesson(w, 0, 510, 600, { approval: "approved", transport: "one_way" }), s);
-    const b = closeWith(w, addLesson(w, 1, 510, 600, { approval: "approved", transport: "round_trip" }), s);
-    const c = closeWith(w, addLesson(w, 2, 510, 600, { approval: "approved", transport: "one_way" }), s);
-    closeWith(w, addLesson(w, 3, 510, 600, { approval: "pending", transport: "one_way" }), s); // waits for the decision: not yet a driver's
+    const a = closeWith(w, addLesson(w, 0, 510, 600, { transport: "one_way" }), s);
+    const b = closeWith(w, addLesson(w, 1, 510, 600, { transport: "round_trip" }), s);
+    const c = closeWith(w, addLesson(w, 2, 510, 600, { transport: "one_way" }), s);
+    const d = closeWith(w, addLesson(w, 3, 510, 600, { approval: "pending", pay_amount: 300, transport: "one_way" }), s); // its payment waits: the transport does not
     closeWith(w, addLesson(w, 3, 600, 690, { approval: "approved", transport: "none", pay_amount: 200 }), s); // a payment alone
-    return { w, a, b, c };
+    addLesson(w, 4, 510, 600, { transport: "one_way" }); // a draft: not on the board
+    return { w, a, b, c, d };
   }
 
-  it("empty: no transport approved", () => {
+  it("empty: no transport asked (a payment alone, a draft's)", () => {
     const w = emptyWeek();
-    closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", transport: "one_way" }), addSpeaker(w, "m"));
-    expect(stateLine(one("drivers", input({ week: w })))).toEqual(["empty", "אין הסעות שאושרו"]);
+    closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 300 }), addSpeaker(w, "m"));
+    addLesson(w, 1, 510, 600, { transport: "one_way" });
+    expect(stateLine(one("drivers", input({ week: w })))).toEqual(["empty", "עוד לא התבקשו הסעות"]);
   });
 
-  it("open: approved and not «סודר» in the read (a row missing from it is not arranged) — singular and plural; done: all arranged", () => {
-    const { w, a, b, c } = withTransports();
-    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true)] })))).toEqual(["open", "2 הסעות עוד בלי נהג/ת"]);
-    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true), transport(b.id, false), transport(c.id, true)] })))).toEqual(["open", "הסעה אחת עוד בלי נהג/ת"]);
-    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true), transport(b.id, true), transport(c.id, true)] })))).toEqual(["done", "כל ההסעות סודרו"]);
+  it("open: asked and not «סודרה» (the lesson's, in the Week) — singular and plural; how many have no pickup time from the read; done: all arranged", () => {
+    const { w, a, b, c, d } = withTransports();
+    a.transport_arranged = true;
+    const timed = { ...transport(b.id, false), pickup_time: "07:15", pickup_min: 435 };
+    // a row missing from the read has no pickup time
+    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true)] })))).toEqual(["open", "3 הסעות עוד לא סודרו · 3 בלי שעת איסוף"]);
+    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true), timed] })))).toEqual(["open", "3 הסעות עוד לא סודרו · 2 בלי שעת איסוף"]);
+    // the read failed: the count stands without it
+    expect(stateLine(one("drivers", input({ week: w, transports: null })))).toEqual(["open", "3 הסעות עוד לא סודרו"]);
+    b.transport_arranged = true;
+    c.transport_arranged = true;
+    expect(stateLine(one("drivers", input({ week: w, transports: [] })))).toEqual(["open", "הסעה אחת עוד לא סודרה · אחת בלי שעת איסוף"]);
+    d.transport_arranged = true;
+    expect(stateLine(one("drivers", input({ week: w, transports: [] })))).toEqual(["done", "כל ההסעות סודרו"]);
+    // the read's own `arranged` does not decide it: the lesson's does
+    d.transport_arranged = false;
+    expect(one("drivers", input({ week: w, transports: [transport(d.id, true)] })).state).toBe("open");
   });
 });
 
@@ -680,7 +696,7 @@ describe("one week with every task done", () => {
     w.edition.settings = { reader_sent: { at: "2027-02-10T10:00:00.000Z", by: 5 } };
     const s = addSpeaker(w, "f");
     const escort = addTrainee(w);
-    const l = closeWith(w, addLesson(w, 0, 510, 600, { approval: "approved", pay_amount: 300, transport: "one_way", paid_at: "2027-02-09T10:00:00Z", print_when: "before", in_reader: true, sources_kind: "sheet", escort_roster_id: escort.id }), s);
+    const l = closeWith(w, addLesson(w, 0, 510, 600, { approval: "approved", pay_amount: 300, transport: "one_way", transport_arranged: true, paid_at: "2027-02-09T10:00:00Z", print_when: "before", in_reader: true, sources_kind: "sheet", escort_roster_id: escort.id }), s);
     closeWith(w, addLesson(w, 1, 510, 600, { approval: "rejected", pay_amount: 900, escort_roster_id: escort.id }), s);
     addFile(w, l.id, s.id);
     const rota = foodRota({ shopExtras: [mark(1, 1, "פריט לדוגמה|")] });

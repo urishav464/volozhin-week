@@ -26,6 +26,10 @@
 // ranges becomes the same slots (rangesToSlots); a transport's request and driver are
 // two commands on the one row in `shared.transport`, whose `pickup_min` only the
 // transports read shows; and a request is decided by the staff of both teams.
+// v25 (CONTRACT.md «v25»): the transport is logistics' own — its state on the lesson
+// (`transport_arranged`, as lessons keeps it; the row in `shared.transport` holds the
+// personal part alone), asked by the handler and arranged by logistics with no
+// approval; the approval is the payment's.
 // And v19 (CONTRACT.md «v19»): «נשלח לדפוס» in the edition's settings; a file's
 // kind (a presentation is never the reader's); the guests' words (a speaker's
 // public_bio, a lesson's public_note); a speaker's photo in `shared.photos`, kept
@@ -79,8 +83,8 @@ import type {
 } from "./rota";
 import { arrived, BUCKET_MIMES, cleanDisplayName, DOCX, MAX_SOURCE_BYTES, mimeMatches, pagesFor, parseSourcePath, PPTX } from "./sourceRules";
 import {
-  cleanAmount, cleanDutyPhrases, cleanPublicNote, cleanTransportDetails, cleanTransportDriver, cleanTransportRequest, cleanUrl, EMPTY_TRANSPORT, pickPrintWhen, pickSourcesKind,
-  pickTransport, readerKind, STAGE_LIMITS,
+  cleanAmount, cleanDutyPhrases, cleanPublicNote, cleanTransportDriver, cleanTransportRequest, cleanUrl, pickPrintWhen, pickSourcesKind,
+  readerKind, STAGE_LIMITS,
 } from "./stageRules";
 import { isLogisticsRole, type Role } from "./types";
 
@@ -184,13 +188,17 @@ export interface StoredPhoto {
 }
 
 /**
- * A transport_details row: the five fields and, v18, `pickup_min` (the pickup time in the day's minutes; absent = NULL)
- * — which only the transports read shows (transportsOf), never transportOf.
+ * A transport_details row: the four fields and, v18, `pickup_min` (the pickup time in the day's minutes; absent = NULL)
+ * — which only the transports read shows (transportsOf), never transportOf. v25: no `arranged` — the state is the
+ * lesson's (`transport_arranged`), as the database moved it.
  */
-export type StoredTransport = TransportDetails & { pickup_min?: number | null };
+export type StoredTransport = Omit<TransportDetails, "arranged"> & { pickup_min?: number | null };
 
-/** A row as get_transport_details shows it: the five fields. */
-const fiveOf = ({ pickup_address, pickup_time, driver_name, driver_phone, arranged }: TransportDetails): TransportDetails => ({
+/** No row yet: every field empty. */
+const EMPTY_ROW: StoredTransport = { pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null };
+
+/** A row as get_transport_details shows it: the four fields and the lesson's `arranged`. */
+const fiveOf = ({ pickup_address, pickup_time, driver_name, driver_phone }: StoredTransport, arranged: boolean): TransportDetails => ({
   pickup_address, pickup_time, driver_name, driver_phone, arranged,
 });
 
@@ -375,6 +383,7 @@ export class Engine {
       const a = lead ? this.week.approaches.find((x) => x.speaker_id === lead.speaker_id) : undefined;
       if (!this.isAdmin() && !(a && a.owner_member_id === this.actor.memberId)) fail("forbidden");
       if (l.approval === "approved" && !this.isAdmin()) fail("approved_locked");
+      if (l.transport_arranged && !this.isAdmin()) fail("transport_arranged"); // v25: logistics arranged it
       if (l.paid_at != null) fail("paid_locked"); // money that went out is not erased with the speaker
       this.week.lessonSpeakers = this.week.lessonSpeakers.filter((x) => x.lesson_id !== l.id);
       for (const p of this.week.pitches) if (p.lesson_id === l.id && p.state === "accepted") p.state = "approached";
@@ -833,23 +842,24 @@ export class Engine {
 
   // ---------------------------------------------------------------- from placement to arrival (CONTRACT.md, milestone 3)
 
-  /** public.set_payment: the handler (or an admin) asks the instructor for an amount and/or transport. */
-  setPayment(lessonId: number, version: number, amount: number | null, transport: Transport): void {
+  /**
+   * public.set_payment: the handler (or an admin) asks for an amount — v25 the payment alone (the transport is
+   * setTransportRequest's): 'pending' with an amount, 'none' without.
+   */
+  setPayment(lessonId: number, version: number, amount: number | null): void {
     this.tx(() => {
       const l = this.stageLesson(lessonId);
       this.requireEditor();
       this.requireHandler(l);
       if (l.version !== version) fail("stale");
       const pay = cleanAmount(amount);
-      const tr = pickTransport(transport);
       if (l.paid_at != null && pay !== l.pay_amount) fail("paid_locked"); // a paid amount stays what was paid
-      // the same request again: nothing — unless it was rejected (then it is asked again)
-      if (pay === l.pay_amount && tr === l.transport && l.approval !== "rejected") return;
+      // the same amount again: nothing — unless it was rejected (then it is asked again)
+      if (pay === l.pay_amount && l.approval !== "rejected") return;
       Object.assign(l, {
-        pay_amount: pay, transport: tr, approval: pay == null && tr === "none" ? "none" : "pending",
+        pay_amount: pay, approval: pay == null ? "none" : "pending",
         approval_note: null, approved_by: null, approved_at: null, version: l.version + 1, updated_by: this.actor.memberId,
       });
-      if (tr === "none") delete this.shared.transport[this.transportKey(l.id)]; // its pickup and driver go too
     });
   }
 
@@ -947,8 +957,8 @@ export class Engine {
 
   /**
    * app.may_see_transport: a global admin; in a real edition that is not archived, an admin of the edition (v18), the
-   * lesson's handler — and its logistics members from the request on: while the transport waits for the instructor
-   * or was approved (v18; before, only once approved). A practice, demo, archive or archived edition: the global admin alone.
+   * lesson's handler — and its logistics members from the moment a transport is asked (v25: whatever the payment's
+   * approval; v18–v24 while pending or approved). A practice, demo, archive or archived edition: the global admin alone.
    */
   mayTransport(lessonId: number): boolean {
     if (this.actor.global) return true;
@@ -956,7 +966,7 @@ export class Engine {
     const e = this.week.edition;
     if (!l || e.kind !== "real" || e.status === "archived") return false;
     if (this.actor.role === "admin") return true;
-    if (isLogisticsRole(this.actor.role)) return l.transport !== "none" && (l.approval === "pending" || l.approval === "approved");
+    if (isLogisticsRole(this.actor.role)) return l.transport !== "none";
     return this.handlerOf(l) === this.actor.memberId;
   }
 
@@ -966,72 +976,110 @@ export class Engine {
     return this.shared.importNotes[this.transportKey(lessonId)] ?? null;
   }
 
-  /** public.get_transport_details: null when they are not the caller's to see; the five fields (never pickup_min). */
+  /** public.get_transport_details: null when they are not the caller's to see; the four fields and the lesson's `arranged` (never pickup_min). */
   transportOf(lessonId: number): TransportDetails | null {
     if (!this.mayTransport(lessonId)) return null;
-    return fiveOf(this.shared.transport[this.transportKey(lessonId)] ?? EMPTY_TRANSPORT);
-  }
-
-  /** public.set_transport_details: the same people; all five replaced; the log names the fields, never the values. */
-  setTransport(lessonId: number, d: TransportDetails): void {
-    this.tx(() => {
-      const l = this.week.lessons.find((x) => x.id === lessonId) ?? fail("stale");
-      if (!this.mayTransport(lessonId)) fail("transport_hidden");
-      if (l.transport === "none") fail("no_transport");
-      const next = cleanTransportDetails(d);
-      const old: StoredTransport = this.shared.transport[this.transportKey(lessonId)] ?? EMPTY_TRANSPORT;
-      const fields = (["pickup_address", "pickup_time", "driver_name", "driver_phone", "arranged"] as const).filter((k) => old[k] !== next[k]);
-      if (fields.length === 0) return;
-      this.shared.transport[this.transportKey(lessonId)] = { ...next, ...(old.pickup_min != null ? { pickup_min: old.pickup_min } : {}) }; // the five only: pickup_min stays
-      this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
-    });
+    const l = this.week.lessons.find((x) => x.id === lessonId);
+    return fiveOf(this.shared.transport[this.transportKey(lessonId)] ?? EMPTY_ROW, l?.transport_arranged ?? false);
   }
 
   /**
-   * public.set_transport_request (v18), the request's half — pickup_address, pickup_time, pickup_min: the lesson
-   * (`stale`), an editor, its handler or an admin on a closed lesson (`not_closed`, `not_handler`) that asked for
-   * transport (`no_transport`) — whatever the instructor's decision — and who may read it back (mayTransport,
-   * `transport_hidden`: never a practice, demo or archived edition's own team, as setTransport); then the patch
-   * (cleanTransportRequest: `bad_value`). Only the keys present are written; nothing changed → nothing; the log names
-   * the fields, never the values. The lesson's version stays.
+   * public.set_transport_request (v18; v25 the kind too) — the request: the lesson (`stale`), an editor, its handler or
+   * an admin on a closed lesson (`not_closed`, `not_handler`), not arranged (`transport_arranged`: from then on they ask
+   * logistics); the patch (cleanTransportRequest: `bad_value`); a pickup key with no transport, stored or asked
+   * (`no_transport`); `transport: "none"` withdraws it — the row deleted, the kind 'none'; a pickup key only by who may
+   * read it back (mayTransport, `transport_hidden`: never a practice, demo or archived edition's own team). Only the
+   * keys present are written; nothing changed → nothing; a kind changed raises the version; one log line names the
+   * fields (`transport` first), never the values.
    */
   setTransportRequest(lessonId: number, patch: TransportRequestPatch): void {
     this.tx(() => {
       const l = this.stageLesson(lessonId);
       this.requireEditor();
       this.requireHandler(l);
-      if (l.transport === "none") fail("no_transport");
-      if (!this.mayTransport(lessonId)) fail("transport_hidden");
-      this.patchTransport(lessonId, cleanTransportRequest(patch), ["pickup_address", "pickup_time", "pickup_min"]);
+      if (l.transport_arranged) fail("transport_arranged");
+      const p = cleanTransportRequest(patch);
+      const pickup = "pickup_address" in p || "pickup_time" in p || "pickup_min" in p;
+      const kind: Transport = p.transport ?? l.transport;
+      if (kind === "none") {
+        if (!("transport" in p) && pickup) fail("no_transport");
+        if (l.transport === "none") return;
+        delete this.shared.transport[this.transportKey(l.id)]; // withdrawn: its pickup goes too
+        Object.assign(l, { transport: "none", version: l.version + 1, updated_by: this.actor.memberId });
+        this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields: ["transport"] });
+        return;
+      }
+      if (pickup && !this.mayTransport(lessonId)) fail("transport_hidden");
+      const { transport: _k, ...rest } = p;
+      const fields = this.transportChanges(lessonId, rest, ["pickup_address", "pickup_time", "pickup_min"]);
+      if (kind !== l.transport) fields.unshift("transport");
+      if (fields.length === 0) return;
+      if (kind !== l.transport) Object.assign(l, { transport: kind, version: l.version + 1, updated_by: this.actor.memberId });
+      if (fields.some((f) => f !== "transport")) this.writeTransport(lessonId, rest); // the kind alone makes no row
+      this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
     });
   }
 
   /**
-   * public.set_transport_driver (v18), the driver's half — driver_name, driver_phone, arranged: the lesson (`stale`),
-   * logistics or an admin of the edition (requireLogistics), a transport asked for (`no_transport`) and approved, by
-   * who may read it back (mayTransport; either fault `transport_hidden`); then the patch (cleanTransportDriver:
-   * `bad_value`, `bad_phone`). Only the keys present are written; nothing changed → nothing; the log names the fields.
+   * public.set_transport_driver (v18; v25 logistics' side) — the arrangement: the lesson (`stale`), logistics of the
+   * edition (either role) or a global admin — never an edition's admin (requireTransportLogistics) — a transport asked
+   * (`no_transport`), by who may read it back (mayTransport, `transport_hidden`); the patch (cleanTransportDriver:
+   * `bad_value`, `bad_phone`). `cancel`: the transport withdrawn, the row deleted. Else the row as the patch leaves it:
+   * arranged → a driver and a time, else `bad_value`; not arranged → no driver (`arranged: false` clears it; a driver
+   * given on a row not being arranged is `bad_value`). Nothing changed → nothing; `arranged` changed raises the version;
+   * the log names the fields in the order driver_name, driver_phone, arranged, pickup_time, pickup_min.
    */
   setTransportDriver(lessonId: number, patch: TransportDriverPatch): void {
     this.tx(() => {
       const l = this.stageLesson(lessonId);
-      this.requireLogistics();
+      this.requireTransportLogistics();
       if (l.transport === "none") fail("no_transport");
-      if (l.approval !== "approved" || !this.mayTransport(lessonId)) fail("transport_hidden");
-      this.patchTransport(lessonId, cleanTransportDriver(patch), ["driver_name", "driver_phone", "arranged"]);
+      if (!this.mayTransport(lessonId)) fail("transport_hidden");
+      const p = cleanTransportDriver(patch);
+      if (p.cancel) {
+        delete this.shared.transport[this.transportKey(l.id)];
+        Object.assign(l, { transport: "none", transport_arranged: false, version: l.version + 1, updated_by: this.actor.memberId });
+        this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields: ["transport"] });
+        return;
+      }
+      const old: StoredTransport = { ...EMPTY_ROW, pickup_min: null, ...this.shared.transport[this.transportKey(lessonId)] };
+      const arranged = p.arranged ?? l.transport_arranged;
+      const next: StoredTransport = { ...old };
+      if ("driver_name" in p) next.driver_name = p.driver_name ?? null;
+      if ("driver_phone" in p) next.driver_phone = p.driver_phone ?? null;
+      if ("pickup_time" in p) next.pickup_time = p.pickup_time ?? null;
+      if ("pickup_min" in p) next.pickup_min = p.pickup_min ?? null;
+      if (arranged) {
+        if (next.driver_name == null || next.pickup_min == null) fail("bad_value"); // «סודרה»: a driver and a time
+      } else {
+        if ((p.driver_name ?? null) != null || (p.driver_phone ?? null) != null) fail("bad_value"); // a driver is set by arranging
+        if ("arranged" in p) Object.assign(next, { driver_name: null, driver_phone: null }); // un-arranged: the driver goes
+      }
+      const fields: string[] = [];
+      if (next.driver_name !== old.driver_name) fields.push("driver_name");
+      if (next.driver_phone !== old.driver_phone) fields.push("driver_phone");
+      if (arranged !== l.transport_arranged) fields.push("arranged");
+      if ("pickup_time" in p && next.pickup_time !== old.pickup_time) fields.push("pickup_time");
+      if ((next.pickup_min ?? null) !== (old.pickup_min ?? null)) fields.push("pickup_min");
+      if (fields.length === 0) return;
+      if (fields.some((f) => f !== "arranged")) this.writeTransport(lessonId, next);
+      if (arranged !== l.transport_arranged) Object.assign(l, { transport_arranged: arranged, version: l.version + 1, updated_by: this.actor.memberId });
+      this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
     });
   }
 
-  /** The two halves' write: the present keys that differ from the row (no row: all empty), in `order`; none → nothing. */
-  private patchTransport(lessonId: number, patch: Partial<StoredTransport>, order: readonly (keyof StoredTransport)[]) {
+  /** The present keys of a request's patch that differ from the row (no row: all empty), in `order`. */
+  private transportChanges(lessonId: number, patch: Partial<StoredTransport>, order: readonly (keyof StoredTransport)[]): string[] {
+    const old: StoredTransport = { ...EMPTY_ROW, pickup_min: null, ...this.shared.transport[this.transportKey(lessonId)] };
+    return order.filter((k) => k in patch && (patch[k] ?? null) !== (old[k] ?? null));
+  }
+
+  /** The row with the patch's keys written (no row yet: made, the rest empty); a NULL pickup_min is an absent one. */
+  private writeTransport(lessonId: number, patch: Partial<StoredTransport>) {
     const key = this.transportKey(lessonId);
-    const old: StoredTransport = { ...EMPTY_TRANSPORT, pickup_min: null, ...this.shared.transport[key] };
-    const fields = order.filter((k) => k in patch && (patch[k] ?? null) !== (old[k] ?? null));
-    if (fields.length === 0) return;
-    const next: StoredTransport = { ...old, ...patch };
+    const next: StoredTransport = { ...EMPTY_ROW, pickup_min: null, ...this.shared.transport[key], ...patch };
     if (next.pickup_min == null) delete next.pickup_min;
     this.shared.transport[key] = next;
-    this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
   }
 
   /** public.set_confirm_template: an admin of the edition; the instructor's own wording (empty removes it). */
@@ -1457,16 +1505,16 @@ export class Engine {
   }
 
   /**
-   * public.get_transports_for: the closed lessons whose transport waits for the instructor or was approved (v18: pending
-   * too) that the caller may see the details of — each as transportOf shows it, with its approval and its pickup_min.
+   * public.get_transports_for: the closed lessons that ask for a transport (v25: requested or arranged — no approval) that
+   * the caller may see the details of — each as transportOf shows it, with its state and its pickup_min.
    */
   transportsOf(): LessonTransport[] {
     return this.week.lessons
-      .filter((l) => l.state === "closed" && l.transport !== "none" && (l.approval === "pending" || l.approval === "approved") && this.mayTransport(l.id))
+      .filter((l) => l.state === "closed" && l.transport !== "none" && this.mayTransport(l.id))
       .sort((a, b) => a.id - b.id)
       .map((l) => {
-        const t: StoredTransport = this.shared.transport[this.transportKey(l.id)] ?? EMPTY_TRANSPORT;
-        return { lesson_id: l.id, ...fiveOf(t), approval: l.approval as "pending" | "approved", pickup_min: t.pickup_min ?? null };
+        const t: StoredTransport = this.shared.transport[this.transportKey(l.id)] ?? EMPTY_ROW;
+        return { lesson_id: l.id, ...fiveOf(t, l.transport_arranged), state: l.transport_arranged ? ("arranged" as const) : ("requested" as const), pickup_min: t.pickup_min ?? null };
       });
   }
 
@@ -1791,7 +1839,9 @@ export class Engine {
         .map((l) => {
           const lead = this.week.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead");
           const s = lead ? this.week.speakers.find((x) => x.id === lead.speaker_id) : undefined;
-          const approved = l.transport !== "none" && l.approval === "approved";
+          // v25: the pickup may be written from the moment a transport is asked until it is arranged («סודרה»: then the
+          // driver — escort_pickup refuses it)
+          const asked = l.transport !== "none" && !l.transport_arranged;
           const t = this.shared.transport[this.transportKey(l.id)];
           return {
             lesson_id: l.id,
@@ -1807,8 +1857,8 @@ export class Engine {
             duty_notes: dutyNotes(l, e.settings?.duty_phrases),
             escort_note: l.escort_note,
             phone: phones && s ? (this.shared.contacts[s.id]?.phone ?? null) : null,
-            transport: approved,
-            driver: e.kind === "real" && approved && t?.arranged ? { name: t.driver_name, phone: t.driver_phone } : null,
+            transport: asked,
+            driver: e.kind === "real" && l.transport_arranged ? { name: t?.driver_name ?? null, phone: t?.driver_phone ?? null } : null,
             ticks: this.ticksOf(l.id),
             presentation: this.escortPresentation(l, lead?.speaker_id ?? null),
           };
@@ -1834,15 +1884,16 @@ export class Engine {
     });
   }
 
-  /** public.escort_pickup: write-only, on a lesson whose transport was approved. */
+  /** public.escort_pickup: write-only, on a lesson whose transport is asked and not yet arranged (v25). */
   escortPickup(token: unknown, lessonId: number, address: string): void {
     this.tx(() => {
       const l = this.escortLesson(this.linkFor(token, "escort"), lessonId);
-      if (!(l.transport !== "none" && l.approval === "approved")) fail("no_transport");
+      if (l.transport === "none") fail("no_transport");
+      if (l.transport_arranged) fail("transport_arranged"); // v25: what logistics arranged by
       const a = typeof address === "string" ? cleanLine(address, STAGE_LIMITS.pickup_address) : null;
       if (a == null) fail("bad_value");
       const key = this.transportKey(l.id);
-      this.shared.transport[key] = { ...(this.shared.transport[key] ?? EMPTY_TRANSPORT), pickup_address: a };
+      this.shared.transport[key] = { ...(this.shared.transport[key] ?? EMPTY_ROW), pickup_address: a };
       this.shared.log.push({
         id: this.nextId(this.shared.log), at: this.now(), actor: null, edition_id: this.week.edition.id, entity: "lessons", entity_id: l.id, kind: "transport",
         detail: { fields: ["pickup_address"], via: "escort_link" },
@@ -2515,6 +2566,16 @@ export class Engine {
     if (!this.isAdmin() && !isLogisticsRole(this.actor.role)) fail("forbidden");
     const e = this.week.edition;
     if ((e.kind === "archive" || e.status === "archived") && !this.isAdmin()) fail("archived");
+  }
+
+  /**
+   * app.require_transport_logistics (v25): a global admin; else logistics (either role) of the edition — an edition's
+   * admin and content `forbidden` — in an edition that is not an archive or archived (`archived`).
+   */
+  private requireTransportLogistics() {
+    if (this.actor.global) return;
+    if (!isLogisticsRole(this.actor.role)) fail("forbidden");
+    if (this.archivedEdition()) fail("archived");
   }
 
   /** app.require_edition_admin. */
