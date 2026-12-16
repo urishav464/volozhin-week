@@ -20,6 +20,9 @@ export const GUIDE_SECTIONS: Record<string, readonly Persona[]> = {
   [GUIDE_INTRO.staff]: ["staff"],
   [GUIDE_INTRO.logistics]: ["logistics"],
   "כניסה": EVERYONE,
+  // «הבית לפי מרצים»: the trainee's home (the staff read it too: it is how their trainees work), the staff's overview
+  "המרצים שלי": ["staff", "trainee"],
+  "תמונת מצב": ["staff"],
   "הרשת": ["staff"],
   "ימים": ["staff"],
   "מרצים": ["staff", "trainee"],

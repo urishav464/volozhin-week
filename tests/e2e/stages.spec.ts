@@ -349,7 +349,7 @@ test.describe("demo build", () => {
     await expect(pay).not.toContainText("ממתין לאישור המדריך/ה");
     await pay.getByRole("group", { name: "החלטה על הבקשה" }).getByRole("button", { name: "אישור הבקשה" }).click();
     await expect(toast(page, "הבקשה אושרה")).toBeVisible();
-    await nav(page).getByRole("link", { name: "ימים" }).click();
+    await goSection(page, "ימים"); // behind «עוד» below 1024px since «תמונת מצב» came
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^שני/ }).click();
     // the review (M3): the payment decided, the handler's own next step — the transport, not yet arranged, said beside it
     await expect(slot("מרצה 04")).toContainText("לשלוח סיכום");
@@ -366,7 +366,7 @@ test.describe("demo build", () => {
     await arrange.getByLabel("שעת איסוף").fill("07:00");
     await arrange.getByRole("button", { name: "סידור ההסעה" }).click();
     await expect(toast(page, "ההסעה סודרה")).toBeVisible();
-    await nav(page).getByRole("link", { name: "ימים" }).click();
+    await goSection(page, "ימים"); // behind «עוד» below 1024px since «תמונת מצב» came
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^שני/ }).click();
     await expect(slot("מרצה 04")).toContainText("לשלוח סיכום");
     await expect(slot("מרצה 04")).not.toContainText("ההסעה מחכה לסידור");

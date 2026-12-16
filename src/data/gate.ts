@@ -57,7 +57,7 @@ export function handlesLogistics(me: Me): boolean {
 
 /**
  * Whose screens a member gets (the reset, phase 2): a trainee (content, not an admin) sees only their own work —
- * «היום שלי», «מרצים», «השבוע», «עזרה»; staff (an admin, of the edition or of all) and logistics keep theirs.
+ * «המרצים שלי», «מרצים», «השבוע», «עזרה»; staff (an admin, of the edition or of all) and logistics keep theirs.
  */
 export type Persona = "trainee" | "staff" | "logistics";
 

@@ -31,7 +31,8 @@ Locally, run only the e2e specs the change touches; CI runs the whole suite.
 | `src/import/*` | `import` |
 | after the week, purge | `after` |
 | `src/screens/settings/*` | `settings` |
-| «היום שלי» | `myday` |
+| the homes: `src/screens/home/*`, `src/domain/pipeline.ts` («המרצים שלי», «תמונת מצב») | `home` |
+| «ימים» (`src/screens/myday/*`, `src/domain/myDay.ts`) | `staff` |
 | `src/offline/*` | `offline` |
 | shell, navigation, header | `shell` |
 | guests' site, presentations | `guests`, `presentations` |

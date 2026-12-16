@@ -25,9 +25,9 @@ import { type Lesson, LIVE_PITCH, type Speaker, type Week } from "../../domain/t
 import { Chip, GenderDot, NO_TOPIC_COLOR, STAGE_DOT, STAGE_STATE_LABEL } from "../../grid/bits";
 import { buildModel, type GridModel } from "../../grid/model";
 import { AddSpeaker, type CardProps, Candidates, Declined, LessonDetails, Meta, type PanelActions, Reopen, rowOf, SpeakerChooser, TopicPill } from "../../grid/Panels";
-import { Button, Confirm, Fold, focusLost, useRunner } from "../settings/kit";
+import { Button, Fold, focusLost, useRunner } from "../settings/kit";
 import { EditionSelect, type Notify, useToast } from "../speakers/parts";
-import { BACK_LINK, namesOf, otherDayText, weekProblem } from "../speakerPages/page";
+import { BACK_LINK, weekProblem } from "../speakerPages/page";
 import { EscortStage, ImportNote, MessageStage, ReaderStage, SourcesStage } from "../stages/LessonStages";
 import { type Act, LINK_BUTTON, type StageCtx } from "../stages/parts";
 import { Decide, PaidButton } from "../stages/PaymentStage";
@@ -52,7 +52,7 @@ export function LessonScreen({ port, me }: { port: DataPort; me: Me }) {
     <div className="mx-auto max-w-5xl space-y-4 pb-20">
       <div className="flex flex-wrap items-center gap-2">
         <Link to="/" className={`-ms-3 ${BACK_LINK}`}>
-          <span aria-hidden>→</span> {trainee ? "היום שלי" : "השבוע"}
+          <span aria-hidden>→</span> {trainee ? "המרצים שלי" : "השבוע"}
         </Link>
         {week && !lesson && <EditionSelect />}
       </div>
@@ -63,7 +63,7 @@ export function LessonScreen({ port, me }: { port: DataPort; me: Me }) {
           <p className="text-ink">השיעור לא נמצא במחזור הזה — אולי המשבצת התפנתה, או שהשיעור שייך למחזור אחר.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link to="/" className={LINK_BUTTON}>
-              {trainee ? "להיום שלי" : "לשבוע"}
+              {trainee ? "למרצים שלי" : "לשבוע"}
             </Link>
             <Link to="/week" className={LINK_BUTTON}>
               לשבוע לצפייה
@@ -157,8 +157,6 @@ function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson:
   const lead = model.leadOf.get(l.id);
   const live = (model.pitchesByLesson.get(l.id) ?? []).some((p) => LIVE_PITCH.has(p.state));
   const kindName = l.kind === "memorial" ? "זמן זיכרון" : l.state === "closed" ? "שיעור סגור" : l.state === "cancelled" ? "שיעור שבוטל" : live ? "משבצת בתהליך" : "משבצת פנויה";
-  const owners = week.dayOwners.filter((o) => o.day === l.day).map((o) => o.member_id);
-  const ownerNames = namesOf(week, owners);
   const row = l.kind === "lesson" && l.state === "draft" ? rowOf(model, l) : undefined;
   const accent = l.kind === "memorial" ? "#fcd34d" : (topic?.color ?? NO_TOPIC_COLOR);
   return (
@@ -203,7 +201,6 @@ function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson:
           {handler != null && <Meta>בטיפול: {model.memberName.get(handler) ?? "חבר/ת צוות"}</Meta>}
           {l.audience && <Meta>{l.audience}</Meta>}
           {l.parallel_reason && <Meta>∥ {l.parallel_reason}</Meta>}
-          <Meta>{ownerNames ? `היום של ${ownerNames}` : "אין עדיין זוג ליום"}</Meta>
         </div>
       </div>
     </header>
@@ -367,30 +364,8 @@ function PlaceDraft({ port, model, ctx, actions, notify, reload }: StepBodyProps
   const live = pitches.filter((p) => LIVE_PITCH.has(p.state));
   const declined = pitches.filter((p) => p.state === "declined");
   const card: CardProps = { model, me: actor.memberId, isAdmin: actor.isAdmin, global: actor.global, canEdit: actor.canEdit, actions };
-  // another pair's day: they see in «היום שלי» that the proposal is mine — asked once before it is made (staff are not asked)
-  const owners = week.dayOwners.filter((o) => o.day === l.day).map((o) => o.member_id);
-  const otherDay = actor.isAdmin ? null : otherDayText(week, owners, actor.memberId);
-  const [asking, setAsking] = useState<{ id: number; mode: "self" | "offer" } | null>(null);
-  const propose = (id: number, mode: "self" | "offer") => actions.propose(id, { lesson_id: l.id }, mode);
-  const pick = (id: number, mode: "self" | "offer") => (otherDay ? setAsking({ id, mode }) : propose(id, mode));
+  const pick = (id: number, mode: "self" | "offer") => actions.propose(id, { lesson_id: l.id }, mode);
   const root = useRef<HTMLDivElement>(null);
-  // the chooser's row that asked (still drawn under the Confirm): «ביטול» gives it the focus back
-  const rowButton = (id: number) => root.current?.querySelector<HTMLElement>(`[data-chooser-speaker="${id}"] button`);
-  const ask = asking && otherDay && (
-    <Confirm
-      text={otherDay}
-      confirm="להמשיך"
-      danger={false}
-      onConfirm={() => {
-        setAsking(null);
-        propose(asking.id, asking.mode);
-      }}
-      onCancel={() => {
-        rowButton(asking.id)?.focus();
-        setAsking(null);
-      }}
-    />
-  );
   // A first proposal swaps the chooser for the candidates, a «סירב/ה» swaps them back: the focus that fell with the part
   // it was in goes to the new candidate, or to the chooser's search (the grid's lesson panel does the same).
   const chooser = live.length === 0;
@@ -408,7 +383,6 @@ function PlaceDraft({ port, model, ctx, actions, notify, reload }: StepBodyProps
         actor.canEdit ? (
           <div className="space-y-3">
             <p className="text-sm text-ink-soft">בוחרים מרצה למשבצת — מי שאמר/ה שיכול/ה בשעה הזו מסומן/ת «זמין/ה».</p>
-            {ask}
             <div className="max-w-2xl">
               <SpeakerChooser model={model} me={actor.memberId} day={l.day} start={l.start_min} end={l.end_min} need={model.days[l.day].balance.need} onPick={pick} />
             </div>
@@ -422,7 +396,6 @@ function PlaceDraft({ port, model, ctx, actions, notify, reload }: StepBodyProps
       ) : (
         <div className="space-y-3">
           <Candidates {...card} pitches={live} />
-          {ask}
           {actor.canEdit && (
             <div className="max-w-2xl">
               <AddSpeaker key={l.id} model={model} me={actor.memberId} lesson={l} onPick={pick} />

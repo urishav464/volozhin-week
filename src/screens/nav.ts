@@ -3,7 +3,7 @@ import { handlesLogistics, isSettingsAdmin, type Persona } from "../data/gate";
 import type { Me } from "../data/types";
 import { approvalsBadge } from "../domain/approvals";
 import { reviewsOpen } from "../domain/reviews";
-import { dayPath, speakersPath } from "../domain/routes";
+import { OVERVIEW_PATH, speakersPath } from "../domain/routes";
 import type { Week } from "../domain/types";
 import type { NavItem } from "./Shell";
 import { actorIn } from "./weekStore";
@@ -21,21 +21,23 @@ export const PRESENTATIONS = "/presentations";
 export const LOGISTICS_REQUESTS = "/logistics/speakers/requests";
 
 /**
- * A trainee sees only their own work: «היום שלי» (home), «מרצים», «השבוע» (to read), «אחרי השבוע» once a review can
- * open (the day after the week's first day, Israel time) and «עזרה» — the old sections stay reachable by their
- * addresses. Staff: the writing grid at `/` (their overview), «ימים» and «מרצים», «אישורים» (its badge counts what THIS
- * viewer may act on: src/domain/approvals.ts approvalsBadge), «לוגיסטיקה», then the sections they had. Logistics
- * (phase 4): «בית» — their home, `/logistics` and every page under it — «אישורים», «השבוע» to read (`/week`), then the
- * sections every member reads. Phase 5: below 1024px the header keeps one row — staff «השבוע · ימים · מרצים · אישורים»,
- * logistics «בית · אישורים · השבוע · תוצרים», the rest behind «עוד» (`more`, splitNav); a trainee's four or five need no
- * «עוד». The logistics areas: «מצגות» is a page of «תוצרים» (its own item is gone — /presentations keeps its address);
- * logistics' «אישורים» is «לוגיסטיקה ← מרצים ← בקשות» (LOGISTICS_REQUESTS, the same badge), and their header has no
- * «זמני זיכרון» or «מכריכה לכריכה» (מכריכה לכריכה's part of theirs is «לוגיסטיקה ← חניכים»; both addresses still open).
+ * A trainee sees only their own work: «המרצים שלי» (home — «הבית לפי מרצים», in place of «היום שלי»), «מרצים», «השבוע»
+ * (to read), «אחרי השבוע» once a review can open (the day after the week's first day, Israel time) and «עזרה» — the old
+ * sections stay reachable by their addresses. Staff: «תמונת מצב» (`/overview`, where the whole team stands), the writing
+ * grid «השבוע» at `/`, «מרצים», «אישורים» (its badge counts what THIS viewer may act on: src/domain/approvals.ts
+ * approvalsBadge), then «ימים», «לוגיסטיקה» and the sections they had. Logistics (phase 4): «בית» — their home,
+ * `/logistics` and every page under it — «אישורים», «השבוע» to read (`/week`), then the sections every member reads.
+ * Phase 5: below 1024px the header keeps one row — staff «תמונת מצב · השבוע · מרצים · אישורים» («ימים» moved behind «עוד»
+ * when the overview came: each day is one tap from it), logistics «בית · אישורים · השבוע · תוצרים», the rest behind «עוד»
+ * (`more`, splitNav — always the header's tail); a trainee's four or five need no «עוד». The logistics areas: «מצגות» is
+ * a page of «תוצרים» (its own item is gone — /presentations keeps its address); logistics' «אישורים» is «לוגיסטיקה ←
+ * מרצים ← בקשות» (LOGISTICS_REQUESTS, the same badge), and their header has no «זמני זיכרון» or «מכריכה לכריכה»
+ * (מכריכה לכריכה's part of theirs is «לוגיסטיקה ← חניכים»; both addresses still open).
  */
 export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: string = new Date().toISOString()): NavItem[] {
   if (persona === "trainee") {
     return [
-      { to: "/", label: "היום שלי" },
+      { to: "/", label: "המרצים שלי" },
       { to: "/speakers", label: "מרצים" },
       { to: "/week", label: "השבוע" },
       ...(reviewsOpen(week?.edition, nowIso) ? [{ to: "/after", label: "אחרי השבוע" }] : []),
@@ -51,14 +53,14 @@ export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: stri
     if (handlesLogistics(me)) items.push({ ...approvals, to: LOGISTICS_REQUESTS, match: [LOGISTICS_REQUESTS, "/approvals"] });
     items.push({ to: "/week", label: "השבוע" });
   } else {
+    items.push({ to: OVERVIEW_PATH, label: "תמונת מצב" });
     items.push({ to: "/", label: "השבוע" });
-    items.push({ to: "/day", label: "ימים" });
     items.push({ to: "/speakers", label: "מרצים" });
-    if (handlesLogistics(me)) {
-      items.push(approvals);
-      // the logistics lists (5ב-2) — since phase 4 behind the logistics home, «בית» its first tab
-      items.push({ to: LOGISTICS_HOME, label: "לוגיסטיקה", more: true });
-    }
+    if (handlesLogistics(me)) items.push(approvals);
+    // behind «עוד» below 1024px since the overview came: its «השבוע לפי ימים» opens each day
+    items.push({ to: "/day", label: "ימים", more: true });
+    // the logistics lists (5ב-2) — since phase 4 behind the logistics home, «בית» its first tab
+    if (handlesLogistics(me)) items.push({ to: LOGISTICS_HOME, label: "לוגיסטיקה", more: true });
   }
   // the outputs (milestone 4): the tracking table, the escorts' list, the designer's export, «אתר האורחים» and (the
   // logistics areas) «מצגות» — one section; logistics' fourth in the row, behind «עוד» for staff (below 1024px)
@@ -96,20 +98,16 @@ export function moreLabel(here: Pick<NavItem, "label"> | null): string {
 
 /**
  * The addresses that belong to another persona, and where they send this one (the reset, phases 3–4; App.tsx's routes):
- * logistics' `/` is their home (`/logistics`); `/myday` is a trainee's — staff go to «ימים» (/day), logistics home; the
- * day pages (`/day/:d`, DayScreen) are staff's — logistics home; «אחרי השבוע» (/after) is never logistics' — home; and
- * «המרצים שלי» (/mine, /mine/team) is gone — to «מרצים» at «שלי», or at «כל הצוות». null: the address's own page.
+ * logistics' `/` is their home (`/logistics`); the day pages (`/day/:d`, DayScreen) are staff's — logistics home;
+ * «אחרי השבוע» (/after) is never logistics' — home; `/myday` is gone with «היום שלי» («הבית לפי מרצים») — everyone's `/`;
+ * and «המרצים שלי» of old (/mine, /mine/team) — to «מרצים» at «שלי», or at «כל הצוות». null: the address's own page.
  * Offline nothing redirects: the app shows the device's copy of the week (App.tsx renders OfflineWeek, not the routes).
  */
 export function homeRedirect(persona: Persona | null): string | null {
   return persona === "logistics" ? LOGISTICS_HOME : null;
 }
 
-export function myDayRedirect(persona: Persona | null): string | null {
-  return persona === "staff" ? dayPath() : persona === "logistics" ? LOGISTICS_HOME : null;
-}
-
-/** `/day/:d`: logistics home (a trainee is sent by DayScreen itself — to `/?day=d` on a day of theirs). */
+/** `/day/:d`: logistics home (a trainee is sent home by DayScreen itself). */
 export function dayRedirect(persona: Persona | null): string | null {
   return persona === "logistics" ? LOGISTICS_HOME : null;
 }

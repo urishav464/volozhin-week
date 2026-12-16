@@ -1,6 +1,6 @@
 // «השבוע» for a trainee (the reset, phase 2; `/week`): the week to read — the full grid on a wide screen, the day
 // view on a phone or a tablet (as the week screen chooses) — with nothing to place, shape or drag; a lesson card opens
-// its page (`/lesson/:id`), a memorial slot «זמני זיכרון». The days I own are marked («היום שלי»). The grid that
+// its page (`/lesson/:id`), a memorial slot «זמני זיכרון». No day is marked as anyone's («הבית לפי מרצים»). The grid that
 // writes is the staff's, at `/` only — since phase 5 `/grid` sends a trainee and logistics here (nav.ts gridRedirect);
 // logistics read the week here too (phase 4: «השבוע» in their header, the link back «לבית»); OfflineWeek.tsx stays the
 // copy without internet. No warnings' counts:
@@ -13,7 +13,6 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { type Persona, personaOf } from "../data/gate";
 import type { DataPort } from "../data/port";
 import type { Me } from "../data/types";
-import { ownedDays } from "../domain/myDay";
 import { lessonPath } from "../domain/routes";
 import type { Day } from "../domain/time";
 import { DayView } from "../grid/DayView";
@@ -27,9 +26,9 @@ import { EditionSelect } from "./speakers/parts";
 import { WeekShiftViews } from "./WeekShiftViews";
 import { actorIn, useWeekStore } from "./weekStore";
 
-/** The link back from «השבוע»: a trainee to «היום שלי», logistics to their home (phase 4), staff to the grid that writes. */
+/** The link back from «השבוע»: a trainee to «המרצים שלי», logistics to their home (phase 4), staff to the grid that writes. */
 export function backLink(persona: Persona): { to: string; label: string } {
-  if (persona === "trainee") return { to: "/", label: "להיום שלי" };
+  if (persona === "trainee") return { to: "/", label: "למרצים שלי" };
   if (persona === "logistics") return { to: LOGISTICS_HOME, label: "לבית" };
   return { to: "/", label: "לרשת השבוע" };
 }
@@ -66,8 +65,6 @@ export function ReadOnlyWeek({ port, me }: { port: DataPort; me: Me }) {
   const navigate = useNavigate();
   const model = useMemo(() => (week ? withoutWarnings(buildModel(week)) : null), [week]);
   const actor = actorIn(me, week?.edition);
-  const mineDays = useMemo(() => (week ? ownedDays(week, actor.memberId) : []), [week, actor.memberId]);
-  const mine = useMemo(() => new Set<Day>(mineDays), [mineDays]);
   const [picked, setPicked] = useState<Day | null>(null);
   const persona = personaOf(me, store.editionId);
   const [params, setParams] = useSearchParams();
@@ -88,8 +85,8 @@ export function ReadOnlyWeek({ port, me }: { port: DataPort; me: Me }) {
   if (store.problem === "error") return <p className="mt-10 text-center text-bad">לא הצלחנו לטעון. כדאי לרענן את הדף.</p>;
   if (!week || !model) return <p className="mt-10 text-center text-ink-soft">טוען…</p>;
 
-  // the phone opens on today's column while the week runs, else on my first day
-  const day: Day = picked ?? todayColumn(week.edition.start_date, new Date().toISOString()) ?? mineDays[0] ?? 0;
+  // the phone opens on today's column while the week runs, else on its first day
+  const day: Day = picked ?? todayColumn(week.edition.start_date, new Date().toISOString()) ?? 0;
   const onLesson = (id: number) => {
     const l = week.lessons.find((x) => x.id === id);
     navigate(l?.kind === "memorial" ? "/memorial" : lessonPath(id));
@@ -112,11 +109,11 @@ export function ReadOnlyWeek({ port, me }: { port: DataPort; me: Me }) {
         <WeekShiftViews port={port} week={week} kind={view} actor={actor} wide={wide} day={day} onDay={setPicked} />
       ) : wide ? (
         <div className="min-w-0 overflow-auto rounded-lg" style={{ height: "calc(100dvh - 9.5rem)" }}>
-          <GridDesktop model={model} lens="diversity" overKey={null} onCell={nothing} onLesson={onLesson} readOnly mine={mine} />
+          <GridDesktop model={model} lens="diversity" overKey={null} onCell={nothing} onLesson={onLesson} readOnly />
         </div>
       ) : (
         <div className="mx-auto w-full max-w-3xl pb-6">
-          <DayView model={model} lens="diversity" day={day} onDay={setPicked} onCell={nothing} onLesson={onLesson} readOnly mine={mine} />
+          <DayView model={model} lens="diversity" day={day} onDay={setPicked} onCell={nothing} onLesson={onLesson} readOnly />
         </div>
       )}
     </div>

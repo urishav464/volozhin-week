@@ -1,0 +1,443 @@
+// The two homes that follow the speakers, not the days («הבית לפי מרצים — שלב א», no schema change) — pure, from a loaded
+// Week alone, so every device says the same. The instructor's order of work: the speakers we want → a call, then the
+// speaker's availability → try to place, and close when it fits → payment and transport → on until the week is closed.
+// Where a speaker stands is src/domain/mine.ts (groupOf, teamBoard — a row per closed lesson); this file only sorts
+// those rows:
+//   pipeRow       a row's side — my turn (and which step of «התור שלי»), waiting (and on whom), closed, declined —
+//                 its one button's address (nextStep's targets), and its short stage strip;
+//   traineeHome   a trainee's «המרצים שלי»: «התור שלי» in working order, «מחכה לאחרים» by whom, «נסגר», «סירבו»;
+//   funnel        «תמונת מצב»: how many of the team's rows are in each group, each a link to the filtered board;
+//   dayCoverage   per day: lesson slots closed, with a live candidate, open (the grid's own model) and the balance;
+//   handlerCounts per handler: their rows in four coarse stages;
+//   waitingForMe  what waits for THIS staff viewer: the vetting, the payment requests, speakers nobody handles.
+// Two steps are derived here and nowhere else: «לעדכן זמינות» (needsAvailability) and «לקבוע תשלום והסעה» (paymentUnasked).
+import type { GridModel } from "../grid/model";
+import { openSlots } from "../grid/model";
+import { DEFAULT_GENDER_TOLERANCE, unbalanced } from "../rules/balance";
+import { type DecideActor, mayDecide } from "./approvals";
+import { agreedPending, MINE_GROUPS, type MineGroup, type MineRow, nextStep, pendingPayments, type TeamBlock } from "./mine";
+import { byGender } from "./names";
+import { dayPath, lessonPath, pageStepOf, speakerPath, type StageFilter, teamPath } from "./routes";
+import { readerFilesOf, stagesOf, TRANSPORT_WAIT, transportState } from "./stages";
+import { DAYS, type Day } from "./time";
+import type { Lesson, Week } from "./types";
+
+// ------------------------------------------------------------------ a row's side
+
+/** Whom a row waits for. */
+export type WaitOn = "speaker" | "staff" | "logistics";
+
+/** «מחכה לאחרים», in this order, each saying whom. */
+export const WAIT_ON: readonly { on: WaitOn; label: string }[] = [
+  { on: "speaker", label: "מחכים למרצה" },
+  { on: "staff", label: "מחכים לצוות" },
+  { on: "logistics", label: "מחכים ללוגיסטיקה" },
+];
+
+/** A step of «התור שלי». */
+export type QueueStep = "call" | "retry" | "availability" | "schedule" | "pay_refused" | "pay_ask" | "reconfirm" | "send" | "escort";
+
+const GROUP_LABEL = new Map(MINE_GROUPS.map((g) => [g.group, g.label]));
+
+/** «התור שלי», in working order. A step's words are its group's (mine.ts) wherever the group has them. */
+export const QUEUE: readonly { step: QueueStep; label: string }[] = [
+  { step: "call", label: GROUP_LABEL.get("to_call")! },
+  { step: "retry", label: GROUP_LABEL.get("retry")! },
+  { step: "availability", label: "לעדכן זמינות" },
+  { step: "schedule", label: "לשבץ ולסגור שעה" },
+  { step: "pay_refused", label: "התשלום לא אושר: לעדכן את הבקשה" },
+  { step: "pay_ask", label: "לקבוע תשלום והסעה" },
+  { step: "reconfirm", label: GROUP_LABEL.get("reconfirm")! },
+  { step: "send", label: GROUP_LABEL.get("send")! },
+  { step: "escort", label: GROUP_LABEL.get("escort")! },
+];
+
+/**
+ * Said once under «לקבוע תשלום והסעה»: the Week cannot tell a volunteer with no transport from a lesson nobody asked
+ * anything for yet (both: no amount, no transport), so the step stands until the summary message goes out.
+ */
+export const PAY_ASK_NOTE = "עוד לא התבקשו תשלום או הסעה. מרצה בהתנדבות ובלי הסעה? ממשיכים מדף השיעור להודעת הסיכום.";
+
+export type Side = "mine" | "waiting" | "closed" | "declined";
+
+export type StripKey = "call" | "availability" | "placement" | "pay" | "summary";
+/** done · now (the row's own step is here) · waiting (on someone else) · todo (not reached) · na (not needed). */
+export type StripState = "done" | "now" | "waiting" | "todo" | "na";
+
+export interface StripItem {
+  key: StripKey;
+  label: string;
+  state: StripState;
+}
+
+/** The short strip, in the order of the work. */
+export const STRIP: readonly { key: StripKey; label: string }[] = [
+  { key: "call", label: "שיחה" },
+  { key: "availability", label: "זמינות" },
+  { key: "placement", label: "שיבוץ" },
+  { key: "pay", label: "תשלום והסעה" },
+  { key: "summary", label: "סיכום" },
+];
+
+/** A strip state in a word — read out with the stage's name, and drawn as its mark: never colour alone. */
+export const STRIP_STATE_LABEL: Record<StripState, string> = { done: "נעשה", now: "עכשיו", waiting: "מחכה", todo: "עוד לא", na: "לא נדרש" };
+
+/** Where the row's one button leads, as the button says it. */
+export type Target = "call" | "availability" | "placement" | "speaker" | "close" | "lesson";
+export const TARGET_LABEL: Record<Target, string> = {
+  call: "לשיחה",
+  availability: "לזמינות",
+  placement: "לשיבוץ",
+  speaker: "לדף המרצה",
+  close: "לסגירה",
+  lesson: "לשיעור",
+};
+
+/** A row of mine.ts, sorted: whose turn it is, what it waits for, its one button, its strip. */
+export interface PipeRow extends MineRow {
+  /** The approach, and the closed lesson when the row is one's. */
+  key: string;
+  side: Side;
+  /** «התור שלי»: which step; null on any other side. */
+  step: QueueStep | null;
+  /** «מחכה לאחרים»: for whom; null on any other side. */
+  waitOn: WaitOn | null;
+  /** What stands, in a few words — the step's, or what the row waits for (a speaker's words in the speaker's gender). */
+  reason: string;
+  target: Target;
+  to: string;
+  strip: StripItem[];
+  /** v25: a transport logistics have not arranged yet — said beside the row's own step, whatever it is. */
+  transportWait: boolean;
+}
+
+/** Has anyone written a word of this speaker's availability this edition (any row: «יכול/ה» or «לא»)? */
+export function hasAvailability(week: Pick<Week, "slotAvailability">, speakerId: number): boolean {
+  return week.slotAvailability.some((v) => v.speaker_id === speakerId);
+}
+
+/**
+ * «לעדכן זמינות»: we talked (the call's result is «שוחחנו» or «הסכים/ה»), the speaker teaches no closed lesson yet, and
+ * nobody wrote a word of their availability — so there is nothing to place them by. Any availability row ends it: the
+ * row falls back to its group.
+ */
+export function needsAvailability(week: Pick<Week, "slotAvailability">, row: Pick<MineRow, "approach" | "closed">): boolean {
+  const { status } = row.approach;
+  return (status === "approached" || status === "positive") && row.closed.length === 0 && !hasAvailability(week, row.approach.speaker_id);
+}
+
+/**
+ * «לקבוע תשלום והסעה»: a closed lesson whose next step is the summary message, with no amount and no transport asked —
+ * the message tells the speaker both, so they are settled first. The message sent, or anything asked, ends it.
+ */
+export function paymentUnasked(row: Pick<MineRow, "group" | "lesson">): boolean {
+  const l = row.lesson;
+  return row.group === "send" && !!l && l.pay_amount == null && l.transport === "none";
+}
+
+/** A row's step of «התור שלי» (null: not my turn — waiting, closed or declined). */
+function queueStep(week: Pick<Week, "slotAvailability">, row: MineRow): QueueStep | null {
+  if (needsAvailability(week, row)) return "availability";
+  switch (row.group) {
+    case "to_call":
+      return "call";
+    case "retry":
+      return "retry";
+    case "to_schedule":
+      return "schedule";
+    case "payment":
+      // refused: the handler's to update; waiting for its decision: logistics'
+      return row.lesson?.approval === "rejected" ? "pay_refused" : null;
+    case "send":
+      return paymentUnasked(row) ? "pay_ask" : "send";
+    case "reconfirm":
+    case "escort":
+      return row.group;
+    default:
+      return null;
+  }
+}
+
+/** Whom a row that is not my turn waits for (null: nobody — closed, or declined). */
+function waitOn(row: MineRow): WaitOn | null {
+  switch (row.group) {
+    case "awaiting": // talked, their answer is theirs
+    case "sources": // the sources are the speaker's to send
+      return "speaker";
+    case "agreed": // the vetting is the staff's
+      return "staff";
+    case "payment": // the decision is logistics'
+      return "logistics";
+    case "closed":
+      // every step of mine done — but a transport asked and not arranged still waits for logistics
+      return row.lesson && transportState(row.lesson) === "requested" ? "logistics" : null;
+    default:
+      return null;
+  }
+}
+
+/** What a waiting row waits for, in words. */
+function waitReason(row: MineRow): string {
+  const g = row.speaker.gender;
+  switch (row.group) {
+    case "awaiting":
+      return GROUP_LABEL.get("awaiting")!;
+    case "sources":
+      return GROUP_LABEL.get("sources")!;
+    case "agreed":
+      return row.speaker.vetted === "rejected"
+        ? `${byGender(g, "הסכים", "הסכימה")}, ${byGender(g, "לא אושר", "לא אושרה")} על ידי המדריך/ה`
+        : `${byGender(g, "הסכים", "הסכימה")}, ${byGender(g, "ממתין", "ממתינה")} לאישור`;
+    case "payment":
+      return "התשלום ממתין להחלטה";
+    default:
+      return TRANSPORT_WAIT;
+  }
+}
+
+/** The one button: nextStep's targets (mine.ts), and the two derived steps' own. */
+function buttonOf(row: MineRow, step: QueueStep | null): { target: Target; to: string } {
+  const id = row.speaker.id;
+  if (step === "availability") return { target: "availability", to: speakerPath(id, "availability") };
+  if (step === "pay_ask" && row.lesson) return { target: "lesson", to: lessonPath(row.lesson.id, "pay") };
+  const next = nextStep(row.group);
+  switch (next) {
+    case "call":
+      return { target: "call", to: speakerPath(id, "call") };
+    case "close": {
+      // the first cell they are pitched in, else where they may be placed
+      const first = row.live[0];
+      return first ? { target: "close", to: lessonPath(first.lesson_id, "close") } : { target: "placement", to: speakerPath(id, "placement") };
+    }
+    case "payment":
+    case "reconfirm":
+    case "send":
+    case "escort":
+    case "sources":
+      return row.lesson ? { target: "lesson", to: lessonPath(row.lesson.id, pageStepOf(next)) } : { target: "speaker", to: speakerPath(id) };
+    case "lesson":
+      // nothing of mine left: the lesson — at the transport, while logistics have not arranged it
+      return row.lesson ? { target: "lesson", to: lessonPath(row.lesson.id, transportState(row.lesson) === "requested" ? "pay" : null) } : { target: "speaker", to: speakerPath(id) };
+    default:
+      // accept, vet, and a speaker who declined: their page
+      return { target: "speaker", to: speakerPath(id) };
+  }
+}
+
+/** The five-stage strip of a row: a closed lesson's from its stages (stages.ts), before one from where the call stands. */
+function stripOf(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSpeakers">, row: MineRow, step: QueueStep | null): StripItem[] {
+  const state: Record<StripKey, StripState> = { call: "todo", availability: "todo", placement: "todo", pay: "todo", summary: "todo" };
+  const l: Lesson | undefined = row.lesson;
+  if (l) {
+    const [pay, msg] = stagesOf(l, readerFilesOf(week, l.id));
+    state.call = state.availability = state.placement = "done";
+    state.pay = step === "pay_ask" ? "now" : pay.state === "problem" ? "now" : pay.state === "waiting" ? "waiting" : pay.state === "na" ? "na" : "done";
+    state.summary = msg.state === "done" ? "done" : msg.state === "waiting" ? "waiting" : step === "send" || step === "reconfirm" ? "now" : "todo";
+  } else if (row.approach.status === "declined") {
+    state.call = "done";
+    state.availability = state.placement = state.pay = state.summary = "na";
+  } else {
+    const { status } = row.approach;
+    const known = hasAvailability(week, row.speaker.id);
+    state.call = status === "positive" ? "done" : status === "approached" ? "waiting" : "now";
+    if (status === "approached" || status === "positive") state.availability = known ? "done" : "now";
+    if (status === "positive" && known) state.placement = row.group === "to_schedule" ? "now" : "waiting";
+  }
+  return STRIP.map((s) => ({ ...s, state: state[s.key] }));
+}
+
+/** One row of mine.ts, sorted. */
+export function pipeRow(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSpeakers">, row: MineRow): PipeRow {
+  const step = row.group === "declined" ? null : queueStep(week, row);
+  const on = step == null && row.group !== "declined" ? waitOn(row) : null;
+  const side: Side = row.group === "declined" ? "declined" : step != null ? "mine" : on != null ? "waiting" : "closed";
+  const reason =
+    step != null ? QUEUE.find((q) => q.step === step)!.label : on != null ? waitReason(row) : (GROUP_LABEL.get(row.group) ?? "");
+  return {
+    ...row,
+    key: `${row.approach.id}:${row.lesson?.id ?? ""}`,
+    side,
+    step,
+    waitOn: on,
+    reason,
+    ...buttonOf(row, step),
+    strip: stripOf(week, row, step),
+    // beside the row's own step; where the transport IS what the row waits for, the reason already says it
+    transportWait: !!row.lesson && transportState(row.lesson) === "requested" && !(on === "logistics" && row.group === "closed"),
+  };
+}
+
+// ------------------------------------------------------------------ «המרצים שלי»
+
+export interface TraineeHome {
+  /** Every row of mine. */
+  rows: PipeRow[];
+  /** «התור שלי»: the steps that have rows, in working order. */
+  queue: { step: QueueStep; label: string; rows: PipeRow[] }[];
+  /** «מחכה לאחרים»: by whom, those that have rows. */
+  waiting: { on: WaitOn; label: string; rows: PipeRow[] }[];
+  closed: PipeRow[];
+  declined: PipeRow[];
+}
+
+/** A handler's rows of the team's board (mine.ts teamBoard), sorted into the home's parts. */
+export function traineeHome(week: Week, mine: readonly MineRow[]): TraineeHome {
+  const rows = mine.map((r) => pipeRow(week, r));
+  return {
+    rows,
+    queue: QUEUE.map((q) => ({ ...q, rows: rows.filter((r) => r.step === q.step) })).filter((q) => q.rows.length > 0),
+    waiting: WAIT_ON.map((w) => ({ ...w, rows: rows.filter((r) => r.waitOn === w.on) })).filter((w) => w.rows.length > 0),
+    closed: rows.filter((r) => r.side === "closed"),
+    declined: rows.filter((r) => r.side === "declined"),
+  };
+}
+
+// ------------------------------------------------------------------ the coarse stages
+
+export type CoarseStage = "call" | "place" | "after" | "closed";
+
+/** Four coarse stages a row is in by its group — «לפי חניך/ה»'s columns and the trainee's status line. */
+export const COARSE: readonly { key: CoarseStage; label: string; groups: readonly MineGroup[] }[] = [
+  { key: "call", label: "שיחה", groups: ["to_call", "retry", "awaiting"] },
+  { key: "place", label: "זמינות ושיבוץ", groups: ["agreed", "to_schedule"] },
+  { key: "after", label: "אחרי סגירה", groups: ["payment", "reconfirm", "send", "escort", "sources"] },
+  { key: "closed", label: GROUP_LABEL.get("closed")!, groups: ["closed"] },
+];
+
+/** A group's coarse stage (null: «סירבו» — and «הוצעו לי», which is nobody's row). */
+export function coarseOf(group: MineGroup): CoarseStage | null {
+  return COARSE.find((c) => c.groups.includes(group))?.key ?? null;
+}
+
+/** Does a row's group answer the address's `stage=` — the group itself, or its coarse stage? */
+export function stageMatches(group: MineGroup, stage: StageFilter): boolean {
+  return group === stage || coarseOf(group) === stage;
+}
+
+/** `stage=` in words, for the list's chip. */
+export function stageLabel(stage: StageFilter): string {
+  return COARSE.find((c) => c.key === stage)?.label ?? GROUP_LABEL.get(stage as MineGroup) ?? stage;
+}
+
+const zero = (): Record<CoarseStage, number> => ({ call: 0, place: 0, after: 0, closed: 0 });
+
+/** How many rows are in each coarse stage (a row that declined is in none). */
+export function coarseCounts(rows: readonly Pick<MineRow, "group">[]): Record<CoarseStage, number> {
+  const out = zero();
+  for (const r of rows) {
+    const c = coarseOf(r.group);
+    if (c) out[c]++;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ «תמונת מצב»
+
+type Board = { owners: TeamBlock[]; unowned: MineRow[] };
+
+/** The board's rows as «כל הצוות» lists them: never a retired speaker (filters.ts filterTeam). */
+const shown = (rows: readonly MineRow[]): MineRow[] => rows.filter((r) => !r.speaker.retired);
+
+export interface FunnelStage {
+  group: MineGroup;
+  label: string;
+  count: number;
+  /** «מרצים ← כל הצוות», that group alone. */
+  to: string;
+}
+
+/** The team's groups a row can be in, in the order of the work (mine.ts — «הוצעו לי» is nobody's row). */
+const FUNNEL_GROUPS = MINE_GROUPS.filter((g) => g.group !== "offered");
+
+/**
+ * The funnel: how many of the whole team's rows — every handler's and «בלי אחראי/ת» — are in each group; the counts add
+ * up to the board's rows, and each is the list its link opens.
+ */
+export function funnel(board: Board): FunnelStage[] {
+  const rows = shown([...board.owners.flatMap((o) => o.rows), ...board.unowned]);
+  return FUNNEL_GROUPS.map((g) => ({
+    group: g.group,
+    label: g.label,
+    count: rows.filter((r) => r.group === g.group).length,
+    to: teamPath({ stage: g.group as StageFilter }),
+  }));
+}
+
+export interface DayCoverage {
+  day: Day;
+  /** Closed lessons (a parallel pair is two). */
+  closed: number;
+  /** Drafts with a live candidate. */
+  candidate: number;
+  /** Free cells, and drafts nobody is pitched for. */
+  open: number;
+  total: number;
+  /** The closed lessons' women and men (a co-taught lesson splits its 1 — src/rules/balance.ts). */
+  women: number;
+  men: number;
+  /** Further apart than the tolerance («לא מאוזן»: the day header's rule). */
+  unbalanced: boolean;
+  /** «ימים», that day. */
+  to: string;
+}
+
+/** Each day's lesson slots — closed, with a live candidate, open — from the grid's own model, and its closed lessons' balance. */
+export function dayCoverage(model: GridModel): DayCoverage[] {
+  const tolerance = model.week.edition.settings.gender_tolerance ?? DEFAULT_GENDER_TOLERANCE;
+  return DAYS.map((day) => {
+    const slots = openSlots(model, day);
+    const closed = model.week.lessons.filter((l) => l.day === day && l.kind === "lesson" && l.state === "closed").length;
+    const candidate = slots.filter((o) => o.candidates > 0).length;
+    const open = slots.length - candidate;
+    const b = model.days[day].balance.closed;
+    return { day, closed, candidate, open, total: closed + slots.length, women: b.f, men: b.m, unbalanced: unbalanced(b, tolerance), to: dayPath(day) };
+  });
+}
+
+/** The week's lesson slots: how many are closed, of how many. */
+export function weekCoverage(days: readonly Pick<DayCoverage, "closed" | "total">[]): { closed: number; total: number } {
+  return { closed: days.reduce((n, d) => n + d.closed, 0), total: days.reduce((n, d) => n + d.total, 0) };
+}
+
+export interface HandlerCount {
+  id: number;
+  name: string;
+  color: string;
+  counts: Record<CoarseStage, number>;
+  /** The rows in the four stages (who declined is in none). */
+  total: number;
+  /** Their block in «מרצים ← כל הצוות». */
+  to: string;
+}
+
+/** «לפי חניך/ה»: each handler, in the team's order, with their rows in each coarse stage. */
+export function handlerCounts(board: Board): HandlerCount[] {
+  return board.owners.map((o) => {
+    const counts = coarseCounts(shown(o.rows));
+    return { id: o.id, name: o.name, color: o.color, counts, total: COARSE.reduce((n, c) => n + counts[c.key], 0), to: teamPath({ handler: o.id }) };
+  });
+}
+
+export interface WaitingItem {
+  key: "vetting" | "payments" | "unowned";
+  count: number;
+  label: string;
+  to: string;
+}
+
+/**
+ * «מחכה לי»: what waits for THIS viewer, each a link, none with a count of 0 — the speakers who agreed and wait for the
+ * vetting (a global admin's: the rule of public.vet_speakers and of the approvals page), the payment requests (who may
+ * decide them: mayDecide, the header badge's rule), and the speakers in process whom nobody handles.
+ */
+export function waitingForMe(week: Week, board: Board, actor: DecideActor): WaitingItem[] {
+  const vetting = actor.global ? agreedPending(week).length : 0;
+  const payments = mayDecide(actor, week.edition) ? pendingPayments(week).length : 0;
+  const unowned = shown(board.unowned).length;
+  const items: WaitingItem[] = [
+    { key: "vetting", count: vetting, label: vetting === 1 ? "מרצה אחד/ת הסכים/ה ומחכה לאישור שלך" : `${vetting} מרצים הסכימו ומחכים לאישור שלך`, to: "/approvals" },
+    { key: "payments", count: payments, label: payments === 1 ? "בקשת תשלום אחת מחכה להחלטה שלך" : `${payments} בקשות תשלום מחכות להחלטה שלך`, to: "/approvals" },
+    { key: "unowned", count: unowned, label: unowned === 1 ? "מרצה אחד/ת בתהליך בלי אחראי/ת" : `${unowned} מרצים בתהליך בלי אחראי/ת`, to: teamPath({ handler: "none" }) },
+  ];
+  return items.filter((i) => i.count > 0);
+}

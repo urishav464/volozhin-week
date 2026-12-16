@@ -306,7 +306,9 @@ the heading the paragraph names.
   more definer functions for `authenticated` (Advisor 80). CONTRACT «v18 — day owners, availability by ranges, transport in two
   parts»; tests `tests/sql/reset.test.ts`, parity's v18 scenarios (a parity step can pin its answer with `is`, so a twin that
   agrees with the other on a WRONG answer still fails).
-- **The reset, phase 2 — the trainee's screens (no schema change):** a content member who is not an admin is a trainee
+- **The reset, phase 2 — the trainee's screens (no schema change):** (since «הבית לפי מרצים», below: a trainee's home is
+  «המרצים שלי», and «היום שלי», the days' owners in settings and the question before proposing on another pair's day are
+  gone from the screens.) A content member who is not an admin is a trainee
   (`personaOf(me, editionId)` in `src/data/gate.ts`: a global admin is staff, else the role of `actorIn`'s membership);
   the header is `navFor` (`src/screens/nav.ts`) — a trainee's four sections «היום שלי» `/` · «מרצים» `/speakers` · «השבוע»
   `/week` · «עזרה» (and «אחרי השבוע» from phase 3); the staff's header is phase 3's, logistics' home phase 4's. The writing
@@ -340,7 +342,9 @@ the heading the paragraph names.
   (member 2) owns Sunday and Wednesday with partners, the demo edition becomes `real`, plus a few synthetic availability rows
   (`src/data/demoWeek.ts`). e2e: `myday.spec.ts`, `speakers-page.spec.ts`, `lesson-page.spec.ts`; old-screen specs that sign
   in a content member open `/grid`. DECISIONS «הריסט, שלב 2 — המסכים של החניך/ה».
-- **The reset, phase 3 — approvals, the transport board, the staff's screens (no schema change):** the screens hide only
+- **The reset, phase 3 — approvals, the transport board, the staff's screens (no schema change):** (since «הבית לפי
+  מרצים», below: the staff's header opens with «תמונת מצב», «ימים» is a day with no owners, and `outsidePair` / «חריג» /
+  «ראיתי» are gone.) The screens hide only
   what the rules refuse; the commands decide. **Header** (`navFor`): staff «השבוע» `/` (the writing grid) · «ימים» `/day/:d` ·
   «מרצים» · «אישורים» (badge) · «לוגיסטיקה» · «תוצרים» · «זמני זיכרון» · «מכריכה לכריכה» · «ידע» · «הגדרות» · «עזרה»;
   logistics adds «אישורים»; a trainee gets «אחרי השבוע» once `reviewsOpen` (`src/domain/reviews.ts`: a date, and Israel's
@@ -697,6 +701,21 @@ the heading the paragraph names.
   `tasks.test.ts`, `LogisticsHome.test.ts`, e2e `logistics-home.spec.ts` (every link lands; the payments card by role;
   the week mode by the switch, by `?mode=week&day=` and by Playwright's clock — a day, Thursday, the day before).
   DECISIONS «שלב ו — הבית של הלוגיסטיקה» and «שלב ו ← ביקורת».
+- **The homes by speakers (שלב א, no schema change; 16.12):** the work follows the speakers, not a day's pair. The pure
+  model `src/domain/pipeline.ts` only sorts `teamBoard`'s rows (`mine.ts`): `pipeRow` (a row's side — mine and which step
+  of `QUEUE`, waiting and on whom (`WAIT_ON`), closed, declined —, its one button's address by `nextStep`'s targets, its
+  five-stage strip), the two derived steps (`needsAvailability` «לעדכן זמינות», `paymentUnasked` «לקבוע תשלום והסעה»),
+  `traineeHome`, `funnel`, `dayCoverage` / `weekCoverage` (the grid's `openSlots` and `unbalanced`), `handlerCounts` over
+  `COARSE`, `waitingForMe` (vetting: a global admin; payments: `mayDecide`). Screens in `src/screens/home/`:
+  `TraineeHome.tsx` («המרצים שלי», a trainee's `/`), `StaffOverview.tsx` («תמונת מצב», `/overview`, staff only — the
+  header's first; «ימים» behind «עוד» below 1024px), `parts.tsx` (`StageStrip`). Both read the loaded Week alone.
+  «כל הצוות» takes `&stage=` (`STAGE_FILTERS`, `teamPath`, `teamAnchor` in `routes.ts`; `filterTeam` → `stageMatches`; the
+  chip in `SpeakersScreen`; a block's `#team-<id>` in `TeamView`). The pairs left the screens — `week.dayOwners` still
+  loads and nothing reads it (phase B drops it from the database): `myDay.ts` is «ימים»'s day alone (no owners, no
+  «חריג»), `/myday` redirects to `/`. Logistics: each task's `waitingOn` (`WAITING_ON`, `ourTurn`, `waitingText` in
+  `tasks.ts`; `waitingItems` in `dashboard.ts`) — «הדבר הבא» lists logistics' own, «מחכה לאחרים» the rest. The demo's
+  `?as=trainee` has a speaker in every part (`seedDemoTrainee`). Tests: `pipeline.test.ts`, e2e `home.spec.ts`.
+  DECISIONS «הבית לפי מרצים — שלב א».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties

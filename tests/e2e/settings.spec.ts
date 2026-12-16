@@ -5,7 +5,7 @@
 // out as set_call_template. v22: «צוות לוגיסטיקה» — offered to a global admin alone (with a line that says what it is),
 // sent as logistics_staff; an edition's admin neither offers it nor touches such a row.
 import { expect, type Page, test } from "@playwright/test";
-import { demoWeek } from "../../src/data/demoWeek";
+import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
 import { DEFAULT_CALL_TEMPLATE } from "../../src/domain/callPoints";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
 import { goSection, noSidewaysScroll } from "./helpers";
@@ -26,6 +26,11 @@ test.describe("demo build — an admin", () => {
     await expect(page.getByRole("tablist", { name: "אזורי ההגדרות" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "צוות" })).toHaveAttribute("aria-selected", "true");
     await noSidewaysScroll(page);
+    // «הבית לפי מרצים»: «אחראי ימים» is gone from the team — the two lists (the edition's, all editions') and nothing of days
+    await expect(page.getByRole("table", { name: "צוות המחזור" }).or(page.getByRole("list", { name: "צוות המחזור" })).first()).toBeVisible();
+    await expect(page.getByRole("list", { name: "האחראים לכל יום" })).toHaveCount(0);
+    await expect(page.locator("[data-day-owners], [data-day-owner-select]")).toHaveCount(0);
+    await expect(page.getByRole("tabpanel")).not.toContainText("אחראי/ת 1");
 
     // a member: the address is stored the way the database wants it (the form folds under the list once there is a team)
     await page.getByText("+ חבר/ת צוות").click();
@@ -321,9 +326,10 @@ test.describe("mock build", () => {
       { id: 5, display_name: "חבר/ת צוות לדוגמה", gender: null, role: "content" },
     ]);
     sb.answers.set("set_my_profile", null);
-    // «ימים» reads the week (its owners and team): answered, so the tab is tested as it is drawn — five more «שמירה»s
+    // the week carries v18's day owners (the trainee demo's): «הבית לפי מרצים» — the tab shows nothing of them
     const week = demoWeek();
     week.edition.id = 7;
+    week.dayOwners = demoDayOwners();
     sb.answers.set("load_week", week);
     await sb.attach(page);
     await signIn(page, "edition.admin@example.org");
@@ -347,11 +353,14 @@ test.describe("mock build", () => {
     await expect(everywhere.getByText("מדריך/ה לכל המחזורים")).toBeVisible();
     await expect(everywhere.getByRole("button")).toHaveCount(0);
 
-    // «ימים» is drawn (not its error), each day's «שמירה» saying its day
-    const days = page.getByRole("list", { name: "האחראים לכל יום" });
-    await expect(days.locator("[data-day-owners]")).toHaveCount(5);
-    await expect(days.getByRole("button", { name: "שמירה של יום ראשון" })).toBeVisible();
+    // «אחראי ימים» is gone: no «ימים» panel under the team, no day's select or «שמירה», and nothing written for it
+    await expect(page.getByRole("list", { name: "האחראים לכל יום" })).toHaveCount(0);
+    await expect(page.locator("[data-day-owners], [data-day-owner-select]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /שמירה של יום/ })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "ימים", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("tabpanel")).not.toContainText("היום שלי");
     await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(sb.rpc.get("set_day_owners")).toBeUndefined();
 
     // no name yet: the header shows the address, and the form asks for one
     await expect(page.getByRole("banner").getByText("edition.admin@example.org")).toBeVisible();

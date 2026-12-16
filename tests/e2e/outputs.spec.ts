@@ -352,8 +352,8 @@ test.describe("demo build", () => {
     }
     const guide = page.getByRole("article", { name: "מדריך קצר לצוות" });
     await expect(guide.getByRole("heading", { level: 2, name: "מדריך קצר לצוות" })).toBeVisible();
-    // the staff's sections as the reset's phase 3 has them («המרצים שלי» and the speaker sheet are gone)
-    for (const h of ["כניסה", "הרשת", "ימים", "מרצים", "אישורים", "עמוד המרצה", "שלבי השיעור", "הודעת הסיכום", "תוצרים", "לוגיסטיקה", "אחרי השבוע"]) {
+    // the staff's sections as the reset's phase 3 has them (the speaker sheet is gone), and «הבית לפי מרצים»'s two
+    for (const h of ["כניסה", "הרשת", "המרצים שלי", "תמונת מצב", "ימים", "מרצים", "אישורים", "עמוד המרצה", "שלבי השיעור", "הודעת הסיכום", "תוצרים", "לוגיסטיקה", "אחרי השבוע"]) {
       await expect(guide.getByRole("heading", { level: 3, name: h, exact: true })).toBeVisible();
     }
     await noSidewaysScroll(page);
@@ -380,13 +380,13 @@ test.describe("mock build", () => {
     sb.token = session.access_token;
     return { sb, week, session };
   };
-  test("the header of an admin of every edition: all eleven sections inside the nav from 1024px, a long name giving way", async ({ page }, info) => {
+  test("the header of an admin of every edition: all twelve sections inside the nav from 1024px, a long name giving way", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the widths are set here");
     await signedIn(page, { role: "admin", global: true, member: 1, name: "שם ארוך מאוד של מדריך/ה לדוגמה" });
     await page.goto(mockUrl());
     await expect(page.getByRole("button", { name: "התנתקות" })).toBeVisible();
     const links = nav(page).getByRole("link");
-    await expect(links).toHaveCount(11); // «מצגות» is a page of «תוצרים» since the logistics areas
+    await expect(links).toHaveCount(12); // «תמונת מצב» came first («הבית לפי מרצים»); «מצגות» is a page of «תוצרים» since the logistics areas
     await expectSections(page, STAFF_SECTIONS, INLINE_SECTIONS);
     for (const width of [1024, 1100, 1150, 1180, 1280]) {
       await page.setViewportSize({ width, height: 800 });

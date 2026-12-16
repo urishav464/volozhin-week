@@ -13,7 +13,8 @@
 // manifest, escortable, kkStatus, v24 shoppingOf, staffOfShift) — nothing here decides anything of its own. שלב ו: each
 // open or done task also says how much of it is done in its own units (`progress` — the stages' percentages,
 // dashboard.ts) and how many are left in the unit its area card's big number counts (`left`); DECISIONS «שלב ו» has
-// the units task by task.
+// the units task by task. «הבית לפי מרצים»: each task also says whose turn it is (`waitingOn`, WAITING_ON) — the home
+// lists under «הדבר הבא» only what is logistics' own to do, and the rest under «מחכה לאחרים», saying for whom.
 import type { KkData } from "../../data/kk";
 import { type RotaData, staffKnown } from "../../data/rota";
 import { escortable } from "../../domain/escorts";
@@ -35,6 +36,46 @@ export type TaskState = "done" | "open" | "empty" | "unknown";
 export type TaskKey =
   | "requests" | "drivers" | "payments" | "presence" | "assign" | "staff" | "prep" | "shopping" | "catering" | "escorts" | "signups" | "books" | "prints" | "reader";
 
+/** Whose turn an open task is: logistics' own, the lesson's handler's, the staff's (the edition's admins), the speaker's. */
+export type TaskParty = "logistics" | "handler" | "staff" | "speaker";
+
+/**
+ * Whom each task waits for, from what it needs (DECISIONS «הבית לפי מרצים — שלב א»): every page logistics fill
+ * themselves is theirs — the cohorts' numbers, the duties, the staff's shifts, the escorts, the registration and the
+ * books, the payments' decision and «שולם», the transports, the shopping, the reader's sending, Saturday night and the
+ * caterer. «הדפסות» alone waits for others: a lesson to print with no file needs its handler to upload what the speaker
+ * sends. No task waits for the staff today.
+ */
+export const WAITING_ON: Record<TaskKey, readonly TaskParty[]> = {
+  presence: ["logistics"],
+  assign: ["logistics"],
+  staff: ["logistics"],
+  escorts: ["logistics"],
+  signups: ["logistics"],
+  books: ["logistics"],
+  requests: ["logistics"],
+  drivers: ["logistics"],
+  payments: ["logistics"],
+  shopping: ["logistics"],
+  prints: ["handler", "speaker"],
+  reader: ["logistics"],
+  prep: ["logistics"],
+  catering: ["logistics"],
+};
+
+/** «ל…» — whom a task waits for, as the line says it. */
+const PARTY_TO: Record<TaskParty, string> = { logistics: "ללוגיסטיקה", handler: "למי שמטפל/ת בשיעור", staff: "לצוות המחזור", speaker: "למרצה" };
+
+/** Is the task logistics' own turn (nobody else to wait for)? */
+export function ourTurn(t: Pick<Task, "waitingOn">): boolean {
+  return t.waitingOn.every((p) => p === "logistics");
+}
+
+/** «מחכה למי שמטפל/ת בשיעור ולמרצה» — whom a task that is not logistics' turn waits for. */
+export function waitingText(t: Pick<Task, "waitingOn">): string {
+  return `מחכה ${t.waitingOn.filter((p) => p !== "logistics").map((p) => PARTY_TO[p]).join(" ו")}`;
+}
+
 export interface Task {
   key: TaskKey;
   /** The task's name — said before its line where its page has more than one task. */
@@ -53,6 +94,8 @@ export interface Task {
   progress: { done: number; of: number } | null;
   /** שלב ו: how many are left, in the unit its area card's big number counts (null: nothing to count). */
   left: number | null;
+  /** Whose turn it is while it is open (WAITING_ON): logistics alone — theirs; anyone else — «מחכה לאחרים». */
+  waitingOn: readonly TaskParty[];
 }
 
 export interface TasksInput {
@@ -105,6 +148,7 @@ const task = (base: Base, state: TaskState, line: string, counted?: Counted): Ta
     ...base, state, line, to: logisticsPath(base.page),
     progress: known ? { done: counted.done, of: counted.of } : null,
     left: known ? (counted.left ?? counted.of - counted.done) : null,
+    waitingOn: WAITING_ON[base.key],
   };
 };
 

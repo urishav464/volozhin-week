@@ -10,6 +10,7 @@ import { rangesCall, rangesFormOf } from "../../domain/rangesForm";
 import { targetOf } from "../../domain/placement";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek, pitch } from "../../testing/week";
 import { teamBoard } from "../../domain/mine";
+import { stageMatches } from "../../domain/pipeline";
 import { filterSpeakers, filterTeam, slotFor } from "./filters";
 
 const ME = 2;
@@ -199,5 +200,21 @@ describe("filterTeam: «כל הצוות» under the search", () => {
       ],
       ["זאב"],
     ]);
+  });
+
+  it("`stage`: one group, or one coarse stage — a block with none of it stays, empty", () => {
+    const { w } = team();
+    const m = buildModel(w);
+    const board = teamBoard(w);
+    const groups = [...board.owners.flatMap((o) => o.rows), ...board.unowned].filter((r) => !r.speaker.retired).map((r) => r.group);
+    for (const stage of ["to_call", "awaiting", "closed", "call", "place", "after"] as const) {
+      const out = filterTeam(m, board, { stage });
+      const kept = [...out.owners.flatMap((o) => o.rows), ...out.unowned];
+      expect(out.owners.map((o) => o.id), stage).toEqual([ME, 3]);
+      expect(kept.every((r) => stageMatches(r.group, stage)), stage).toBe(true);
+      expect(kept.length, stage).toBe(groups.filter((g) => stageMatches(g, stage)).length);
+    }
+    // with the search too: both narrow
+    expect(ids(filterTeam(m, board, { stage: "to_call", g: "m" }))[1]).toEqual(["זאב"]);
   });
 });

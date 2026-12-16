@@ -1,4 +1,4 @@
-// «היום שלי» / «ימים» pieces as markup (no browser): the hand-overs offered to me, and a slot handled outside the pair.
+// «ימים»'s and the homes' pieces as markup (no browser): the hand-overs offered to me, and a slot someone else handles.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -28,7 +28,7 @@ describe("OffersLine", () => {
 });
 
 describe("SlotRow on «ימים»", () => {
-  it("a closed lesson handled outside the pair: highlighted, its handler named, its step offered", () => {
+  it("a closed lesson someone else handles: its handler named, its step offered — never «חריג», whoever owns the day", () => {
     const w = emptyWeek();
     w.team = [
       { id: 1, display_name: "מדריך/ה", gender: null, role: "admin" },
@@ -39,10 +39,11 @@ describe("SlotRow on «ימים»", () => {
     Object.assign(addApproach(w, s, "positive"), { owner_member_id: 4 });
     const l = closeWith(w, addLesson(w, 1, 510, 600), s);
     const model = buildModel(w);
-    const d = myDay(model, 1, 1, { staff: true });
+    const d = myDay(model, 1, 1);
     const card = d.slots.find((c) => c.lessonId === l.id)!;
-    const out = inRouter(createElement(SlotRow, { model, card, viewer: 1, nameOf: (id: number) => model.memberName.get(id) ?? "", showHandler: true, exception: true }));
-    expect(out).toContain('data-exception="true"');
+    const out = inRouter(createElement(SlotRow, { model, card, viewer: 1, nameOf: (id: number) => model.memberName.get(id) ?? "" }));
+    expect(out).not.toContain("data-exception");
+    expect(out).not.toContain("חריג");
     expect(out).toContain("בטיפול חניך/ה ג׳");
     expect(out).toContain(`href="/lesson/${l.id}?step=msg"`);
   });

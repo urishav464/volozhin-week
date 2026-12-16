@@ -1,13 +1,13 @@
-// The pieces «היום שלי» (a trainee's home) and «ימים» (the staff's day page, the reset, phase 3) share: a day's header,
-// a slot's row with its one next step, the lessons of the day handled outside its pair, the speakers who can come, and
-// the hand-overs offered to me. The logic is src/domain/myDay.ts (pure, tested); the steps link to the pages that do
-// the work (src/domain/routes.ts).
+// The pieces of a day's page («ימים», the staff's — the reset, phase 3) and of the homes: a day's header, a slot's row
+// with its one next step, the speakers who can come, the hand-overs offered to me, and the pill a step's link is drawn
+// as. The logic is src/domain/myDay.ts (pure, tested); the steps link to the pages that do the work
+// (src/domain/routes.ts). «הבית לפי מרצים»: no pair, no «חריג», no «חדש» — a day has no owners on screen.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { MINE_GROUPS } from "../../domain/mine";
 import type { MyDay, SlotCard } from "../../domain/myDay";
 import { byGender, displayName } from "../../domain/names";
-import { lessonPath, speakerPath, speakersPath } from "../../domain/routes";
+import { speakerPath, speakersPath } from "../../domain/routes";
 import { nextLessonStep, readerFilesOf, TRANSPORT_WAIT, transportState } from "../../domain/stages";
 import { DAY_NAMES, dateOf, fmtRange, hebrewDate, shortDate } from "../../domain/time";
 import type { Approach, Lesson } from "../../domain/types";
@@ -40,14 +40,11 @@ const stepWords = (l: Lesson, week: GridModel["week"]): string | null => {
 
 const n = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
 /** «מרצה אחת» · «3 מרצות», «מרצה אחד» · «4 מרצים» (a co-speaker counts a half: «1.5 מרצות»). */
-const women = (x: number) => (x === 1 ? "מרצה אחת" : `${n(x)} מרצות`);
-const men = (x: number) => (x === 1 ? "מרצה אחד" : `${n(x)} מרצים`);
+export const women = (x: number) => (x === 1 ? "מרצה אחת" : `${n(x)} מרצות`);
+export const men = (x: number) => (x === 1 ? "מרצה אחד" : `${n(x)} מרצים`);
 
-/**
- * The day: its name and date, who owns it (`who` — the partner on «היום שלי», the pair on «ימים»), and its closed
- * lessons' balance (the grid header's one line, DayHeader.tsx); `weekTo` the whole week.
- */
-export function DayHead({ model, d, who, weekTo }: { model: GridModel; d: MyDay; who: ReactNode; weekTo: string }) {
+/** The day: its name and date, and its closed lessons' balance (the grid header's one line, DayHeader.tsx); `weekTo` the whole week. */
+export function DayHead({ model, d, weekTo }: { model: GridModel; d: MyDay; weekTo: string }) {
   const date = dateOf(model.week.edition.start_date, d.day);
   const b = model.days[d.day].balance;
   const off = unbalanced(b.closed, model.week.edition.settings.gender_tolerance ?? DEFAULT_GENDER_TOLERANCE);
@@ -59,7 +56,6 @@ export function DayHead({ model, d, who, weekTo }: { model: GridModel; d: MyDay;
         <p className="text-ink-soft">{date ? `${shortDate(date)} · ${hebrewDate(date)}` : "תאריך TBD"}</p>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-        {who}
         <span data-day-balance={off ? "off" : (b.need ?? "even")} className={`inline-flex flex-wrap items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold tabular-nums ${tone}`}>
           <span>
             {women(b.closed.f)} · {men(b.closed.m)}
@@ -79,30 +75,11 @@ export function DayHead({ model, d, who, weekTo }: { model: GridModel; d: MyDay;
   );
 }
 
-/**
- * One slot: its time, what is there, and its one next step. `showHandler` (staff): a lesson's handler named when it is
- * not me; `exception`: the lesson is handled outside the day's pair («חריג», highlighted).
- */
-export function SlotRow({
-  model,
-  card: c,
-  viewer,
-  nameOf,
-  showHandler = false,
-  exception = false,
-}: {
-  model: GridModel;
-  card: SlotCard;
-  viewer: number;
-  nameOf: (id: number) => string;
-  showHandler?: boolean;
-  exception?: boolean;
-}) {
+/** One slot: its time, what is there — a lesson's handler named when it is not me — and its one next step. */
+export function SlotRow({ model, card: c, viewer, nameOf }: { model: GridModel; card: SlotCard; viewer: number; nameOf: (id: number) => string }) {
   const { week } = model;
   const lesson = c.lessonId != null ? week.lessons.find((l) => l.id === c.lessonId) : undefined;
   const lead = c.leadId != null ? model.speakerById.get(c.leadId) : undefined;
-  const theirs = c.step.kind === "theirs" ? c.step.handlers : null;
-  const handledBy = theirs && theirs.length > 0 ? `בטיפול ${theirs.map(nameOf).join(" ו")}` : null;
   const closedHandler = c.state === "closed" ? (c.handlers[0] ?? null) : null;
 
   let body: ReactNode;
@@ -114,10 +91,9 @@ export function SlotRow({
           <span className="font-bold text-ink">{lead ? displayName(lead) : "שיעור"}</span>
           <StageDots lesson={lesson} week={week} />
           {lesson.needs_reconfirm && <ReconfirmDot />}
-          {exception && <ExceptionChip />}
         </span>
         <span className="block truncate text-sm text-ink-soft">{lesson.title ?? "כותרת: TBD"}</span>
-        {showHandler && closedHandler !== viewer && (
+        {closedHandler !== viewer && (
           <span data-slot-handler className="block text-sm text-ink-faint">
             {closedHandler != null ? `בטיפול ${nameOf(closedHandler)}` : "בלי אחראי/ת"}
           </span>
@@ -127,11 +103,6 @@ export function SlotRow({
   } else if (c.candidates.length > 0) {
     body = (
       <>
-        {exception && (
-          <span className="mb-0.5 block">
-            <ExceptionChip />
-          </span>
-        )}
         <ul className="space-y-0.5" aria-label="מועמדים">
           {c.candidates.map((x) => {
             const s = model.speakerById.get(x.speakerId);
@@ -207,24 +178,13 @@ export function SlotRow({
         );
       }
       break;
-    case "theirs":
-      hint = handledBy ?? (c.state === "draft" ? "מועמד/ת בלי אחראי/ת" : "בלי אחראי/ת");
-      action = c.step.to ? (
-        <PillLink to={c.step.to} kind="quiet">
-          לשיעור
-        </PillLink>
-      ) : null;
-      break;
   }
 
   return (
     <li
       data-slot-card={c.key}
       data-state={c.state}
-      data-exception={exception || undefined}
-      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 shadow-sm sm:flex-nowrap ${
-        exception ? "border-gold bg-gold-soft/40 outline-2 -outline-offset-2 outline-dashed outline-gold" : c.state === "free" ? "border-dashed border-ink-faint/50 bg-card/60" : "border-line bg-card"
-      }`}
+      className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 shadow-sm sm:flex-nowrap ${c.state === "free" ? "border-dashed border-ink-faint/50 bg-card/60" : "border-line bg-card"}`}
     >
       <bdi dir="ltr" className="w-24 shrink-0 font-bold tabular-nums text-navy">
         {fmtRange(c.start, c.end)}
@@ -236,52 +196,6 @@ export function SlotRow({
         {action}
       </div>
     </li>
-  );
-}
-
-/** «חריג»: a gold chip (the grid's «אחריות» lens says the same). */
-export function ExceptionChip() {
-  return <span className="rounded-full bg-gold/30 px-2 text-xs font-bold leading-5 text-navy-900">חריג</span>;
-}
-
-/**
- * The lessons of the day someone outside its pair handles: «חדש» marks (`fresh`, the owners' notice) and «ראיתי»
- * (`action`, an owner's) only where given. `id` is the heading's, which keeps the focus when the button goes.
- */
-export function OthersSection({ model, d, nameOf, id, title, fresh, action }: { model: GridModel; d: MyDay; nameOf: (id: number) => string; id: string; title: string; fresh: boolean; action?: ReactNode }) {
-  const { week } = model;
-  return (
-    <section aria-labelledby={id} data-others className="space-y-2 rounded-2xl border border-line bg-card p-4 shadow-sm sm:p-5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 id={id} tabIndex={-1} className="font-display text-lg font-bold text-navy outline-none">
-          {title}
-        </h3>
-        {action}
-      </div>
-      <ul className="divide-y divide-line/70">
-        {d.others.map((o) => {
-          const lesson = week.lessons.find((l) => l.id === o.lessonId);
-          const lead = model.leadOf.get(o.lessonId);
-          const who = lesson?.state === "closed" ? (lead ? displayName(lead) : "שיעור") : "בתהליך";
-          const isNew = fresh && o.fresh;
-          return (
-            <li key={o.lessonId} data-other-lesson={o.lessonId} data-fresh={isNew || undefined} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-              <bdi dir="ltr" className="w-24 shrink-0 font-bold tabular-nums text-navy">
-                {fmtRange(o.start, o.end)}
-              </bdi>
-              <span className="min-w-0 flex-1 basis-40">
-                <span className="block font-bold">{who}</span>
-                <span className="block text-sm text-ink-soft">בטיפול {o.handlers.map(nameOf).join(" ו")}</span>
-              </span>
-              {isNew && <span className="rounded-full bg-gold/30 px-2 text-xs font-bold leading-5 text-navy-900">חדש</span>}
-              <PillLink to={lessonPath(o.lessonId)} kind="quiet">
-                לשיעור
-              </PillLink>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 

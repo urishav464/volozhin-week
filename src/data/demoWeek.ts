@@ -258,6 +258,33 @@ export function demoTraineeAvailability(firstId: number): SlotAvailability[] {
   return rows.map(([speaker_id, day, row_id], i) => ({ id: firstId + i, speaker_id, day, row_id, kind: "can", note: null, updated_by: null }));
 }
 
+/**
+ * `?as=trainee`'s speakers («הבית לפי מרצים»; that mode only — the default demo is unchanged): «חניך/ה א׳» (member 2)
+ * gets a speaker in every part of «המרצים שלי» the demo's own data leaves empty. Before a lesson: «מרצה 37» to call,
+ * «מרצה 45» to try again, «מרצה 49» who agreed and said when (to place and close), «מרצה 57» who agreed and waits for
+ * the instructor's approval (waiting for the staff), «מרצה 53» who declined; «מרצה 13» already needs «לעדכן זמינות»
+ * (we talked, and nobody wrote a word of availability). Closed lessons of the trainee's: «מרצה 17»'s payment waits for
+ * its decision (waiting for logistics), «מרצה 21»'s transport is asked and not arranged (said beside its own step, the
+ * summary message), «מרצה 29»'s message went out and the escort is missing. Synthetic: the amount is an example number.
+ */
+export function seedDemoTrainee(week: Pick<Week, "approaches" | "lessons" | "lessonSpeakers" | "slotAvailability">, trainee = 2): void {
+  let approachId = Math.max(0, ...week.approaches.map((a) => a.id));
+  const approach = (speaker_id: number, status: Approach["status"]) =>
+    week.approaches.push({ id: ++approachId, speaker_id, owner_member_id: trainee, status, avail_note: null, offered_to: null, version: 1 });
+  approach(37, "claimed");
+  approach(45, "no_answer");
+  approach(49, "positive");
+  approach(57, "positive");
+  approach(53, "declined");
+  // Thursday 16:00 (TEMPLATE_2026's row 11), a free slot: both said «יכול/ה» — seeded, nobody wrote them
+  let availabilityId = Math.max(0, ...week.slotAvailability.map((v) => v.id));
+  for (const speaker_id of [49, 57]) week.slotAvailability.push({ id: ++availabilityId, speaker_id, day: 4, row_id: 11, kind: "can", note: null, updated_by: null });
+  const lessonOf = (speakerId: number) => week.lessons.find((l) => l.state === "closed" && week.lessonSpeakers.some((x) => x.lesson_id === l.id && x.speaker_id === speakerId))!;
+  Object.assign(lessonOf(17), { pay_amount: 150, approval: "pending" });
+  Object.assign(lessonOf(21), { transport: "one_way" });
+  Object.assign(lessonOf(29), { confirm_sent_at: "2026-11-10T10:00:00Z", confirm_sent_by: trainee });
+}
+
 /** The demo's fallen: nine synthetic names — the real ones are entered by the instructor, in the app only. */
 export const DEMO_FALLEN: Fallen[] = Array.from({ length: 9 }, (_, i) => ({ id: i + 1, name: `חלל/ה לדוגמה ${i + 1}`, gender: null, note: null, active: true }));
 

@@ -29,13 +29,14 @@ export function todayColumn(startDate: string | null, nowIso: string): Day | nul
 
 /**
  * The week's own addresses (the reset, phase 2: a trainee's «השבוע» is /week, the old grid /grid; phase 3: the staff's
- * «ימים», /day/:d): the day view is them — read-only from the copy.
+ * «ימים», /day/:d): the day view is them — read-only from the copy. `/myday` only redirects home since «הבית לפי
+ * מרצים», so offline it is the home's: the week.
  */
-const WEEK = new Set(["week", "grid", "day"]);
+const WEEK = new Set(["week", "grid", "day", "myday"]);
 
 /** The team's sections by their first path segment, as the header names them — every one but the week needs a connection. */
 const SECTIONS: Record<string, string> = {
-  myday: "היום שלי",
+  overview: "תמונת מצב",
   speakers: "מרצים",
   lesson: "עמוד השיעור",
   approvals: "אישורים",

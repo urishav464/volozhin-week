@@ -22,7 +22,7 @@ import { statusLabel } from "../lib/labels";
 import { DayView } from "../grid/DayView";
 import { GridDesktop } from "../grid/GridDesktop";
 import type { Lens } from "../grid/LessonCard";
-import { OWNER_EXCEPTION_NOTE, ownerColors } from "../grid/owners";
+import { ownerColors } from "../grid/owners";
 import { DayPanel } from "../grid/DayPanel";
 import { weekBalance } from "../rules/balance";
 import { type DragItem, type DropTarget, useMouseDrag } from "../grid/dnd";
@@ -375,11 +375,6 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
           כולם
         </button>
       )}
-      {/* the day's pair (its owners, «הגדרות ← צוות ← ימים»): a card handled by someone else is marked «חריג» */}
-      <span data-owner-note className="inline-flex items-center gap-1 text-ink-soft">
-        <span aria-hidden className="inline-block h-3 w-5 rounded border-2 border-dashed border-gold" />
-        {OWNER_EXCEPTION_NOTE}
-      </span>
     </div>
   );
 

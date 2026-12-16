@@ -5,7 +5,8 @@
 //   STAGES        eight stages in working order, each its tasks (DECISIONS «שלב ו» — the mapping); a stage's percentage
 //                 is the mean of its counted tasks' shares done (progressOf), «היום» the first stage not done
 //                 (todayStage) — no target date exists, so none is drawn;
-//   nextItems     the first open tasks in the stages' order;
+//   nextItems     the first open tasks that are logistics' own turn, in the stages' order; waitingItems — the open
+//                 tasks that wait for someone else (tasks.ts WAITING_ON), each saying for whom;
 //   paymentsCard  the payment requests waiting for THIS viewer's decision (mayDecide — the header badge's payments);
 //   areaCards     the five areas of the tree (areas.ts): one big number, a bar, a line per other task;
 //   homeWhen      before the week, during it (today a day of it: todayColumn — a night's hours are the day before's),
@@ -29,7 +30,7 @@ import { rotaLens } from "../../grid/rotaLens";
 import { todayColumn } from "../../offline/view";
 import { LOGISTICS_HOME_PATH, type LogisticsArea, logisticsPath, splitPage } from "./areas";
 import { type BoardState, onBoard } from "./lanes";
-import { NOT_HERE, type Task, type TaskKey, type TaskState } from "./tasks";
+import { NOT_HERE, ourTurn, type Task, type TaskKey, type TaskState } from "./tasks";
 
 // ------------------------------------------------------------------ «איפה אנחנו»
 
@@ -167,12 +168,20 @@ export const NEXT_LIMIT = 5;
 /** The open tasks «הדבר הבא» leaves out: the payment requests — the navy card's to decide (paymentsCard); whoever does not decide has nothing to do with them. */
 const LEFT_OUT: ReadonlySet<TaskKey> = new Set<TaskKey>(["requests"]);
 
-/** «הדבר הבא»: the open tasks in the stages' order, the first NEXT_LIMIT — but those left out (LEFT_OUT). */
+/**
+ * «הדבר הבא» — «התור שלנו»: the open tasks that are logistics' own to do (ourTurn), in the stages' order, the first
+ * NEXT_LIMIT — but those left out (LEFT_OUT).
+ */
 export function nextItems(stages: readonly Pick<Stage, "tasks">[], limit = NEXT_LIMIT): Task[] {
   return stages
     .flatMap((s) => s.tasks)
-    .filter((t) => t.state === "open" && !LEFT_OUT.has(t.key))
+    .filter((t) => t.state === "open" && !LEFT_OUT.has(t.key) && ourTurn(t))
     .slice(0, limit);
+}
+
+/** «מחכה לאחרים»: the open tasks that wait for someone else — all of them, in the stages' order (waitingText says for whom). */
+export function waitingItems(stages: readonly Pick<Stage, "tasks">[]): Task[] {
+  return stages.flatMap((s) => s.tasks).filter((t) => t.state === "open" && !ourTurn(t));
 }
 
 /** What «הדבר הבא» says when nothing is next: the open tasks it left out, each to name and link — or that nothing is open. */
@@ -183,13 +192,14 @@ export interface NextNote {
 
 /**
  * «הדבר הבא» with nothing in it (the review, L2): never «nothing open» while a task left out is — a payment request
- * waiting is named, its page linked («אין כרגע משימה הבאה — מלבד:»); otherwise nothing is open.
+ * waiting is named, its page linked («אין כרגע משימה הבאה — מלבד:») — nor while a task waits for someone else (it is
+ * listed right below); otherwise nothing is open.
  */
 export function nextNote(stages: readonly Pick<Stage, "tasks">[]): NextNote {
   const leftOut = stages.flatMap((s) => s.tasks).filter((t) => t.state === "open" && LEFT_OUT.has(t.key));
-  return leftOut.length > 0
-    ? { text: "אין כרגע משימה הבאה — מלבד:", leftOut }
-    : { text: "אין כרגע משימות פתוחות. מה שעוד לא התחיל — בשלבים למעלה.", leftOut: [] };
+  if (leftOut.length > 0) return { text: "אין כרגע משימה הבאה — מלבד:", leftOut };
+  if (waitingItems(stages).length > 0) return { text: "אין כרגע משימה בתור שלנו. מה שמחכה לאחרים — כאן למטה.", leftOut: [] };
+  return { text: "אין כרגע משימות פתוחות. מה שעוד לא התחיל — בשלבים למעלה.", leftOut: [] };
 }
 
 // ------------------------------------------------------------------ «ממתין לאישור שלך»

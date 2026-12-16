@@ -1,4 +1,4 @@
-// Where each speaker stands, derived from a loaded Week (pure, so every device groups the same way): «היום שלי», the
+// Where each speaker stands, derived from a loaded Week (pure, so every device groups the same way): «המרצים שלי», the
 // team's board («מרצים ← כל הצוות») and the approvals page read it. The groups follow the next step (v14: the call
 // comes first): להתקשר → לנסות שוב / מחכים לתשובה → הסכימו — ממתינים לאישור (the instructor's approval waits only for
 // closing) → לסגור שעה; then, for each closed lesson, its own next step (src/domain/stages.ts): תשלום/הסעה → לעדכן את
@@ -198,7 +198,7 @@ export function pendingWhoTaught(pending: Speaker[], edition: Pick<Week, "lesson
   return pending.filter((s) => taught.has(s.id));
 }
 
-/** The one primary action of a speaker's row («היום שלי»). */
+/** The one primary action of a speaker's row («המרצים שלי»). */
 export type MineStep = "accept" | "call" | "vet" | "close" | LessonStep | "lesson" | null;
 
 export function nextStep(group: MineGroup): MineStep {

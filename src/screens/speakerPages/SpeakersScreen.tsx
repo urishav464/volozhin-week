@@ -1,9 +1,10 @@
 // «מרצים» (/speakers, the reset, phase 2): the whole pool on a wide page — a table on a desktop or a tablet, cards
 // on a phone. Search, a topic, the gender, where they stand (שלי / פנויים / בטיפול אחרים / נסגרו / סירבו), «מתאים/ה
-// ליום», and the sort — all in the address, so «לבחור מרצה» on «היום שלי» opens the list for one slot
+// ליום», and the sort — all in the address, so «לבחור מרצה» on a day's page opens the list for one slot
 // (`?slot=0:960-1050`, `&lesson=34` for a draft): who fits it, «יכול/ה» first, each with «להציע כאן». A row (a card on a
 // phone) opens the speaker's page; its name is the link. The reset, phase 3: «כל הצוות» (`?view=team`, TeamView.tsx) —
 // a block per handler under the same search — and, on top, the hand-overs offered to me («הוצעו לך», each to its page).
+// «הבית לפי מרצים»: «כל הצוות» takes a stage from its address (`&stage=`, the homes' links) — a chip names it, «ניקוי» drops it.
 import { type FormEvent, type MouseEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { DataPort } from "../../data/port";
@@ -11,6 +12,7 @@ import type { Me } from "../../data/types";
 import { activeLessonRows } from "../../domain/availability";
 import { teamBoard } from "../../domain/mine";
 import { offeredTo } from "../../domain/myDay";
+import { stageLabel } from "../../domain/pipeline";
 import { byGender, displayName } from "../../domain/names";
 import { proposeMode, targetOf } from "../../domain/placement";
 import { newSpeakerPath, parseSpeakersQuery, speakerPath, speakersPath, type SpeakersQuery } from "../../domain/routes";
@@ -21,12 +23,12 @@ import { Chip, GenderDot, TopicChip, topicsOf } from "../../grid/bits";
 import { buildModel, type GridModel, type OpenSlot, POOL_SECTION_LABEL, type PoolSection } from "../../grid/model";
 import { statusLabel, vettingLabel } from "../../lib/labels";
 import { useMedia } from "../../lib/useMedia";
-import { Button, Confirm, Field, Fold, INPUT, TABLE_HEAD, TABLE_ROW, TABLE_TH, useFocusBack, useFocusRescue, useRunner } from "../settings/kit";
+import { Button, Field, Fold, INPUT, TABLE_HEAD, TABLE_ROW, TABLE_TH, useFocusRescue, useRunner } from "../settings/kit";
 import { EditionSelect, type Notify, useToast } from "../speakers/parts";
 import { type Actor, actorIn, useWeekStore } from "../weekStore";
 import { OffersLine } from "../myday/parts";
 import { filterSpeakers, filterTeam, SECTION_ORDER, slotFor, type SpeakerRow } from "./filters";
-import { otherDayText, type PageNotice, weekProblem } from "./page";
+import { type PageNotice, weekProblem } from "./page";
 import { TeamView } from "./TeamView";
 
 export function SpeakersScreen({ port, me }: { port: DataPort; me: Me }) {
@@ -131,7 +133,7 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
         <h2 className="font-display text-2xl font-extrabold text-navy">מרצים</h2>
         <EditionSelect />
         <Link
-          to={team ? speakersPath({ ...q, view: undefined }) : speakersPath({ q: q.q, cat: q.cat, g: q.g, view: "team" })}
+          to={team ? speakersPath({ ...q, view: undefined, stage: undefined }) : speakersPath({ q: q.q, cat: q.cat, g: q.g, view: "team" })}
           data-team-toggle
           className={`ms-auto inline-flex min-h-11 items-center rounded-full border border-navy bg-card px-4 font-bold text-navy transition-colors hover:bg-accent-soft`}
         >
@@ -162,6 +164,24 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
               // the line goes with the slot: the focus to the search first, where the list is filtered again
               document.getElementById(`${id}-q`)?.focus();
               set({ slot: undefined });
+            }}
+          >
+            ניקוי
+          </Button>
+        </div>
+      )}
+
+      {team && q.stage && (
+        <div role="status" data-stage-chip={q.stage} className="flex flex-wrap items-center gap-2 rounded-xl border border-navy/30 bg-accent-soft px-4 py-2.5">
+          <span className="font-bold text-navy">שלב: {stageLabel(q.stage)}</span>
+          <Button
+            kind="quiet"
+            className="ms-auto"
+            aria-label={`ניקוי הסינון לפי שלב: ${stageLabel(q.stage)}`}
+            onClick={() => {
+              // the line goes with the stage: the focus to the search first
+              document.getElementById(`${id}-q`)?.focus();
+              set({ stage: undefined });
             }}
           >
             ניקוי
@@ -239,21 +259,16 @@ function SpeakerList({
 }) {
   const navigate = useNavigate();
   const { busy, run } = useRunner(notify, clear);
-  const [asking, setAsking] = useState<number | null>(null);
-  const focus = useFocusBack();
   const rescue = useFocusRescue();
   // who is already proposed in the slot's draft: nothing to propose again
   const already = useMemo(() => {
     if (!slot?.lessonId) return new Set<number>();
     return new Set(week.pitches.filter((p) => p.lesson_id === slot.lessonId && LIVE_PITCH.has(p.state)).map((p) => model.approachById.get(p.approach_id)?.speaker_id));
   }, [slot, week.pitches, model]);
-  const owners = slot ? week.dayOwners.filter((o) => o.day === slot.day).map((o) => o.member_id) : [];
-  const ask = slot ? otherDayText(week, owners, actor.memberId) : null;
   const mayPropose = !!slot && actor.canEdit;
 
   const propose = async (r: SpeakerRow) => {
     if (!slot) return;
-    setAsking(null);
     const mode = proposeMode(model, r.speaker.id, actor.memberId);
     const s = r.speaker;
     const handlerName = r.handler != null ? (model.memberName.get(r.handler) ?? "חבר/ת צוות") : "";
@@ -277,23 +292,8 @@ function SpeakerList({
     if (already.has(r.speaker.id)) return <span className="text-sm text-ink-soft">{byGender(r.speaker.gender, "כבר מוצע", "כבר מוצעת")} כאן</span>;
     const mode = proposeMode(model, r.speaker.id, actor.memberId);
     const label = mode === "offer" ? `להציע ל-${model.memberName.get(r.handler ?? -1) ?? "מטפל/ת"}` : "להציע כאן";
-    if (asking === r.speaker.id && ask) {
-      return (
-        <Confirm
-          text={ask}
-          confirm={label}
-          danger={false}
-          busy={busy === `p:${r.speaker.id}`}
-          onConfirm={() => void propose(r)}
-          onCancel={() => {
-            setAsking(null);
-            focus.back(String(r.speaker.id));
-          }}
-        />
-      );
-    }
     return (
-      <Button ref={focus.ref(String(r.speaker.id))} kind={r.fit === "can" ? "primary" : "secondary"} busy={busy === `p:${r.speaker.id}`} onClick={() => (ask ? setAsking(r.speaker.id) : void propose(r))}>
+      <Button kind={r.fit === "can" ? "primary" : "secondary"} busy={busy === `p:${r.speaker.id}`} onClick={() => void propose(r)}>
         {label}
       </Button>
     );
@@ -372,7 +372,7 @@ function SpeakerList({
               </td>
               <td className="px-2 py-2 lg:px-3 tabular-nums">{r.closed || "—"}</td>
               {mayPropose && (
-                <td data-row-actions className={`cursor-auto px-2 py-2 lg:px-3 ${asking === r.speaker.id ? "min-w-64" : "w-px whitespace-nowrap"}`}>
+                <td data-row-actions className="w-px cursor-auto px-2 py-2 whitespace-nowrap lg:px-3">
                   {action(r)}
                 </td>
               )}

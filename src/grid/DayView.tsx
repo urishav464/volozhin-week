@@ -25,13 +25,11 @@ interface Props {
   /** v13: the day header opens the day's panel. */
   onDayPanel?: (day: Day) => void;
   readOnly?: boolean;
-  /** The days the viewer owns (v18 day owners): their chip and header say «היום שלי». */
-  mine?: ReadonlySet<Day>;
 }
 
 const ROW_PX = 92;
 
-export function DayView({ model, lens, day, onDay, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false, mine }: Props) {
+export function DayView({ model, lens, day, onDay, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false }: Props) {
   const { edition } = model.week;
   const lessons = lessonsOfDay(model, day);
   const roomSort = (l: Lesson) => model.week.rooms.find((r) => r.id === l.room_id)?.sort ?? 0;
@@ -41,27 +39,23 @@ export function DayView({ model, lens, day, onDay, onCell, onLesson, onMemorial,
       <div role="tablist" aria-label="ימים" className="sticky top-0 z-20 -mx-3 flex gap-1 overflow-x-auto bg-paper px-3 py-2">
         {DAYS.map((d) => {
           const b = model.days[d].balance;
-          const own = !!mine?.has(d);
           return (
             <button
               key={d}
               type="button"
               role="tab"
               aria-selected={d === day}
-              data-mine-day={own ? d : undefined}
               onClick={() => onDay(d)}
-              className={`flex min-h-11 shrink-0 items-center gap-1 rounded-full border px-3.5 text-sm font-semibold transition-colors ${d === day ? "border-navy bg-navy text-white shadow-sm" : "border-line bg-card text-ink hover:border-navy/40 hover:bg-accent-soft"} ${own ? "ring-2 ring-navy/50 ring-offset-1 ring-offset-paper" : ""}`}
+              className={`flex min-h-11 shrink-0 items-center gap-1 rounded-full border px-3.5 text-sm font-semibold transition-colors ${d === day ? "border-navy bg-navy text-white shadow-sm" : "border-line bg-card text-ink hover:border-navy/40 hover:bg-accent-soft"}`}
             >
               {DAY_NAMES[d]}
-              {/* the ring marks it (and the header says «היום שלי»): a visible word would push Thursday off a phone's strip */}
-              {own && <span className="sr-only"> (היום שלי)</span>}
               <span className={`size-2 rounded-full ${b.need === "f" ? "bg-pink-400" : b.need === "m" ? "bg-sky-500" : "bg-ok"}`} aria-label={needText(b.need, b.deficit)} />
             </button>
           );
         })}
       </div>
 
-      <DayHeader model={model} dm={model.days[day]} compact mine={mine?.has(day)} pairLine={lens === "owner"} onOpen={onDayPanel && !readOnly ? () => onDayPanel(day) : undefined} />
+      <DayHeader model={model} dm={model.days[day]} compact onOpen={onDayPanel && !readOnly ? () => onDayPanel(day) : undefined} />
 
       <ol className="space-y-1" aria-label={`יום ${DAY_NAMES[day]}`} data-day={day}>
         {model.layout.bands.map(({ row }) => {

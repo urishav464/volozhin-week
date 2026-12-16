@@ -144,6 +144,15 @@ test.describe("demo build — `?as=logistics`", () => {
     // «הדבר הבא»: the open tasks in the stages' order, five at most (the payment request is not a trainee's to decide)
     expect(await page.locator("[data-next]").evaluateAll((els) => els.map((e) => e.getAttribute("data-next")))).toEqual(["assign", "staff", "escorts", "signups", "books"]);
     await expect(page.locator('[data-next="assign"]')).toContainText("חסרות קבוצות ב-14 משמרות");
+    // «הבית לפי מרצים»: «הדבר הבא» is «התור שלנו» — what waits for someone else is under «מחכה לאחרים», saying for whom,
+    // and never among ours: a lesson to print with no file waits for its handler and its speaker
+    await expect(page.locator("[data-home-next]")).toContainText("התור שלנו");
+    const waiting = page.locator("[data-home-waiting]");
+    await expect(waiting.getByRole("heading", { name: "מחכה לאחרים" })).toBeVisible();
+    expect(await waiting.locator("[data-waiting]").evaluateAll((els) => els.map((e) => e.getAttribute("data-waiting")))).toEqual(["prints"]);
+    await expect(waiting.locator('[data-waiting="prints"] [data-waiting-on]')).toHaveText("מחכה למי שמטפל/ת בשיעור ולמרצה");
+    await expect(waiting.locator('[data-waiting="prints"]').getByRole("link")).toHaveAttribute("href", "/logistics/prints/day");
+    await expect(page.locator('[data-next="prints"]')).toHaveCount(0);
     // a logistics trainee decides no payment: no navy card
     await expect(page.locator("[data-payments-card]")).toHaveCount(0);
 
@@ -380,7 +389,7 @@ test.describe("demo build — `?as=logistics`", () => {
     await expect(home(page)).toBeVisible();
 
     // addresses that are not logistics': home (each a fresh load — the persona stays with the tab)
-    for (const path of ["/logistics/nothing", "/", "/myday", "/after", "/day/2", "/day", "/no-such-page"]) {
+    for (const path of ["/logistics/nothing", "/", "/myday", "/overview", "/after", "/day/2", "/day", "/no-such-page"]) {
       await page.goto(`${demoUrl()}${path}`);
       await expect(page, path).toHaveURL(new RegExp(`${demoUrl()}/logistics$`));
       await expect(home(page)).toBeVisible();

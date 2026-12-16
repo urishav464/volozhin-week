@@ -26,5 +26,16 @@ describe("TeamView", () => {
     expect(out).toContain(`href="/speakers/${s.id}"`);
     expect(out).toContain(`href="/speakers/${t.id}"`);
     expect(out).toContain("להתקשר");
+    // each block has an address of its own (the homes link to one)
+    for (const id of ["team-2", "team-3", "team-none"]) expect(out).toContain(`id="${id}"`);
+  });
+
+  it("opened at «בלי אחראי/ת» (`#team-none`), its fold is open", () => {
+    const w = emptyWeek();
+    w.team = [{ id: 2, display_name: "חניך/ה א׳", gender: null, role: "content" }];
+    addApproach(w, addSpeaker(w, "m", "מרצה לדוגמה"), "approached").owner_member_id = null;
+    const at = (path: string) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(TeamView, { week: w, board: teamBoard(w) })));
+    expect(at("/speakers?view=team#team-none")).toMatch(/<details[^>]* open=""/);
+    expect(at("/speakers?view=team")).not.toMatch(/<details[^>]* open=""/);
   });
 });

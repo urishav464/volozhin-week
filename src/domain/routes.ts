@@ -1,4 +1,4 @@
-// The pages' addresses (the reset, phases 2–3): one place that writes them and reads them back, so «היום שלי», «ימים»,
+// The pages' addresses (the reset, phases 2–3): one place that writes them and reads them back, so the two homes, «ימים»,
 // the speakers' pages, the lesson page and «אחרי השבוע» link to each other the same way. Pure; a bad value in an address is dropped,
 // never guessed.
 import type { PoolSection } from "../grid/model";
@@ -44,7 +44,16 @@ export interface SpeakersQuery {
   sort?: "name" | "status";
   /** «כל הצוות» (the reset, phase 3): the team's board instead of the list — a block per handler. */
   view?: "team";
+  /** «כל הצוות» only: the rows in one stage — a group of src/domain/mine.ts, or a coarse stage of src/domain/pipeline.ts. */
+  stage?: StageFilter;
 }
+
+/**
+ * What `stage=` may say: the three coarse stages before «נסגר» (pipeline.ts COARSE — «נסגר» is the group's own word),
+ * then every group a team row can be in (mine.ts MINE_GROUPS but «הוצעו לי», which is nobody's row).
+ */
+export const STAGE_FILTERS = ["call", "place", "after", "to_call", "retry", "awaiting", "agreed", "to_schedule", "payment", "reconfirm", "send", "escort", "sources", "closed", "declined"] as const;
+export type StageFilter = (typeof STAGE_FILTERS)[number];
 
 const POOL_SECTIONS: readonly PoolSection[] = ["mine", "free", "others", "closed", "declined"];
 
@@ -67,7 +76,7 @@ export function newSpeakerPath(name?: string | null): string {
 /** «0:960-1050» — a slot as the address writes it. */
 const slotText = (s: SlotRef) => `${s.day}:${s.start}-${s.end}`;
 
-/** `/speakers?slot=0:960-1050&lesson=34&day=0&q=…&cat=3&g=f&s=mine&sort=name&view=team` — only what is set, in that order. */
+/** `/speakers?slot=0:960-1050&lesson=34&day=0&q=…&cat=3&g=f&s=mine&sort=name&view=team&stage=send` — only what is set, in that order. */
 export function speakersPath(q: SpeakersQuery = {}): string {
   const parts: string[] = [];
   if (q.slot) parts.push(`slot=${slotText(q.slot)}`);
@@ -80,7 +89,18 @@ export function speakersPath(q: SpeakersQuery = {}): string {
   if (q.s) parts.push(`s=${q.s}`);
   if (q.sort) parts.push(`sort=${q.sort}`);
   if (q.view) parts.push(`view=${q.view}`);
+  if (q.view && q.stage) parts.push(`stage=${q.stage}`);
   return parts.length ? `/speakers?${parts.join("&")}` : "/speakers";
+}
+
+/** A handler's block on «כל הצוות» as the address names it (`#team-3`; «בלי אחראי/ת»: `#team-none`). */
+export function teamAnchor(handler: number | "none"): string {
+  return `team-${handler}`;
+}
+
+/** «מרצים ← כל הצוות»: `/speakers?view=team`, `&stage=send` for one stage, `#team-3` at a handler's block. */
+export function teamPath(q: { stage?: StageFilter; handler?: number | "none" } = {}): string {
+  return `${speakersPath({ view: "team", stage: q.stage })}${q.handler != null ? `#${teamAnchor(q.handler)}` : ""}`;
 }
 
 const isDay = (n: number): n is Day => (DAYS as readonly number[]).includes(n);
@@ -120,8 +140,14 @@ export function parseSpeakersQuery(search: string): SpeakersQuery {
   const sort = p.get("sort");
   if (sort === "name" || sort === "status") out.sort = sort;
   if (p.get("view") === "team") out.view = "team";
+  // a stage is the team board's alone
+  const stage = p.get("stage");
+  if (out.view && stage && (STAGE_FILTERS as readonly string[]).includes(stage)) out.stage = stage as StageFilter;
   return out;
 }
+
+/** «תמונת מצב» — the staff's overview (pipeline.ts). */
+export const OVERVIEW_PATH = "/overview";
 
 /** The staff's day page (the reset, phase 3): `/day` (the default day), `/day/2`. */
 export function dayPath(d?: Day | null): string {
@@ -167,7 +193,7 @@ export function parseSpeakerSection(hash: string): SpeakerSection | null {
   return (SPEAKER_SECTIONS as readonly string[]).includes(v) ? (v as SpeakerSection) : null;
 }
 
-/** A closed lesson's next step («היום שלי»), or a stage of the card, as the lesson page's step. */
+/** A closed lesson's next step, or a stage of the card, as the lesson page's step. */
 export function pageStepOf(k: LessonStep | StageKey): PageStep {
   switch (k) {
     case "payment":

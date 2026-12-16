@@ -99,8 +99,8 @@ test.describe("demo build", () => {
     await expectSections(page, LOGISTICS_SECTIONS, INLINE_SECTIONS);
     await noSidewaysScroll(page);
     await page.goto(`${demoUrl()}/?as=trainee`);
-    await expect(page.getByRole("heading", { name: "היום שלי", level: 2 })).toBeVisible();
-    await expectSections(page, ["היום שלי", "מרצים", "השבוע", "עזרה"]);
+    await expect(page.getByRole("heading", { name: "המרצים שלי", level: 2 })).toBeVisible();
+    await expectSections(page, ["המרצים שלי", "מרצים", "השבוע", "עזרה"]);
     await expect(headerNav(page).locator("[data-nav-more]")).toHaveCount(0);
     await noSidewaysScroll(page);
   });
@@ -138,8 +138,8 @@ test.describe("mock build", () => {
     await expect(page.getByRole("banner").getByText(/נועה בדיקה/)).toBeVisible();
     await expect(page.getByRole("banner").getByText(/צוות תוכן/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "עוד לא נפתח מחזור" })).toBeVisible();
-    // a content member is a trainee (the reset, phase 2): their own four sections, «היום שלי» the home
-    await expect(page.getByRole("banner").getByRole("navigation", { name: "אזורי המערכת" }).getByRole("link")).toHaveText(["היום שלי", "מרצים", "השבוע", "עזרה"]);
+    // a content member is a trainee (the reset, phase 2): their own four sections, «המרצים שלי» the home
+    await expect(page.getByRole("banner").getByRole("navigation", { name: "אזורי המערכת" }).getByRole("link")).toHaveText(["המרצים שלי", "מרצים", "השבוע", "עזרה"]);
     expect(sb.calls.find((c) => c.path === "/rest/v1/rpc/whoami")?.auth).toBe(`Bearer ${session.access_token}`);
     await noSidewaysScroll(page);
   });

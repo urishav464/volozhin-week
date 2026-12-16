@@ -29,7 +29,7 @@ import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
 import type { RotaData } from "../../src/data/rota";
 import { toXlsx } from "../../src/exports/xlsx";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
-import { expectSections, INLINE_SECTIONS, LOGISTICS_SECTIONS, noSidewaysScroll } from "./helpers";
+import { expectSections, goSection, INLINE_SECTIONS, LOGISTICS_SECTIONS, noSidewaysScroll } from "./helpers";
 import { FakeSupabase, signIn } from "./mock";
 
 const demoUrl = () => process.env.E2E_DEMO_URL!;
@@ -67,7 +67,7 @@ async function payStep(page: Page): Promise<Locator> {
 
 /** «ימים» → a day's tab → a slot's «לשיעור»: the staff's way to a lesson page. */
 async function lessonFromDay(page: Page, day: string, speaker: string) {
-  await nav(page).getByRole("link", { name: "ימים" }).click();
+  await goSection(page, "ימים"); // behind «עוד» below 1024px since «תמונת מצב» came
   await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: new RegExp(`^${day}`) }).click();
   await page.locator("[data-slot-card]").filter({ hasText: speaker }).getByRole("link", { name: "לשיעור" }).click();
   await expect(page).toHaveURL(/\/lesson\/\d+/);
@@ -194,7 +194,7 @@ test.describe("demo build — the instructor's vetting", () => {
     await noSidewaysScroll(page);
 
     // «כל הצוות» and her page say so — and the word to the team, on her chip
-    await nav(page).getByRole("link", { name: "מרצים" }).click();
+    await nav(page).getByRole("link", { name: "מרצים", exact: true }).click();
     await page.getByRole("link", { name: "כל הצוות" }).click();
     const row = page.locator("[data-team-view]").getByRole("region", { name: "מדריך/ה (הדגמה)", exact: true }).locator("li").filter({ hasText: "מרצה 56" });
     await expect(row).toContainText("לא אושרה");
@@ -548,10 +548,10 @@ test.describe("demo build — logistics: a refusal asks once; the lesson page", 
 });
 
 test.describe("demo build — a trainee", () => {
-  test("never «אישורים»: not in the header, and its address lands on «היום שלי»", async ({ page }) => {
+  test("never «אישורים»: not in the header, and its address lands on «המרצים שלי»", async ({ page }) => {
     await page.goto(`${demoUrl()}/approvals?as=trainee`);
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/$`));
-    await expect(page.getByRole("heading", { name: "היום שלי", level: 2 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "המרצים שלי", level: 2 })).toBeVisible();
     await expect(badge(page)).toHaveCount(0);
   });
 });
@@ -1035,7 +1035,7 @@ test.describe("mock build", () => {
     const { sb } = await signedIn(page, { email: "trainee@example.org", role: "content", global: false, member: 2 });
     await page.goto(`${mockUrl()}/approvals`);
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/$`));
-    await expect(nav(page).getByRole("link")).toHaveText(["היום שלי", "מרצים", "השבוע", "עזרה"]);
+    await expect(nav(page).getByRole("link")).toHaveText(["המרצים שלי", "מרצים", "השבוע", "עזרה"]);
     await page.goto(`${mockUrl()}/logistics/speakers/transports`);
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/$`));
     for (const fn of ["get_transports_for", "decide_payments", "set_transport_driver"]) expect(sb.rpc.get(fn), fn).toBeUndefined();

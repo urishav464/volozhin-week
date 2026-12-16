@@ -52,8 +52,8 @@ export async function expectSections(page: Page, all: (string | RegExp)[], inlin
   await expect(nav.locator("[data-nav-more]")).toBeVisible({ visible: narrow && inline < all.length });
 }
 
-/** The staff's header (src/screens/nav.ts navFor): the row's four, then what «עוד» holds below 1024px. */
-export const STAFF_SECTIONS: (string | RegExp)[] = ["השבוע", "ימים", "מרצים", /^אישורים/, "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"];
+/** The staff's header (src/screens/nav.ts navFor): the row's four — «תמונת מצב» first —, then what «עוד» holds below 1024px («ימים» first). */
+export const STAFF_SECTIONS: (string | RegExp)[] = ["תמונת מצב", "השבוע", "מרצים", /^אישורים/, "ימים", "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"];
 /** Logistics' header (the logistics areas): «בית · אישורים · השבוע · תוצרים», then what «עוד» holds below 1024px. */
 export const LOGISTICS_SECTIONS: (string | RegExp)[] = ["בית", /^אישורים/, "השבוע", "תוצרים", "ידע", "עזרה"];
 /** How many of each list stay in the row below 1024px. */

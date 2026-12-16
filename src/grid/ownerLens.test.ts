@@ -1,5 +1,5 @@
-// The «אחריות» lens drawn (no browser): a card handled outside its day's pair is marked «חריג» (a hook, a chip, the
-// word in its accessible name); a day with no pair marks nothing; the day header names the pair only in that lens.
+// The «אחריות» lens drawn (no browser), after «הבית לפי מרצים»: the handler's colour on the card, and nothing of a pair —
+// a week that still carries v18's day owners marks no card «חריג» and names no pair in a day's header.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -37,27 +37,24 @@ const card = (w: Week, lessonId: number, lens: Lens) => {
 };
 
 describe("the «אחריות» lens", () => {
-  it("marks a card handled outside its day's pair — and only in that lens", () => {
-    const { w, monday } = fixture();
+  it("draws the handler on the card — and no «חריג», though the day has owners and its handler is not one of them", () => {
+    const { w, monday, tuesday } = fixture();
     const out = card(w, monday.id, "owner");
-    expect(out).toContain('data-exception="true"');
-    expect(out).toContain("חריג: בטיפול מי שאינו מהזוג של היום");
-    expect(out).toContain(">חריג<");
-    expect(card(w, monday.id, "diversity")).not.toContain("data-exception");
+    expect(out).toContain('data-owner="4"');
+    for (const html of [out, card(w, tuesday.id, "owner"), card(w, monday.id, "diversity")]) {
+      expect(html).not.toContain("data-exception");
+      expect(html).not.toContain("חריג");
+    }
   });
 
-  it("a day with no pair marks nothing", () => {
-    const { w, tuesday } = fixture();
-    expect(card(w, tuesday.id, "owner")).not.toContain("data-exception");
-  });
-
-  it("the day header names the pair, or says there is none", () => {
+  it("the day header names no pair and marks no day as anyone's", () => {
     const { w } = fixture();
     const model = buildModel(w);
-    const head = (day: 1 | 2, pairLine: boolean) => renderToStaticMarkup(createElement(DayHeader, { model, dm: model.days[day], pairLine }));
-    expect(head(1, true)).toContain('data-day-pair="2,3"');
-    expect(head(1, true)).toContain("הזוג: חניך/ה א׳ ו-חניך/ה ב׳");
-    expect(head(2, true)).toContain("אין זוג ליום");
-    expect(head(1, false)).not.toContain("data-day-pair");
+    for (const day of [1, 2] as const) {
+      const head = renderToStaticMarkup(createElement(DayHeader, { model, dm: model.days[day] }));
+      expect(head).not.toContain("data-day-pair");
+      expect(head).not.toContain("זוג");
+      expect(head).not.toContain("היום שלי");
+    }
   });
 });

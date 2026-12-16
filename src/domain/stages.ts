@@ -1,9 +1,9 @@
 // A closed lesson's five stages after it closes (DESIGN «מסך הרשת», «התא לפי
 // שלב»): תשלום/הסעה · הודעה · מלווה · מקורות · מקראה — and the one next step
-// «היום שלי» groups it by. Pure, from the lesson's own columns and the count
+// «המרצים שלי» groups it by. Pure, from the lesson's own columns and the count
 // of its files (readerFilesOf — the «מקראה» stage is the reader manifest's own
 // verdict: «במקראה» only when a PDF or a picture the browser read is there), so the card's dots,
-// the lesson panel and page, «היום שלי», the progress table, the tracking table and the reader's manifest
+// the lesson panel and page, «המרצים שלי», the progress table, the tracking table and the reader's manifest
 // all say the same.
 import { amountText } from "./message";
 import type { Approval, Lesson, PrintWhen, SourcesKind, Transport, TransportState, Week } from "./types";
@@ -223,7 +223,7 @@ export function reopenLoses(
 /** Said beside a slot's step (or in place of «הכול מוכן») while logistics have not arranged its transport (the review, M3). */
 export const TRANSPORT_WAIT = "ההסעה מחכה לסידור של הלוגיסטיקה";
 
-/** What the handler does next with a closed lesson — «היום שלי» groups by it (null: everything is in place). */
+/** What the handler does next with a closed lesson — «המרצים שלי» groups by it (null: everything is in place). */
 export type LessonStep = "payment" | "reconfirm" | "send" | "escort" | "sources";
 
 /**

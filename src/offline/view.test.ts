@@ -44,7 +44,9 @@ describe("sectionNeedingConnection", () => {
     // the reset, phase 2: «השבוע» (/week) and the old grid (/grid) are the week; the trainee's pages need a connection
     expect(sectionNeedingConnection("/week")).toBeNull();
     expect(sectionNeedingConnection("/grid")).toBeNull();
-    expect(sectionNeedingConnection("/myday")).toBe("היום שלי");
+    // «הבית לפי מרצים»: /myday only redirects home (the week, offline); «תמונת מצב» needs a connection
+    expect(sectionNeedingConnection("/myday")).toBeNull();
+    expect(sectionNeedingConnection("/overview")).toBe("תמונת מצב");
     expect(sectionNeedingConnection("/speakers/7")).toBe("מרצים");
     expect(sectionNeedingConnection("/lesson/7")).toBe("עמוד השיעור");
     // the reset, phase 3: the staff's «ימים» is the week; «אחרי השבוע» and «אישורים» need a connection

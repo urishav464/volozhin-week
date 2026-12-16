@@ -1,9 +1,9 @@
 // One lesson on the grid, drawn by its stage: a draft with candidates (each by
 // where the call stands), a closed lesson (its topic's stripe and name + five stage
 // dots, and a red dot «לעדכן את המרצה" when it changed after the message went out),
-// or a memorial slot. The «אחריות» lens (the reset, phase 3) marks «חריג» a lesson its day's pair does not handle: a
-// dashed gold outline, a chip, and the same word in its accessible name. «התקדמות» draws no card (it is a table,
-// src/screens/progress/ProgressTable.tsx), nor «תורנויות» (src/grid/RotaWeek.tsx).
+// or a memorial slot. The «אחריות» lens draws the handler's colour as the card's stripe (no «חריג» since «הבית לפי
+// מרצים»: a day has no pair). «התקדמות» draws no card (it is a table, src/screens/progress/ProgressTable.tsx), nor
+// «תורנויות» (src/grid/RotaWeek.tsx).
 import { memorialCard } from "../domain/memorial";
 import { displayName } from "../domain/names";
 import { readerFilesOf, stagesOf } from "../domain/stages";
@@ -12,7 +12,7 @@ import { type ApproachStatus, LIVE_PITCH, type Lesson } from "../domain/types";
 import { statusLabel } from "../lib/labels";
 import { Chip, GenderDot, Initials, NO_TOPIC_COLOR, ReconfirmDot, StageDots } from "./bits";
 import { type GridModel, pitchSpeaker } from "./model";
-import { lessonOwner, ownerException } from "./owners";
+import { lessonOwner } from "./owners";
 
 /** The week's lenses (WeekScreen): a card is drawn under «גיוון» and «אחריות»; «התקדמות» and «תורנויות» replace the grid. */
 export type Lens = "diversity" | "progress" | "owner" | "rota";
@@ -49,21 +49,12 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
   const ownerId = rawOwner != null && owners?.colorOf.has(rawOwner) ? rawOwner : null;
   const ownerColor = ownerId != null ? owners?.colorOf.get(ownerId) : undefined;
   const faded = lens === "owner" && owners?.only != null && lesson.kind === "lesson" && (owners.only === "none" ? ownerId != null : ownerId !== owners.only);
-  // «חריג»: handled by someone outside the day's pair (a day with no pair marks nothing — owners.ts)
-  const exception = lens === "owner" && ownerException(model, lesson);
-  const exceptionChip = exception && !tiny && (
-    <span aria-hidden className="shrink-0 rounded-full bg-gold/30 px-1 text-[10px] font-bold leading-4 text-navy-900">
-      חריג
-    </span>
-  );
   const common = {
     "data-lesson-id": lesson.id,
     "data-owner": lens === "owner" && lesson.kind === "lesson" ? (ownerId ?? "none") : undefined,
-    "data-exception": exception || undefined,
     onClick: onOpen,
-    className: `group absolute inset-0 m-0.5 overflow-hidden ${tiny ? "rounded-lg" : "rounded-xl"} text-start transition-shadow hover:z-10 hover:shadow-md focus-visible:z-10 ${faded ? "opacity-30" : ""} ${exception ? "outline-2 -outline-offset-2 outline-dashed outline-gold" : ""}`,
+    className: `group absolute inset-0 m-0.5 overflow-hidden ${tiny ? "rounded-lg" : "rounded-xl"} text-start transition-shadow hover:z-10 hover:shadow-md focus-visible:z-10 ${faded ? "opacity-30" : ""}`,
   } as const;
-  const exceptionWords = exception ? ", חריג: בטיפול מי שאינו מהזוג של היום" : "";
 
   if (lesson.kind === "memorial") {
     // the yellow card (DESIGN «זיכרון»): the fallen's name, the family's status, the planned minutes — never a contact
@@ -111,11 +102,10 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
         {...common}
         className={`${common.className} border-2 border-dashed border-ink-faint/60 bg-card/70 px-1.5 py-1`}
         style={ownerColor ? { borderInlineStartStyle: "solid", borderInlineStartWidth: 8, borderInlineStartColor: ownerColor } : undefined}
-        aria-label={`טיוטה ${fmtRange(lesson.start_min, lesson.end_min)}${who.length ? `: ${who.join(", ")}` : pitches.length ? ", פנוי" : ", ללא מרצה"}${exceptionWords}`}
+        aria-label={`טיוטה ${fmtRange(lesson.start_min, lesson.end_min)}${who.length ? `: ${who.join(", ")}` : pitches.length ? ", פנוי" : ", ללא מרצה"}`}
       >
         <span className="flex items-center gap-1">
           {parallel}
-          {exceptionChip}
           {!compact && room && lesson.parallel_reason && <span className="truncate text-[10px] text-ink-faint">{room.name}</span>}
           {!tiny && <span className="ms-auto">{time}</span>}
         </span>
@@ -163,13 +153,12 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
       className={`${common.className} border ${reconfirm ? "border-bad" : "border-line"} bg-card px-1.5 py-1 shadow-sm`}
       style={{ borderInlineStartWidth: 8, borderInlineStartColor: stripe }}
       // the topic too: on a short card its stripe is all that shows of it
-      aria-label={`${lead ? displayName(lead) : "שיעור"} — ${lesson.title ?? "ללא כותרת"}, ${fmtRange(lesson.start_min, lesson.end_min)}, ${cat?.name ?? "נושא: TBD"}${reconfirm ? ", לעדכן את המרצה" : ""}${exceptionWords}`}
+      aria-label={`${lead ? displayName(lead) : "שיעור"} — ${lesson.title ?? "ללא כותרת"}, ${fmtRange(lesson.start_min, lesson.end_min)}, ${cat?.name ?? "נושא: TBD"}${reconfirm ? ", לעדכן את המרצה" : ""}`}
     >
       <span className="flex items-center gap-1">
         <GenderDot gender={lead?.gender ?? null} />
         <span className="truncate text-xs font-bold text-navy">{lead ? displayName(lead) : "—"}</span>
         {parallel}
-        {exceptionChip}
         {reconfirm && <ReconfirmDot />}
         {warnings > 0 && (
           <span data-warning-count={warnings} className="ms-auto shrink-0 rounded-full bg-amber-400 px-1 text-[10px] font-bold text-ink">

@@ -1,7 +1,7 @@
 // «איפה אפשר לשבץ» on the speaker page (the reset, phase 2): the open slots of the week — free lesson cells and draft
 // lessons (src/grid/model.ts openSlots) — where this speaker fits: they said «יכול/ה» or nothing at all, and they teach
 // nothing else at that time (fitFor: «לא» and «כבר משובץ/ת» are dropped), and they are not already proposed there.
-// Grouped by day, each day with its owners (v18 day_owners) — my days first. Pure, so every device lists the same.
+// Grouped by day, in the week's order («הבית לפי מרצים»: a day has no owners on screen). Pure, so every device lists the same.
 import type { CellTarget } from "../data/commands";
 import { fitFor, type GridModel, type OpenSlot, openSlots } from "../grid/model";
 import { DAYS, type Day } from "./time";
@@ -12,27 +12,17 @@ export interface PlaceOption extends OpenSlot {
   fit: "can" | "neutral";
 }
 
-/** One day's options, with the day's owners (members.id, as stored) and whether I am one of them. */
+/** One day's options. */
 export interface PlaceDay {
   day: Day;
-  owners: number[];
-  mine: boolean;
   options: PlaceOption[];
-}
-
-/** The owners of a day, by member id. */
-export function ownersOf(model: GridModel, day: Day): number[] {
-  return model.week.dayOwners
-    .filter((o) => o.day === day)
-    .map((o) => o.member_id)
-    .sort((a, b) => a - b);
 }
 
 /**
  * Where a speaker may be proposed: nothing for a retired speaker, one not in the week, or one who declined this edition
- * (the approach says so). A day with no option is left out; my days first, then by day; a day's options by time.
+ * (the approach says so). A day with no option is left out; by day; a day's options by time.
  */
-export function placementFor(model: GridModel, speakerId: number, me: number): PlaceDay[] {
+export function placementFor(model: GridModel, speakerId: number): PlaceDay[] {
   const s = model.speakerById.get(speakerId);
   if (!s || s.retired) return [];
   const a = model.approachBySpeaker.get(speakerId);
@@ -48,11 +38,9 @@ export function placementFor(model: GridModel, speakerId: number, me: number): P
       if (fit === "cannot" || fit === "busy") continue;
       options.push({ ...o, fit });
     }
-    if (options.length === 0) continue;
-    const owners = ownersOf(model, day);
-    out.push({ day, owners, mine: owners.includes(me), options });
+    if (options.length > 0) out.push({ day, options });
   }
-  return out.sort((x, y) => Number(y.mine) - Number(x.mine) || x.day - y.day);
+  return out;
 }
 
 /** What `propose` takes for an option: the draft itself, or the free cell in the default room. */
