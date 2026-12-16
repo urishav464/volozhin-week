@@ -162,7 +162,8 @@ export class DemoSettings implements SettingsPort {
     this.s.addEngine(edition, { id: nextId(weeks.flatMap((w) => w.rooms)), name: "בית מדרש", sort: 1, is_default: true });
     // v16 «תורנויות»: the duties (what each is and needs) and the Saturday-night preparations (no group, not done) —
     // never the presence, groups, heads, assignments or staff shifts; v20 and the cohorts (a letter, a name, «יכול
-    // להסיע», their place) with the duties each helps in — never their trainees, diets, staff contact or its phone
+    // להסיע», their place) with the duties each helps in — never their trainees, diets, staff contact or its phone (v23:
+    // nor their staff's numbers); v23: a task keeps its cohort, by the cohort's letter (the cohorts first)
     const rota = this.s.shared.rota;
     if (prevEdition) {
       const dutyOf = new Map<number, number>();
@@ -172,10 +173,6 @@ export class DemoSettings implements SettingsPort {
         rota.duties.push({ ...fields, id, edition_id: edition.id });
         dutyOf.set(d.id, id);
       }
-      for (const t of rota.prep.filter((x) => x.edition_id === prevEdition.id).sort((a, b) => a.sort - b.sort || a.id - b.id)) {
-        // v19: a task stays a task, an item an item with its quantity — «בוצע»/«נקנה» start over
-        rota.prep.push({ id: nextId(rota.prep), edition_id: edition.id, text: t.text, group_id: null, done: false, sort: t.sort, kind: prepKindOf(t), qty: t.qty ?? null });
-      }
       const cohortOf = new Map<number, number>();
       for (const c of rota.cohorts.filter((x) => x.edition_id === prevEdition.id).sort(byCohortOrder)) {
         const id = nextId(rota.cohorts);
@@ -184,6 +181,12 @@ export class DemoSettings implements SettingsPort {
           sort: c.sort, can_drive: c.can_drive === true,
         });
         cohortOf.set(c.id, id);
+      }
+      for (const t of rota.prep.filter((x) => x.edition_id === prevEdition.id).sort((a, b) => a.sort - b.sort || a.id - b.id)) {
+        // v19: a task stays a task, an item an item with its quantity — «בוצע»/«נקנה» start over; v23: a task's cohort
+        const kind = prepKindOf(t);
+        const cohort = kind === "task" && t.cohort_id != null ? (cohortOf.get(t.cohort_id) ?? null) : null;
+        rota.prep.push({ id: nextId(rota.prep), edition_id: edition.id, text: t.text, cohort_id: cohort, done: false, sort: t.sort, kind, qty: t.qty ?? null });
       }
       const carried = rota.cohortDuties
         .filter((x) => x.edition_id === prevEdition.id && cohortOf.has(x.cohort_id) && dutyOf.has(x.duty_id))

@@ -52,6 +52,7 @@ describe("SupabaseRota: reading", () => {
           cohorts: [
             {
               id: "3", edition_id: "7", letter: "א", name: "מכינה לדוגמה א", trainees: "23", diet_veg: 4, diet_gf: "3", diet_both: 2, contact_name: "איש/אשת קשר לדוגמה", sort: 1,
+              staff: "4", staff_diet_veg: 1, staff_diet_gf: "0", staff_diet_both: 0, staff_lodge_m: 2, staff_lodge_f: null, // v23
               can_drive: true, helps_rota: false, diets: [{ label: "צמחוני", count: 2 }], // v19's keys, if a stale answer had them: never passed on
             },
             { id: "4", edition_id: "7", letter: "ב", name: "מכינה לדוגמה ב", sort: 2 }, // the numbers absent: TBD; can_drive absent: the column's default
@@ -63,8 +64,8 @@ describe("SupabaseRota: reading", () => {
           assignments: [{ id: "9", edition_id: "7", day: 1, shift: 0, duty_id: "5", group_id: "11", source: "suggested" }],
           staff: [{ id: "2", edition_id: "7", day: 0, start_min: 510, end_min: 870, member_id: "4", name: "חבר/ת צוות לדוגמה", cohort_id: null, kind: "lead", note: null }], // v19's kind: dropped
           prep: [
-            { id: "8", edition_id: "7", text: "משימה לדוגמה", group_id: null, done: false, sort: 1 }, // before v19: a task
-            { id: "9", edition_id: "7", text: "פריט לדוגמה", group_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
+            { id: "8", edition_id: "7", text: "משימה לדוגמה", cohort_id: null, done: false, sort: 1 }, // before v19: a task
+            { id: "9", edition_id: "7", text: "פריט לדוגמה", cohort_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
           ],
         },
       ],
@@ -73,8 +74,14 @@ describe("SupabaseRota: reading", () => {
     const d = await r.load(7);
     expect(d).toEqual({
       cohorts: [
-        { id: 3, edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: 23, diet_veg: 4, diet_gf: 3, diet_both: 2, contact_name: "איש/אשת קשר לדוגמה", sort: 1, can_drive: true },
-        { id: 4, edition_id: 7, letter: "ב", name: "מכינה לדוגמה ב", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 2, can_drive: false },
+        {
+          id: 3, edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: 23, diet_veg: 4, diet_gf: 3, diet_both: 2, contact_name: "איש/אשת קשר לדוגמה",
+          staff: 4, staff_diet_veg: 1, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 2, staff_lodge_f: null, sort: 1, can_drive: true,
+        },
+        {
+          id: 4, edition_id: 7, letter: "ב", name: "מכינה לדוגמה ב", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null,
+          staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null, sort: 2, can_drive: false,
+        },
       ],
       cohortDuties: [{ cohort_id: 3, duty_id: 5 }],
       presence: [{ cohort_id: 3, day: 1, shift: 0 }],
@@ -83,8 +90,8 @@ describe("SupabaseRota: reading", () => {
       assignments: [{ id: 9, edition_id: 7, day: 1, shift: 0, duty_id: 5, group_id: 11, source: "suggested" }],
       staff: [{ id: 2, edition_id: 7, day: 0, start_min: 510, end_min: 870, member_id: 4, name: "חבר/ת צוות לדוגמה", cohort_id: null, note: null }],
       prep: [
-        { id: 8, edition_id: 7, text: "משימה לדוגמה", group_id: null, done: false, sort: 1, kind: "task", qty: null },
-        { id: 9, edition_id: 7, text: "פריט לדוגמה", group_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
+        { id: 8, edition_id: 7, text: "משימה לדוגמה", cohort_id: null, done: false, sort: 1, kind: "task", qty: null },
+        { id: 9, edition_id: 7, text: "פריט לדוגמה", cohort_id: null, done: true, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
       ],
     });
     expect(JSON.stringify(d)).not.toContain("head_phone");
@@ -185,9 +192,14 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(await code(r.updateCohort(3, { trainees: 5, diet_veg: 4, diet_gf: 3, diet_both: 1 }))).toBe("rota_diets_exceed");
     expect(await code(r.addCohort(7, { letter: "ה", name: "מכינה", trainees: 1001 }))).toBe("bad_value");
     expect(await code(r.addCohort(7, { letter: "ה", name: "מכינה", contact_name: "טל' 1234567" }))).toBe("rota_contact_in_text");
+    // v23: the staff's rules before the wire too — on a whole set of six for an update
+    expect(await code(r.addCohort(7, { letter: "ה", name: "מכינה", staff: 2, staff_diet_veg: 3 }))).toBe("rota_staff_diets_exceed");
+    expect(await code(r.addCohort(7, { letter: "ה", name: "מכינה", staff: 4, staff_lodge_m: 3, staff_lodge_f: 2 }))).toBe("rota_lodging_exceed");
+    expect(await code(r.addCohort(7, { letter: "ה", name: "מכינה", staff_lodge_f: 1001 }))).toBe("bad_value");
+    expect(await code(r.updateCohort(3, { staff: 1, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: 1, staff_lodge_f: 1 }))).toBe("rota_lodging_exceed");
     expect(sent).toHaveLength(8);
     expect([sent[0].method, sent[0].path, q(sent[0]).select, sent[0].body]).toEqual([
-      "POST", "rota_cohorts", "id", { edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: 23, diet_veg: 4, diet_gf: 3, diet_both: 2, contact_name: "איש/אשת קשר" },
+      "POST", "rota_cohorts", "id", { edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: 23, diet_veg: 4, diet_gf: 3, diet_both: 2, contact_name: "איש/אשת קשר", staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null },
     ]);
     expect([sent[2].method, q(sent[2]), sent[2].body]).toEqual(["PATCH", { id: "eq.3", select: "id" }, { name: "מכינה לדוגמה", sort: 2 }]);
     expect([sent[4].method, q(sent[4])]).toEqual(["DELETE", { id: "eq.3", select: "id" }]);
@@ -313,7 +325,7 @@ describe("SupabaseRota: direct writes under RLS", () => {
     const { r, sent } = port([[200, [{ sort: 7 }]], [201, [{ id: 1 }, { id: 2 }]], [200, []], [201, [{ id: 3 }]], [200, [{ id: 3 }]], [200, [{ id: 3 }]]]);
     await r.addPrepTasks(7, [" משימה לדוגמה 1 ", "משימה לדוגמה 2"]);
     await r.addPrepTasks(8, ["משימה לדוגמה"]);
-    await r.updatePrepTask(3, { group_id: 11, done: true });
+    await r.updatePrepTask(3, { cohort_id: 11, done: true });
     await r.deletePrepTask(3);
     await r.addPrepTasks(7, []);
     expect(await code(r.addPrepTasks(7, ["להתקשר ל-000-000-0055"]))).toBe("rota_contact_in_text");
@@ -323,11 +335,25 @@ describe("SupabaseRota: direct writes under RLS", () => {
     ]);
     expect(q(sent[0])).toEqual({ select: "sort", edition_id: "eq.7", order: "sort.desc", limit: "1" });
     expect(sent[1].body).toEqual([
-      { edition_id: 7, text: "משימה לדוגמה 1", kind: "task", qty: null, group_id: null, done: false, sort: 8 },
-      { edition_id: 7, text: "משימה לדוגמה 2", kind: "task", qty: null, group_id: null, done: false, sort: 9 },
+      { edition_id: 7, text: "משימה לדוגמה 1", kind: "task", qty: null, cohort_id: null, done: false, sort: 8 },
+      { edition_id: 7, text: "משימה לדוגמה 2", kind: "task", qty: null, cohort_id: null, done: false, sort: 9 },
     ]);
-    expect(sent[3].body).toEqual([{ edition_id: 8, text: "משימה לדוגמה", kind: "task", qty: null, group_id: null, done: false, sort: 1 }]);
-    expect(sent[4].body).toEqual({ group_id: 11, done: true });
+    expect(sent[3].body).toEqual([{ edition_id: 8, text: "משימה לדוגמה", kind: "task", qty: null, cohort_id: null, done: false, sort: 1 }]);
+    expect(sent[4].body).toEqual({ cohort_id: 11, done: true });
+  });
+
+  it("v23: tasks given to a cohort — its id on every row of the ONE insert; an item's never; a cohort gone is stale (23503)", async () => {
+    const { r, sent } = port([[200, [{ sort: 2 }]], [201, [{ id: 3 }, { id: 4 }]], [200, [{ sort: 4 }]], [201, [{ id: 5 }]], [200, [{ sort: 5 }]], pg("23503"), pg("23503")]);
+    await r.addPrepTasks(7, ["משימה לדוגמה 1", "משימה לדוגמה 2"], "task", 31);
+    await r.addPrepTasks(7, [{ text: "פריט לדוגמה", qty: "1" }], "item", 31);
+    expect(await code(r.addPrepTasks(7, ["משימה לדוגמה"], "task", 999))).toBe("stale");
+    expect(await code(r.updatePrepTask(3, { cohort_id: 999 }))).toBe("stale");
+    expect(sent[1].body).toEqual([
+      { edition_id: 7, text: "משימה לדוגמה 1", kind: "task", qty: null, cohort_id: 31, done: false, sort: 3 },
+      { edition_id: 7, text: "משימה לדוגמה 2", kind: "task", qty: null, cohort_id: 31, done: false, sort: 4 },
+    ]);
+    expect(sent[3].body).toEqual([{ edition_id: 7, text: "פריט לדוגמה", kind: "item", qty: "1", cohort_id: null, done: false, sort: 5 }]);
+    expect(sent[6].body).toEqual({ cohort_id: 999 });
   });
 
   it("v19: a shopping list — ONE insert of items with their quantities after the last of both lists; a task's quantity never sent (but cleaned)", async () => {
@@ -343,8 +369,8 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(await code(r.updatePrepTask(5, { kind: "task", qty: "טל' 1234567" }))).toBe("rota_contact_in_text"); // ≡ the guard
     expect(sent.map((s) => [s.method, s.path])).toEqual([["GET", "rota_prep_tasks"], ["POST", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"], ["PATCH", "rota_prep_tasks"]]);
     expect(sent[1].body).toEqual([
-      { edition_id: 7, text: "פריט לדוגמה 1", kind: "item", qty: "2 (לדוגמה)", group_id: null, done: false, sort: 5 },
-      { edition_id: 7, text: "פריט לדוגמה 2", kind: "item", qty: null, group_id: null, done: false, sort: 6 },
+      { edition_id: 7, text: "פריט לדוגמה 1", kind: "item", qty: "2 (לדוגמה)", cohort_id: null, done: false, sort: 5 },
+      { edition_id: 7, text: "פריט לדוגמה 2", kind: "item", qty: null, cohort_id: null, done: false, sort: 6 },
     ]);
     expect(sent[2].body).toEqual({ qty: "3" }); // the guard nulls it on a task
     expect(sent[3].body).toEqual({ kind: "task", qty: null });
@@ -359,8 +385,8 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(await code(r.addCohort(7, { letter: "ג", name: "מכינה", can_drive: null as never }))).toBe("bad_value");
     expect(await code(r.updateCohort(3, { can_drive: "yes" as never }))).toBe("bad_value");
     expect(sent.map((s) => s.body)).toEqual([
-      { edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null },
-      { edition_id: 7, letter: "ב", name: "מכינה לדוגמה ב", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, can_drive: true },
+      { edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null },
+      { edition_id: 7, letter: "ב", name: "מכינה לדוגמה ב", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null, can_drive: true },
       { can_drive: true },
     ]);
   });

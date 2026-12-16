@@ -1,7 +1,7 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from nine bases read from git history — v13 (PR #6), v14 (PR #8), v15
-// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19), v20 (PR #20) and v21 (987334c, what production runs) — under both default-privilege regimes the
+// that, from ten bases read from git history — v13 (PR #6), v14 (PR #8), v15
+// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19), v20 (PR #20), v21 (987334c, what production runs) and v22 (f9e49f2) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
 // in every shape the conversion meets; v14's and v15's per slot) and מכריכה
@@ -25,7 +25,9 @@
 // edition's logistics member writes what v21 lets them — a trainee, the sign-up window, a placing, the sign-up link —
 // and still not what it does not (a schedule link, a group). v22 widens the members' role check in place (by its name, once)
 // and changes who decides a payment: on the upgraded database a «צוות לוגיסטיקה» member is added and decides, the
-// edition's logistics trainee no longer does, and every member row is as it was. And the catalog — every table, column, constraint, index, trigger, policy,
+// edition's logistics trainee no longer does, and every member row is as it was. v23 moves each Saturday-night task of
+// a group (v16 on) to that group's cohort and drops the group's column, leaves every cohort's staff numbers TBD, and keeps
+// what it writes after the first run — a cohort's staff numbers, a task given to a cohort. And the catalog — every table, column, constraint, index, trigger, policy,
 // function body, privilege and the Realtime publication — is exactly a fresh
 // install's, so nothing a fresh database is tested for can differ on the owner's.
 import { execFileSync } from "node:child_process";
@@ -51,6 +53,7 @@ const BASES: Base[] = [
   { commit: "9952be4", version: 19 }, // PR #19: the logistics home, the guests' site, presentations
   { commit: "a028dcb", version: 20 }, // PR #20: the logistics and presentations feedback
   { commit: "987334c", version: 21 }, // what production runs: the logistics areas' permissions
+  { commit: "f9e49f2", version: 22 }, // «צוות לוגיסטיקה»
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -212,6 +215,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       await db.query("insert into public.rota_duties (edition_id, name) values ($1, 'מטבח לבדיקה')", [ed]);
       await db.query("insert into public.rota_groups (edition_id, cohort_id, number, size) select $1, id, 1, 8 from public.rota_cohorts where edition_id = $1", [ed]);
       await db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name, kind) values ($1, 1, 510, 870, 'צוות לבדיקה', 'lead')", [ed]);
+      // v23: the preparation is the group's — v23 gives it the group's cohort
+      await db.query("update public.rota_prep_tasks set group_id = (select id from public.rota_groups where edition_id = $1) where edition_id = $1", [ed]);
     }
     if (version >= 20) {
       // the same as v20 itself keeps it (and v21, which changed no table): no diets as typed, the duty the cohort helps in as a row of its own (a group only
@@ -225,6 +230,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       );
       await db.query("insert into public.rota_groups (edition_id, cohort_id, number, size) select $1, id, 1, 8 from public.rota_cohorts where edition_id = $1", [ed]);
       await db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name) values ($1, 1, 510, 870, 'צוות לבדיקה')", [ed]);
+      // v23: the preparation is the group's — v23 gives it the group's cohort
+      await db.query("update public.rota_prep_tasks set group_id = (select id from public.rota_groups where edition_id = $1) where edition_id = $1", [ed]);
     }
     if (version === 19) {
       // v19's flag: a cohort that did not help — v20 gives it no duty (and it has no groups)
@@ -259,6 +266,10 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
         const d = Number((await db.query("insert into public.rota_duties (edition_id, name) values ($1, 'נקיון לבדיקה') returning id", [ed])).rows[0].id);
         await db.query("insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3)", [ed, c, d]);
         await db.query("insert into public.rota_cohort_contacts (cohort_id, edition_id, phone) values ($1, $2, '555 0100 91')", [c, ed]);
+        // what v23 itself writes, between the two runs: that cohort's staff numbers and a task given to it — the second run
+        // must leave both as they are (and move nothing again)
+        await db.query("update public.rota_cohorts set staff = 5, staff_diet_veg = 1, staff_diet_gf = 1, staff_diet_both = 0, staff_lodge_m = 2, staff_lodge_f = 3 where id = $1", [c]);
+        await db.query("insert into public.rota_prep_tasks (edition_id, text, cohort_id) values ($1, 'משימה של ש לבדיקה', $2)", [ed, c]);
       }
     }
     ref = await freshDatabase(fresh, regime);
@@ -271,12 +282,12 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v22, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(22);
+  it("is v23, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(23);
     // the old version's rota (v16 on; v19 its cohort that did not help), v19's item and v20's own written between the two runs
     const old = version >= 16 ? 1 : 0;
     const written: Record<string, number> = {
-      rota_cohorts: old + (version === 19 ? 1 : 0) + 1, rota_prep_tasks: old + 1, rota_duties: old + 1, rota_groups: old, rota_staff_shifts: old,
+      rota_cohorts: old + (version === 19 ? 1 : 0) + 1, rota_prep_tasks: old + 2, rota_duties: old + 1, rota_groups: old, rota_staff_shifts: old,
       rota_cohort_duties: old + 1, rota_cohort_contacts: 1,
     };
     for (const t of ROTA_TABLES) {
@@ -412,6 +423,7 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     expect((await db.query("select text, kind, qty from public.rota_prep_tasks order by id")).rows).toEqual([
       ...(version >= 16 ? [{ text: "הכנה לבדיקה", kind: "task", qty: null }] : []),
       { text: "פריט לבדיקה", kind: "item", qty: "3 (לבדיקה)" },
+      { text: "משימה של ש לבדיקה", kind: "task", qty: null }, // v23's own
     ]);
     // the bucket: the old four types and pptx after them (a fresh install's order), still private
     expect((await db.query("select public, allowed_mime_types from storage.buckets where id = 'sources'")).rows).toEqual([
@@ -465,6 +477,52 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     expect(await sigs("set_rota_contact")).toEqual(["p_kind text, p_id bigint, p_phone text"]);
     expect(await sigs("rota_split_cohort")).toEqual(["p_edition bigint, p_cohort bigint, p_sizes integer[]"]);
     expect((await db.query("select count(*)::int as n from pg_proc where proname = 'rota_clean_diets'")).rows[0].n).toBe(0);
+  });
+
+  it("adds v23's own: each old task moved to its group's cohort, the group's column gone with its key and index, every cohort's staff TBD — and a second run keeps what v23 wrote", async () => {
+    const cols = (await db.query("select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'rota_prep_tasks'")).rows.map((r) => r.c);
+    expect(cols).toContain("cohort_id");
+    expect(cols).not.toContain("group_id");
+    expect((await db.query("select conname, pg_get_constraintdef(oid) as d from pg_constraint where conrelid = 'public.rota_prep_tasks'::regclass and contype = 'f' order by conname")).rows).toEqual([
+      { conname: "rota_prep_tasks_cohort_fk", d: "FOREIGN KEY (cohort_id, edition_id) REFERENCES rota_cohorts(id, edition_id) ON DELETE SET NULL (cohort_id)" },
+      { conname: "rota_prep_tasks_edition_id_fkey", d: "FOREIGN KEY (edition_id) REFERENCES editions(id) ON DELETE CASCADE" },
+    ]);
+    expect((await db.query("select indexname from pg_indexes where tablename = 'rota_prep_tasks' order by 1")).rows.map((r) => r.indexname)).toEqual([
+      "rota_prep_tasks_cohort", "rota_prep_tasks_edition", "rota_prep_tasks_pkey",
+    ]);
+    const tasks = (await db.query(
+      "select t.text, t.kind, c.letter from public.rota_prep_tasks t left join public.rota_cohorts c on c.id = t.cohort_id order by t.id",
+    )).rows;
+    // v16–v22's task of a group: its group's cohort; the item: none; v23's own, written between the runs: as written
+    expect(tasks).toEqual([
+      ...(version >= 16 ? [{ text: "הכנה לבדיקה", kind: "task", letter: "א" }] : []),
+      { text: "פריט לבדיקה", kind: "item", letter: null },
+      { text: "משימה של ש לבדיקה", kind: "task", letter: "ש" },
+    ]);
+    const staff = "select staff, staff_diet_veg, staff_diet_gf, staff_diet_both, staff_lodge_m, staff_lodge_f from public.rota_cohorts where letter = $1";
+    if (version >= 16) {
+      expect((await db.query(staff, ["א"])).rows).toEqual([{ staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null }]);
+    }
+    expect((await db.query(staff, ["ש"])).rows).toEqual([{ staff: 5, staff_diet_veg: 1, staff_diet_gf: 1, staff_diet_both: 0, staff_lodge_m: 2, staff_lodge_f: 3 }]);
+    // the guard holds the staff's rules on the upgraded database too
+    const refused = async (sql: string) => {
+      await db.query("savepoint s");
+      try {
+        await db.query(sql);
+        return "ok";
+      } catch (e) {
+        return (e as { message: string }).message;
+      } finally {
+        await db.query("rollback to savepoint s");
+      }
+    };
+    await db.query("begin");
+    try {
+      expect(await refused("update public.rota_cohorts set staff = 4 where letter = 'ש'")).toBe("rota_lodging_exceed");
+      expect(await refused("update public.rota_cohorts set staff_diet_both = 2 where letter = 'ש'")).toBe("rota_staff_diets_exceed");
+    } finally {
+      await db.query("rollback");
+    }
   });
 
   it("adds v21's own: the old edition's logistics member writes the roster, the window, a placing and the sign-up link — never a schedule link or a group", async () => {

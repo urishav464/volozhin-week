@@ -17,6 +17,12 @@
 // `setCohortDuties` replaces a cohort's set (`duties`: refs, «MISSING» an id no duty has), `splitCohort` replaces its
 // groups (on an "ok", `groups` is the cohort's [number, size] afterwards), `setCohortContact` writes a cohort's staff
 // contact's phone. `helps_rota`, the diets' labels and a staff shift's kind are gone.
+//
+// v23: cohort A carries its staff's numbers too (4 staff, 1 «צמחוני/טבעוני», 1 «ללא גלוטן», none both; 2 men and 1 woman
+// who need lodging; N and Z TBD) — the cases hold the staff's rules (rota_staff_diets_exceed, rota_lodging_exceed) beside
+// the trainees'; a Saturday-night task is a cohort's: `addPrepFor` — one insert of rows of `kind` given to `cohort` (a ref,
+// or null), `setPrepCohort` — one row of `kind` («פריט לדוגמה», written before the case as `updatePrep`'s) given to
+// `cohort`; on an "ok", `cohorts` is the cohort of each of the edition's rows afterwards, in order (an item's always null).
 import type { NewAssignment, NewCohort, NewDuty, NewGroup, NewStaffShift, PrepKind, RotaShiftsSetting } from "../data/rota";
 
 /** The id no row has, for a ref «MISSING». */
@@ -24,9 +30,18 @@ export const MISSING_ID = 999_999;
 
 export const ROTA_FIXTURE = {
   cohorts: [
-    { ref: "A", letter: "א", name: "מכינה לדוגמה א", trainees: 15, diet_veg: 3, diet_gf: 2, diet_both: 1, contact_name: "איש/אשת קשר לדוגמה", sort: 1 },
-    { ref: "N", letter: "נ", name: "מכינה לדוגמה נ", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 2 },
-    { ref: "Z", letter: "ז", name: "מכינה לדוגמה ז", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 3 },
+    {
+      ref: "A", letter: "א", name: "מכינה לדוגמה א", trainees: 15, diet_veg: 3, diet_gf: 2, diet_both: 1, contact_name: "איש/אשת קשר לדוגמה", sort: 1,
+      staff: 4, staff_diet_veg: 1, staff_diet_gf: 1, staff_diet_both: 0, staff_lodge_m: 2, staff_lodge_f: 1,
+    },
+    {
+      ref: "N", letter: "נ", name: "מכינה לדוגמה נ", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 2,
+      staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null,
+    },
+    {
+      ref: "Z", letter: "ז", name: "מכינה לדוגמה ז", trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: 3,
+      staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null,
+    },
   ],
   groups: [
     { ref: "G1", cohort: "A", number: 1, size: 8, head_name: "ראש/ת קבוצה לדוגמה 1" },
@@ -72,7 +87,10 @@ export type RotaCase =
   // v20
   | { name: string; op: "setCohortDuties"; ref: Ref; duties: Ref[]; expect: string; after?: Ref[] }
   | { name: string; op: "splitCohort"; ref: Ref; args: number[]; expect: string; groups?: [number, number | null][] }
-  | { name: string; op: "setCohortContact"; ref: Ref; args: string | null; expect: string };
+  | { name: string; op: "setCohortContact"; ref: Ref; args: string | null; expect: string }
+  // v23
+  | { name: string; op: "addPrepFor"; kind: PrepKind; cohort: Ref | null; args: string[]; expect: string; cohorts?: (Ref | null)[] }
+  | { name: string; op: "setPrepCohort"; kind: PrepKind; cohort: Ref | null; expect: string; cohorts?: (Ref | null)[] };
 
 const staff = (over: Partial<NewStaffShift> = {}): Omit<NewStaffShift, "cohort_id"> => ({
   day: 1, start_min: 510, end_min: 780, member_id: null, name: "איש/אשת צוות לדוגמה", note: null, ...over,
@@ -123,6 +141,37 @@ export const ROTA_CASES: RotaCase[] = [
   { name: "all four, together", op: "updateCohort", ref: "A", args: { trainees: 20, diet_veg: 6, diet_gf: 5, diet_both: 2 }, expect: "ok" },
   { name: "the trainees back to TBD", op: "updateCohort", ref: "A", args: { trainees: null }, expect: "ok" },
   { name: "the contact's name cleared", op: "updateCohort", ref: "A", args: { contact_name: "  " }, expect: "ok" },
+  // v23: the cohort's staff — how many, their diets, who needs lodging
+  {
+    name: "a cohort with its staff's numbers", op: "addCohort",
+    args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 5, staff_diet_veg: 2, staff_diet_gf: 1, staff_diet_both: 1, staff_lodge_m: 3, staff_lodge_f: 2 }, expect: "ok",
+  },
+  { name: "the staff TBD, the lodging known", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: null, staff_lodge_m: 400, staff_lodge_f: 400 }, expect: "ok" },
+  { name: "the staff over 1000", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 1001 }, expect: "bad_value" },
+  { name: "the women who need lodging below 0", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff_lodge_f: -1 }, expect: "bad_value" },
+  { name: "the men who need lodging not whole", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff_lodge_m: 0.5 }, expect: "bad_value" },
+  { name: "the staff's «גם וגם» more than its vegetarians", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff_diet_veg: 1, staff_diet_both: 2 }, expect: "rota_staff_diets_exceed" },
+  { name: "the staff's gluten-free more than the staff", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 2, staff_diet_gf: 3 }, expect: "rota_staff_diets_exceed" },
+  {
+    name: "the staff's diets more than the staff", op: "addCohort",
+    args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 3, staff_diet_veg: 2, staff_diet_gf: 2, staff_diet_both: 0 }, expect: "rota_staff_diets_exceed",
+  },
+  { name: "the men who need lodging more than the staff, the women TBD", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 2, staff_lodge_m: 3 }, expect: "rota_lodging_exceed" },
+  { name: "men and women who need lodging more than the staff", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 4, staff_lodge_m: 3, staff_lodge_f: 2 }, expect: "rota_lodging_exceed" },
+  { name: "men and women who need lodging exactly the staff", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 5, staff_lodge_m: 3, staff_lodge_f: 2 }, expect: "ok" },
+  {
+    name: "the trainees' rule before the staff's", op: "addCohort",
+    args: { letter: "ב", name: "מכינה לדוגמה ב", diet_veg: 1, diet_both: 2, staff: 1, staff_lodge_m: 2 }, expect: "rota_diets_exceed",
+  },
+  { name: "the staff's diets before the lodging", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", staff: 1, staff_diet_veg: 2, staff_lodge_m: 2 }, expect: "rota_staff_diets_exceed" },
+  { name: "a staff number out of range before any rule", op: "addCohort", args: { letter: "ב", name: "מכינה לדוגמה ב", diet_veg: 1, diet_both: 2, staff_diet_gf: 1001 }, expect: "bad_value" },
+  { name: "the staff lowered under its lodging", op: "updateCohort", ref: "A", args: { staff: 2 }, expect: "rota_lodging_exceed" },
+  { name: "the staff's «גם וגם» raised over its vegetarians", op: "updateCohort", ref: "A", args: { staff_diet_both: 2 }, expect: "rota_staff_diets_exceed" },
+  {
+    name: "the staff's six, together", op: "updateCohort", ref: "A",
+    args: { staff: 6, staff_diet_veg: 2, staff_diet_gf: 2, staff_diet_both: 1, staff_lodge_m: 3, staff_lodge_f: 3 }, expect: "ok",
+  },
+  { name: "the staff back to TBD", op: "updateCohort", ref: "A", args: { staff: null }, expect: "ok" },
   // v20: the duties a cohort helps in
   { name: "one duty fewer", op: "setCohortDuties", ref: "A", duties: ["D1"], expect: "ok", after: ["D1"] },
   { name: "another set", op: "setCohortDuties", ref: "N", duties: ["D2", "D1", "D2"], expect: "ok", after: ["D1", "D2"] },
@@ -196,6 +245,15 @@ export const ROTA_CASES: RotaCase[] = [
   { name: "a quantity too long", op: "addPrepRows", kind: "item", args: [{ text: "פריט לדוגמה", qty: "א".repeat(41) }], expect: "bad_value" },
   { name: "a phone in a quantity", op: "addPrepRows", kind: "item", args: [{ text: "פריט לדוגמה", qty: "טל' 1234567" }], expect: "rota_contact_in_text" },
   { name: "a phone in an item", op: "addPrepRows", kind: "item", args: [{ text: "להתקשר ל-000-000-0055", qty: "1" }], expect: "rota_contact_in_text" },
+  // v23: a task is a cohort's
+  { name: "tasks given to a cohort", op: "addPrepFor", kind: "task", cohort: "A", args: ["משימה לדוגמה 1", "משימה לדוגמה 2"], expect: "ok", cohorts: ["A", "A"] },
+  { name: "tasks with no cohort yet", op: "addPrepFor", kind: "task", cohort: null, args: ["משימה לדוגמה"], expect: "ok", cohorts: [null] },
+  { name: "an item keeps no cohort", op: "addPrepFor", kind: "item", cohort: "A", args: ["פריט לדוגמה"], expect: "ok", cohorts: [null] },
+  { name: "tasks for a cohort that is not there", op: "addPrepFor", kind: "task", cohort: "MISSING", args: ["משימה לדוגמה"], expect: "stale" },
+  { name: "a task moved to a cohort", op: "setPrepCohort", kind: "task", cohort: "N", expect: "ok", cohorts: ["N"] },
+  { name: "a task's cohort taken off", op: "setPrepCohort", kind: "task", cohort: null, expect: "ok", cohorts: [null] },
+  { name: "an item given a cohort keeps none", op: "setPrepCohort", kind: "item", cohort: "A", expect: "ok", cohorts: [null] },
+  { name: "a task moved to a cohort that is not there", op: "setPrepCohort", kind: "task", cohort: "MISSING", expect: "stale" },
   // the shifts
   { name: "other cuts and names", op: "setShifts", args: { cuts: [840, 1320], labels: ["בוקר", "צהריים", "לילה"] }, expect: "forbidden" },
   { name: "back to last year's", op: "setShifts", args: null, expect: "forbidden" },

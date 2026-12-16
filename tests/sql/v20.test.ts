@@ -129,7 +129,7 @@ describe("v20", () => {
       for (const gone of ["rota_cohorts.diets", "rota_cohorts.helps_rota", "rota_staff_shifts.kind"]) expect(cols.some((c) => c.startsWith(`${gone} `)), gone).toBe(false);
       expect(cols.filter((c) => c.startsWith("rota_cohort_duties.")).sort()).toEqual(["rota_cohort_duties.cohort_id bigint NO", "rota_cohort_duties.duty_id bigint NO", "rota_cohort_duties.edition_id bigint NO"]);
       expect(cols.filter((c) => c.startsWith("rota_cohort_contacts.")).sort()).toEqual(["rota_cohort_contacts.cohort_id bigint NO", "rota_cohort_contacts.edition_id bigint NO", "rota_cohort_contacts.phone text NO"]);
-      const checks = (await db.query("select conname, pg_get_constraintdef(oid) as c from pg_constraint where conrelid = 'public.rota_cohorts'::regclass and contype = 'c' and conname ~ '(trainees|diet|contact)' order by 1")).rows;
+      const checks = (await db.query("select conname, pg_get_constraintdef(oid) as c from pg_constraint where conrelid = 'public.rota_cohorts'::regclass and contype = 'c' and conname ~ '^rota_cohorts_(trainees|diet|contact)' order by 1")).rows;   // v23's staff_* beside them: tests/sql/rota.test.ts
       expect(checks.map((r) => r.conname)).toEqual(["rota_cohorts_contact_name_check", "rota_cohorts_diet_both_check", "rota_cohorts_diet_gf_check", "rota_cohorts_diet_veg_check", "rota_cohorts_trainees_check"]);
       // the composite keys keep a row in its edition, the cohort's and the duty's deletes take it
       const fks = (await db.query("select pg_get_constraintdef(oid) as c from pg_constraint where conrelid = 'public.rota_cohort_duties'::regclass and contype = 'f' order by 1")).rows.map((r) => r.c);
@@ -311,18 +311,18 @@ describe("v20", () => {
   describe("«חלוקה לקבוצות» (rota_split_cohort)", () => {
     const split = (run: Run, who: string, edition: number, cohort: number, sizes: unknown) => run(who, "select public.rota_split_cohort($1, $2, $3::integer[]) as v", [edition, cohort, sizes]);
 
-    it("replaces the cohort's groups in one call: numbered 1…n, those sizes, no heads — their assignments and heads' phones gone, their tasks kept without a group", async () => {
+    it("replaces the cohort's groups in one call: numbered 1…n, those sizes, no heads — their assignments and heads' phones gone, the cohort's tasks (v23) its own still", async () => {
       await inTx(async (run) => {
         const r = await rota(run, ed.live);
         await run(L, "select public.set_rota_contact('group', $1, $2)", [r.g, PHONE]);
-        const t = await num(run, L, "insert into public.rota_prep_tasks (edition_id, text, group_id) values ($1, 'משימה לבדיקה', $2) returning id", [ed.live, r.g]);
+        const t = await num(run, L, "insert into public.rota_prep_tasks (edition_id, text, cohort_id) values ($1, 'משימה לבדיקה', $2) returning id", [ed.live, r.a]);
         const v = (await split(run, L, ed.live, r.a, [8, 8, 7])).rows[0].v as Record<string, unknown>[];
         expect(v.map((g) => [g.number, g.size, g.head_name, g.cohort_id])).toEqual([[1, 8, null, r.a], [2, 8, null, r.a], [3, 7, null, r.a]]);
         expect(v.every((g) => Number(g.id) !== r.g)).toBe(true);
         expect((await run("owner", "select number, size from public.rota_groups where cohort_id = $1 order by number", [r.a])).rows).toEqual([{ number: 1, size: 8 }, { number: 2, size: 8 }, { number: 3, size: 7 }]);
         expect(await num(run, "owner", "select count(*) from public.rota_assignments where edition_id = $1", [ed.live])).toBe(0);
         expect(await num(run, "owner", "select count(*) from public.rota_group_contacts")).toBe(0);
-        expect((await run("owner", "select text, group_id from public.rota_prep_tasks where id = $1", [t])).rows).toEqual([{ text: "משימה לבדיקה", group_id: null }]);
+        expect((await run("owner", "select text, cohort_id::integer as cohort_id from public.rota_prep_tasks where id = $1", [t])).rows).toEqual([{ text: "משימה לבדיקה", cohort_id: r.a }]);
       });
     });
 

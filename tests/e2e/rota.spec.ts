@@ -26,6 +26,11 @@
 // row's day and hours, one day at a time below 1024px, no «אחראי/ת») with the transports on the logistics side only —
 // /print/rota's staff sheet has none, and no note; and a cohort contact's phone never in load_rota, /print/rota, a file
 // or the browser's storage: read through get_rota_contacts when a cohort's form opens, written through set_rota_contact.
+// v23 (the owner's notes of 15.12): «צוות המכינה» in the cohort form — its staff, their diets and who needs lodging, refused
+// in the guard's words before anything is sent and shown on its line —; the meals with the cohorts' staff and Ein Prat's
+// («הצעה»), the food per cohort with its staff; «לינה» per night × cohort on the cohorts page and on /print/rota; Saturday
+// night by cohort — a list per cohort, a task moved to another cohort, a paste into one, «העתקה» of a cohort's text (the
+// clipboard read back) and the print of its page.
 // Synthetic data only («לדוגמה»; phones in the «000-…» form or words).
 import { readFileSync } from "node:fs";
 import { type Download, expect, type Page, test } from "@playwright/test";
@@ -57,6 +62,11 @@ const DEMO_CODES = [...[1, 2, 3, 4, 5, 6].map((n) => `א${n}`), ...[1, 2, 3, 4, 
 const DEMO_DUTIES = ["בית מדרש", "פינת קפה", "מטבח", "נקיון"];
 /** v20: the guard's words when the diet numbers do not agree (rota_diets_exceed) — the form says them before it sends. */
 const DIETS_EXCEED = errorMessage("rota_diets_exceed");
+/** v23: the staff's — their diets against the staff, and the lodging. */
+const STAFF_DIETS_EXCEED = errorMessage("rota_staff_diets_exceed");
+const LODGING_EXCEED = errorMessage("rota_lodging_exceed");
+/** v23: the cohort form sends the staff's six beside the trainees' four — TBD (null) when not typed. */
+const STAFF_TBD = { staff: null, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: null, staff_lodge_f: null };
 /** The demo's lessons by place (src/data/demoWeek.ts): the ids the pages take. */
 const lessonAt = (day: number, start: number) => demoWeek().lessons.find((l) => l.day === day && l.start_min === start && l.kind === "lesson" && l.state === "closed")!.id;
 /** A wide screen: the staff's schedule shows the five days side by side from 1024px. */
@@ -310,6 +320,25 @@ test.describe("demo build", () => {
     await count("חניכים", "23");
     await count("ללא גלוטן", "2");
     await expect(form.locator("[data-diet-split]")).toHaveText("כלומר: צמחוני/טבעוני בלבד 2 · ללא גלוטן בלבד 1 · גם וגם 1 · רגיל 19");
+    // v23: «צוות המכינה» — how many come, their diets, who needs lodging; refused in the guard's words, nothing sent
+    const staff = form.getByRole("group", { name: "צוות המכינה (לכמויות האוכל וללינה)" });
+    await expect(staff.getByRole("textbox")).toHaveCount(6);
+    await count("צוות שמגיע", "3");
+    await count("גברים שצריכים לינה", "2");
+    await count("נשים שצריכות לינה", "2");
+    await save.click();
+    await expect(form.getByRole("alert")).toHaveText(LODGING_EXCEED);
+    await expect(cohorts.locator("[data-rota-cohort]")).toHaveCount(3);
+    await count("נשים שצריכות לינה", "1");
+    await count("צמחוני/טבעוני (צוות)", "4");
+    await save.click();
+    await expect(form.getByRole("alert")).toHaveText(STAFF_DIETS_EXCEED);
+    await expect(cohorts.locator("[data-rota-cohort]")).toHaveCount(3);
+    await count("צמחוני/טבעוני (צוות)", "1");
+    await count("ללא גלוטן (צוות)", "1");
+    await count("מהם גם וגם (צוות)", "0");
+    await expect(staff.locator("[data-staff-diet-split]")).toHaveText("כלומר: צמחוני/טבעוני בלבד 1 · ללא גלוטן בלבד 1 · גם וגם 0 · רגיל 1");
+    await expect(form.locator("[data-diet-split]")).toHaveText("כלומר: צמחוני/טבעוני בלבד 2 · ללא גלוטן בלבד 1 · גם וגם 1 · רגיל 19"); // the trainees' line apart
     // the staff contact: the name for the whole team, the phone into its own field (personal data)
     await form.getByLabel("איש/אשת קשר מהצוות (משבץ/ת)").fill("איש/אשת קשר לדוגמה ד");
     await form.getByLabel("הטלפון של איש/אשת הקשר").fill("000-000-0044");
@@ -321,12 +350,14 @@ test.describe("demo build", () => {
     await expect(cohorts.getByRole("button", { name: "+ מכינה" })).toBeFocused();
     const line = cohorts.locator('[data-rota-cohort="ד"]');
     await expect(line.locator("[data-cohort-numbers]")).toHaveText("23 חניכים · צמחוני/טבעוני 3 · ללא גלוטן 2 · מהם גם וגם 1 · בלי קבוצות");
+    await expect(line.locator("[data-cohort-staff]")).toHaveText("צוות המכינה: 3 · צמחוני/טבעוני 1 · ללא גלוטן 1 · מהם גם וגם 0 · לינה: גברים 2, נשים 1"); // v23
     await expect(line.locator("[data-cohort-duties]")).toHaveText("עוזרת ב: בית מדרש, פינת קפה, מטבח");
     await expect(line).toHaveAttribute("data-helps-rota", "y");
     await expect(line).toContainText("איש/אשת קשר: איש/אשת קשר לדוגמה ד");
     await expect(page.getByText("000-000-0044")).toHaveCount(0); // the phone is on no line
-    // the meals: a cohort never marked on campus makes them TBD, and is named (never assumed)
+    // the meals: a cohort never marked on campus makes them TBD, and is named (never assumed) — v23: so does the lodging
     await expect(page.locator("[data-rota-food]")).toContainText("לא סומן מתי בקמפוס: מכינה לדוגמה ד");
+    await expect(page.locator("[data-rota-lodging]")).toContainText("לא סומן מתי בקמפוס: מכינה לדוגמה ד");
     // opened again: the numbers, the duties, and the phone read into its field alone
     const edit = cohorts.getByRole("button", { name: "עריכה: מכינה לדוגמה ד" });
     await edit.click();
@@ -334,6 +365,9 @@ test.describe("demo build", () => {
     await expect(again.getByLabel("הטלפון של איש/אשת הקשר")).toHaveValue("000-000-0044");
     await expect(again.getByLabel("חניכים", { exact: true })).toHaveValue("23");
     await expect(again.getByLabel("מהם גם וגם", { exact: true })).toHaveValue("1");
+    await expect(again.getByLabel("צוות שמגיע", { exact: true })).toHaveValue("3"); // v23
+    await expect(again.getByLabel("גברים שצריכים לינה", { exact: true })).toHaveValue("2");
+    await expect(again.getByLabel("נשים שצריכות לינה", { exact: true })).toHaveValue("1");
     await expect(again.getByRole("checkbox", { name: "נקיון", exact: true })).not.toBeChecked();
     await expect(again.getByRole("checkbox", { name: "מטבח", exact: true })).toBeChecked();
     await again.getByRole("button", { name: "ביטול" }).click();
@@ -511,12 +545,13 @@ test.describe("demo build", () => {
     await noSidewaysScroll(page);
   });
 
-  test("«כמויות אוכל» (v20): a day × meal under the cohorts — folded on a phone —, counting the cohorts on campus when the meal starts; on /print/rota with «תזונה לפי מכינה»", async ({ page }, info) => {
+  test("«כמויות אוכל» (v20): a day × meal under the cohorts — folded on a phone —, counting the cohorts on campus when the meal starts — v23 their staff and Ein Prat's («הצעה») beside the trainees; on /print/rota with «תזונה לפי מכינה»", async ({ page }, info) => {
     const phone = info.project.name === "phone";
     await page.goto(`${demoUrl()}/logistics/rota/cohorts`);
     const food = page.locator("[data-rota-food]");
     await expect(food.getByRole("heading", { name: "כמויות אוכל" })).toBeVisible();
-    await expect(food).toContainText("חניכים בלבד");
+    await expect(food).toContainText("חניכים וצוות");
+    await expect(food).toContainText("«צוות עין פרת» הוא הצעה");
     const monday = `שני · ארוחת בוקר / חבורות ‎07:00–08:00`;
     if (phone) {
       // a card per meal is a long page: folded, the count beside it
@@ -528,10 +563,18 @@ test.describe("demo build", () => {
       await expect(cards.getByRole("listitem").filter({ hasText: monday })).toContainText("מכינה לדוגמה א, מכינה לדוגמה ב, מכינה לדוגמה נ");
     } else {
       const table = food.getByRole("table", { name: "אוכל" });
-      await expect(table.locator("thead th")).toHaveText(["יום", "ארוחה", "מכינות בקמפוס", "חניכים", "צמחוני/טבעוני בלבד", "ללא גלוטן בלבד", "גם וגם", "רגיל"]);
+      await expect(table.locator("thead th")).toHaveText([
+        "יום", "ארוחה", "מכינות בקמפוס", "חניכים", "צוות מכינות", "צוות עין פרת (הצעה)", "סה״כ", "צמחוני/טבעוני בלבד", "ללא גלוטן בלבד", "גם וגם", "רגיל",
+      ]);
       await expect(table.locator("tbody tr")).toHaveCount(17);
-      // Monday's breakfast: «נ» is on campus Monday morning — 48 + 47 + 40; a midnight meal is the night before's
-      await expect(table.locator("tbody tr").nth(3).locator("td")).toHaveText(["שני", "ארוחת בוקר / חבורות ‎07:00–08:00", "מכינה לדוגמה א, מכינה לדוגמה ב, מכינה לדוגמה נ", "135", "10", "4", "2", "119"]);
+      // Monday's breakfast: «נ» is on campus Monday morning — 48 + 47 + 40 trainees, 4 + 3 + 2 of their staff, nobody of Ein
+      // Prat's on shift then; the diets of all 144 (Ein Prat's would be «רגיל»); a midnight meal is the night before's
+      await expect(table.locator("tbody tr").nth(3).locator("td")).toHaveText([
+        "שני", "ארוחת בוקר / חבורות ‎07:00–08:00", "מכינה לדוגמה א, מכינה לדוגמה ב, מכינה לדוגמה נ", "135", "9", "0", "144", "11", "5", "2", "126",
+      ]);
+      // Sunday's lunch: the staff member on shift 08:30–14:30 is Ein Prat's («הצעה») — 48 + 47 + 4 + 3 + 1
+      await expect(table.locator("tbody tr").nth(0).locator("td").nth(5)).toHaveText("1");
+      await expect(table.locator("tbody tr").nth(0).locator("td").nth(6)).toHaveText("103");
       await expect(table.locator("tbody tr").nth(2).locator("td").first()).toHaveText("ליל ראשון–שני");
     }
     await noSidewaysScroll(page);
@@ -551,14 +594,60 @@ test.describe("demo build", () => {
     await noSidewaysScroll(page);
     await page.emulateMedia({ media: "print" });
     const cohortsTable = page.getByRole("table", { name: "תזונה לפי מכינה" });
-    await expect(cohortsTable.locator("thead th")).toHaveText(["מכינה (חניכים בלבד)", "חניכים", "צמחוני/טבעוני בלבד", "ללא גלוטן בלבד", "גם וגם", "רגיל"]);
+    // v23: each cohort's trainees and its own staff, together, by diet
+    await expect(cohortsTable.locator("thead th")).toHaveText(["מכינה", "חניכים", "צוות המכינה", "יחד", "צמחוני/טבעוני בלבד", "ללא גלוטן בלבד", "גם וגם", "רגיל"]);
     expect(await cohortsTable.locator("tbody tr").evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent)))).toEqual([
-      ["מכינה לדוגמה א", "48", "4", "1", "1", "42"],
-      ["מכינה לדוגמה ב", "47", "3", "1", "0", "43"],
-      ["מכינה לדוגמה נ", "40", "3", "2", "1", "34"],
-      ["סה״כ", "135", "10", "4", "2", "119"],
+      ["מכינה לדוגמה א", "48", "4", "52", "5", "1", "1", "45"],
+      ["מכינה לדוגמה ב", "47", "3", "50", "3", "2", "0", "45"],
+      ["מכינה לדוגמה נ", "40", "2", "42", "3", "2", "1", "36"],
+      ["סה״כ", "135", "9", "144", "11", "5", "2", "126"],
     ]);
     await expect(page.getByRole("table", { name: "אוכל" }).locator("tbody tr")).toHaveCount(17);
+    await page.emulateMedia({ media: "screen" });
+  });
+
+  test("«לינה» (v23): a night × cohort on the cohorts page — folded on a phone —, the cohorts' staff who need lodging and each night's sums; on /print/rota as its own page", async ({ page }, info) => {
+    const phone = info.project.name === "phone";
+    await page.goto(`${demoUrl()}/logistics/rota/cohorts`);
+    const lodging = page.locator("[data-rota-lodging]");
+    await expect(lodging.getByRole("heading", { name: "לינה" })).toBeVisible();
+    await expect(lodging).toContainText("צוות עין פרת לא נספר כאן");
+    // «א» 2 men and a woman, «ב» a man and a woman, «נ» two women — «נ» on campus Monday and Tuesday nights only; Thursday has no night
+    // the visible one only (the page holds the phone's folded cards and the wider table both)
+    const rows = async () =>
+      phone
+        ? lodging.getByRole("list", { name: "לינה" }).getByRole("listitem").evaluateAll((els) => els.map((e) => e.querySelector("p")?.textContent ?? ""))
+        : lodging.getByRole("table", { name: "לינה" }).locator("tbody tr").evaluateAll((els) => els.map((e) => [...e.querySelectorAll("td")].map((td) => td.textContent).join("|")));
+    if (phone) {
+      await expect(lodging.getByRole("list", { name: "לינה" })).toBeHidden();
+      await lodging.locator("summary", { hasText: "לכל לילה" }).click();
+      await expect(lodging.locator("summary", { hasText: "לכל לילה" })).toContainText("4 לילות");
+      await expect(lodging.getByRole("list", { name: "לינה" }).getByRole("listitem")).toHaveCount(14);
+      expect((await rows()).slice(0, 3)).toEqual(["ליל ראשון–שני · מכינה לדוגמה א", "ליל ראשון–שני · מכינה לדוגמה ב", "ליל ראשון–שני · סה״כ"]);
+    } else {
+      const table = lodging.getByRole("table", { name: "לינה" });
+      await expect(table.locator("thead th")).toHaveText(["לילה", "מכינה", "גברים", "נשים", "יחד"]);
+      expect(await rows()).toEqual([
+        "ליל ראשון–שני|מכינה לדוגמה א|2|1|3", "ליל ראשון–שני|מכינה לדוגמה ב|1|1|2", "ליל ראשון–שני|סה״כ|3|2|5",
+        "ליל שני–שלישי|מכינה לדוגמה א|2|1|3", "ליל שני–שלישי|מכינה לדוגמה ב|1|1|2", "ליל שני–שלישי|מכינה לדוגמה נ|0|2|2", "ליל שני–שלישי|סה״כ|3|4|7",
+        "ליל שלישי–רביעי|מכינה לדוגמה א|2|1|3", "ליל שלישי–רביעי|מכינה לדוגמה ב|1|1|2", "ליל שלישי–רביעי|מכינה לדוגמה נ|0|2|2", "ליל שלישי–רביעי|סה״כ|3|4|7",
+        "ליל רביעי–חמישי|מכינה לדוגמה א|2|1|3", "ליל רביעי–חמישי|מכינה לדוגמה ב|1|1|2", "ליל רביעי–חמישי|סה״כ|3|2|5",
+      ]);
+    }
+    await noSidewaysScroll(page);
+    // the night follows the cohort's presence: «נ» taken off Tuesday night
+    await page.getByRole("region", { name: "מתי בקמפוס" }).getByRole("checkbox", { name: "מכינה לדוגמה נ · שלישי · לילה" }).uncheck();
+    if (!phone) await expect(lodging.getByRole("table", { name: "לינה" }).locator("tbody tr").filter({ hasText: "ליל שלישי–רביעי" })).toHaveCount(3);
+
+    await lodging.getByRole("link", { name: "להדפסה", exact: true }).click();
+    await expect(page).toHaveURL(/\/print\/rota\?view=lodging$/);
+    await expect(page.locator("#rota-view")).toHaveValue("lodging");
+    await expect(page.locator('[data-rota-table="לינה"]')).toContainText("ליל שני–שלישי");
+    await noSidewaysScroll(page);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByRole("table", { name: "לינה" })).toBeVisible();
+    const printed = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }));
+    expect(printed.getPageCount()).toBe(1);
     await page.emulateMedia({ media: "screen" });
   });
 
@@ -667,7 +756,7 @@ test.describe("demo build", () => {
     await expect(page.getByText("000-000-0001")).toHaveCount(0);
   });
 
-  test("staff shifts and the Saturday night: the schedule's «+» fills a row's day and hours (v20, no «אחראי/ת»), a pasted list numbered, a task moved and done; the shopping list beside it, printed on its own page", async ({ page }) => {
+  test("staff shifts and the Saturday night: the schedule's «+» fills a row's day and hours (v20, no «אחראי/ת»); v23 the tasks by cohort — a pasted list into one, a task moved and done, one given to another cohort, «העתקה» of a cohort's text, its own printed page; the shopping list beside it, printed on its own page", async ({ page, context }) => {
     await page.goto(`${demoUrl()}/logistics/staff`);
     const wide = isWide(page);
     const schedule = page.locator("[data-staff-schedule]");
@@ -748,31 +837,57 @@ test.describe("demo build", () => {
 
     await areas(page).getByRole("link", { name: "מכינות ותורנויות" }).click();
     await pills(page).getByRole("link", { name: "מוצ״ש" }).click();
-    await expect(page.locator("[data-prep]")).toHaveCount(4); // the demo's
-    await page.getByText("הדבקת רשימה", { exact: true }).click();
-    await page.getByLabel(/שורה לכל משימה/).fill("5. משימה מודבקת לדוגמה א\n\n6) משימה מודבקת לדוגמה ב\n");
-    await expect(page.getByText("יתווספו 2 משימות, אחרי האחרונה.")).toBeVisible();
-    await page.getByRole("button", { name: "הוספת הרשימה" }).click();
+    // v23 (the owner's «מחולק לתוכניות … ולא לקבוצות»): a list per cohort — the demo's «א» two, «ב» one, «נ» none — and
+    // «בלי מכינה» last for the one not given yet; no group anywhere
+    const tasks = page.locator('[data-prep-list="task"]');
+    const ofCohort = (letter: string) => tasks.locator(`[data-prep-cohort="${letter}"]`);
+    await expect(tasks.locator("[data-prep-cohort]")).toHaveCount(4);
+    await expect(tasks.locator("[data-prep]")).toHaveCount(4); // the demo's
+    await expect(ofCohort("א").locator("[data-prep]")).toHaveCount(2);
+    await expect(ofCohort("ב").locator("[data-prep]")).toHaveCount(1);
+    await expect(ofCohort("נ")).toContainText("אין משימות");
+    await expect(ofCohort("נ").getByRole("button", { name: /^העתקה/ })).toHaveCount(0); // nothing to copy
+    await expect(ofCohort("").getByRole("heading", { name: "בלי מכינה" })).toBeVisible();
+    await expect(tasks.getByLabel(/^קבוצה/)).toHaveCount(0);
+    // a pasted list into «נ», each its number in «נ»'s list
+    await tasks.getByText("הדבקת רשימה", { exact: true }).click();
+    const paste = tasks.getByRole("form", { name: "הדבקת רשימה" });
+    await paste.getByLabel(/שורה לכל משימה/).fill("5. משימה מודבקת לדוגמה א\n\n6) משימה מודבקת לדוגמה ב\n");
+    await paste.getByLabel("מכינה", { exact: true }).selectOption({ label: "מכינה לדוגמה נ" });
+    await expect(paste.getByText("יתווספו 2 משימות, אחרי האחרונה.")).toBeVisible();
+    await paste.getByRole("button", { name: "הוספת הרשימה" }).click();
     await expect(toast(page, "נוספו 2 משימות")).toBeVisible();
-    await expect(page.locator("[data-prep]")).toHaveCount(6);
-    await expect(page.locator('[data-prep="5"]')).toContainText("משימה מודבקת לדוגמה א");
+    await expect(tasks.locator("[data-prep]")).toHaveCount(6);
+    await expect(ofCohort("נ").locator('[data-prep="1"]')).toContainText("משימה מודבקת לדוגמה א");
+    await expect(ofCohort("נ").locator('[data-prep="2"]')).toContainText("משימה מודבקת לדוגמה ב");
     // a phone in the paste refuses it all — in the lists' own words (a group head's phone has nothing to do with it)
-    await page.getByLabel(/שורה לכל משימה/).fill("להתקשר ל-000-000-0055 לגבי השולחנות");
-    await expect(page.getByRole("button", { name: "הוספת הרשימה" })).toHaveAttribute("aria-disabled", "true");
+    await paste.getByLabel(/שורה לכל משימה/).fill("להתקשר ל-000-000-0055 לגבי השולחנות");
+    await expect(paste.getByRole("button", { name: "הוספת הרשימה" })).toHaveAttribute("aria-disabled", "true");
     await expect(page.getByRole("alert").filter({ hasText: "יש כאן טלפון או מייל" })).toHaveText("יש כאן טלפון או מייל. ברשימות של מוצ״ש לא כותבים טלפונים או מיילים.");
-    // moved up: it is number 5 now, and keeps the focus
-    const up = page.getByRole("button", { name: "הזזה למעלה: משימה 6" });
-    await up.click();
-    await expect(page.locator('[data-prep="5"]')).toContainText("משימה מודבקת לדוגמה ב");
-    await expect(page.getByRole("button", { name: "הזזה למעלה: משימה 5" })).toBeFocused();
-    await page.getByRole("checkbox", { name: "בוצע: משימה 1" }).check();
-    await expect(page.locator("[data-prep-done]")).toHaveText("בוצעו 1 מתוך 6");
-    await page.getByLabel("קבוצה: משימה 1").selectOption({ label: "א2" });
-    await expect(page.getByLabel("קבוצה: משימה 1")).toHaveValue(/\d+/);
+    // moved up inside «נ»'s list: number 1 now, and keeps the focus
+    await page.getByRole("button", { name: "הזזה למעלה: מכינה לדוגמה נ, משימה 2" }).click();
+    await expect(ofCohort("נ").locator('[data-prep="1"]')).toContainText("משימה מודבקת לדוגמה ב");
+    await expect(page.getByRole("button", { name: "הזזה למעלה: מכינה לדוגמה נ, משימה 1" })).toBeFocused();
+    await page.getByRole("checkbox", { name: "בוצע: מכינה לדוגמה א, משימה 1" }).check();
+    await expect(tasks.locator("[data-prep-done]")).toHaveText("בוצעו 1 מתוך 6");
+    await expect(ofCohort("א").locator("[data-prep-cohort-count]")).toHaveText("בוצעו 1 מתוך 2");
+    // the task with no cohort given to «ב»: it moves into «ב»'s list, the focus on its «מכינה» there
+    await page.getByLabel("מכינה: בלי מכינה, משימה 1").selectOption({ label: "מכינה לדוגמה ב" });
+    await expect(ofCohort("")).toHaveCount(0);
+    await expect(ofCohort("ב").locator("[data-prep]")).toHaveCount(2);
+    await expect(page.getByLabel("מכינה: מכינה לדוגמה ב, משימה 2")).toBeFocused();
+    // «העתקה»: «א»'s text, ready for WhatsApp — the heading, a line per task, «(בוצע)» after the one done
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await ofCohort("א").getByRole("button", { name: "העתקה: מכינה לדוגמה א" }).click();
+    await expect(toast(page, "הטקסט הועתק")).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      ["מה על מכינה לדוגמה א לעשות במוצ״ש (שבוע וולוז'ין הדגמה):", "1. משימת הכנה לדוגמה 1 (בוצע)", "2. משימת הכנה לדוגמה 2"].join("\n"),
+    );
+    // «הדפסה»: that cohort's page alone
+    await expect(ofCohort("א").getByRole("link", { name: "הדפסה: מכינה לדוגמה א" })).toHaveAttribute("href", /^\/print\/rota\?view=prep&cohort=\d+$/);
     await noSidewaysScroll(page);
 
     // v19: the shopping list beside the tasks — its own count, an item with its quantity, «נקנה», its own paste
-    const tasks = page.locator('[data-prep-list="task"]');
     const items = page.locator('[data-prep-list="item"]');
     await expect(items).toContainText("עוד אין פריטים ברשימת הקניות.");
     await expect(items.locator("[data-prep-count]")).toHaveCount(0);
@@ -819,7 +934,7 @@ test.describe("demo build", () => {
     // moved up inside its own list
     await items.getByRole("button", { name: "הזזה למעלה: פריט 3" }).click();
     await expect(items.locator('[data-prep-item="2"]')).toContainText("פריט מודבק לדוגמה א");
-    await expect(page.locator('[data-prep="5"]')).toContainText("משימה מודבקת לדוגמה ב"); // the tasks untouched
+    await expect(ofCohort("נ").locator('[data-prep="1"]')).toContainText("משימה מודבקת לדוגמה ב"); // the tasks untouched
     await noSidewaysScroll(page);
 
     // printed: the tasks, then the shopping list on a page of its own («קניות מוצ״ש»), the quantities as typed
@@ -838,6 +953,25 @@ test.describe("demo build", () => {
     expect(await page.getByRole("table", { name: "קניות מוצ״ש" }).locator("th").allTextContents()).toEqual(["#", "פריט", "כמות", "נקנה"]);
     const printed = await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }));
     expect(printed.getPageCount()).toBe(2);
+    await page.emulateMedia({ media: "screen" });
+    await noSidewaysScroll(page);
+    // v23: the tasks by cohort — «מכינה» first, each numbered in its cohort's list
+    expect(await page.locator('[data-rota-table="מוצ״ש"] thead th').allTextContents()).toEqual(["מכינה", "#", "משימה", "בוצע"]);
+    // one cohort's page alone (the prep page's «הדפסה»): its heading, its tasks, one A4
+    await page.locator("#rota-cohort").selectOption({ label: "מכינה לדוגמה א" });
+    await expect(page).toHaveURL(/view=prep&cohort=\d+/);
+    const one = page.locator('[data-rota-table="מה על מכינה לדוגמה א לעשות במוצ״ש"]');
+    await expect(one).toContainText("משימת הכנה לדוגמה 1");
+    await expect(one).toContainText("בוצע");
+    await expect(one).not.toContainText("משימה מודבקת"); // «נ»'s
+    await expect(page.locator('[data-rota-table="קניות מוצ״ש"]')).toHaveCount(0);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByText("מה על מכינה לדוגמה א לעשות במוצ״ש · שבוע וולוז'ין הדגמה")).toBeVisible();
+    expect(await page.getByRole("table", { name: "מה על מכינה לדוגמה א לעשות במוצ״ש" }).locator("tbody tr").evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll("td")].map((td) => td.textContent)))).toEqual([
+      ["1", "משימת הכנה לדוגמה 1", "בוצע"],
+      ["2", "משימת הכנה לדוגמה 2", ""],
+    ]);
+    expect((await PDFDocument.load(await page.pdf({ preferCSSPageSize: true }))).getPageCount()).toBe(1);
     await page.emulateMedia({ media: "screen" });
     await noSidewaysScroll(page);
   });
@@ -932,6 +1066,7 @@ test.describe("demo build", () => {
       "קניות מוצ״ש", // v19: the shopping list, a sheet of its own (always there, empty or not)
       "אוכל", // v20: a row per day × meal
       "תזונה לפי מכינה", // v20: each cohort's own numbers
+      "לינה", // v23: a night × cohort
       "מי בקמפוס",
       "עומס",
     ]);
@@ -1184,8 +1319,8 @@ test.describe("mock build", () => {
       ],
       assignments: [],
       prep: [
-        { id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", group_id: null, done: false, sort: 1, kind: "task", qty: null },
-        { id: 52, edition_id: 7, text: "פריט לדוגמה", group_id: null, done: false, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
+        { id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", cohort_id: null, done: false, sort: 1, kind: "task", qty: null },
+        { id: 52, edition_id: 7, text: "פריט לדוגמה", cohort_id: null, done: false, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
       ],
     } satisfies RotaData);
     sb.tables.set("rota_prep_tasks", [{ sort: 2 }]); // the edition's last number, whatever its kind (addPrepTasks reads it)
@@ -1213,7 +1348,7 @@ test.describe("mock build", () => {
     await edit.getByRole("button", { name: "שמירה" }).click();
     await expect(toast(page, "המכינה נשמרה")).toBeVisible();
     expect(writes("rota_cohorts")).toEqual([
-      ["PATCH", "eq.1", { letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: 15, diet_veg: null, diet_gf: null, diet_both: null, can_drive: true }],
+      ["PATCH", "eq.1", { letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: 15, diet_veg: null, diet_gf: null, diet_both: null, ...STAFF_TBD, can_drive: true }],
     ]);
     expect(writes("rota_cohort_duties")).toEqual([]);
     expect(sb.rpc.get("set_rota_contact")).toBeUndefined(); // no phone typed: none sent
@@ -1230,7 +1365,7 @@ test.describe("mock build", () => {
     await expect(toast(page, "המכינה נוספה")).toBeVisible();
     const post = sb.writes.findIndex((w) => w.table === "rota_cohorts" && w.method === "POST");
     expect(writes("rota_cohorts").at(-1)).toEqual([
-      "POST", null, { edition_id: 7, letter: "ד", name: "מכינה לדוגמה ד", contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, sort: 3, can_drive: false },
+      "POST", null, { edition_id: 7, letter: "ד", name: "מכינה לדוגמה ד", contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, ...STAFF_TBD, sort: 3, can_drive: false },
     ]);
     const freshId = 100 + post + 1; // this fake's id for that insert (its row's id comes back, as return=representation does)
     const duty = sb.writes.filter((w) => w.table === "rota_cohort_duties");
@@ -1280,11 +1415,11 @@ test.describe("mock build", () => {
     await add.getByRole("button", { name: "הוספה" }).click();
     await expect(items.getByRole("alert").filter({ hasText: "טלפון" })).toBeVisible();
     expect(writes("rota_prep_tasks")).toEqual([
-      ["POST", null, [{ edition_id: 7, text: "פריט חדש לדוגמה", kind: "item", qty: "3 (לדוגמה)", group_id: null, done: false, sort: 3 }]],
+      ["POST", null, [{ edition_id: 7, text: "פריט חדש לדוגמה", kind: "item", qty: "3 (לדוגמה)", cohort_id: null, done: false, sort: 3 }]],
       ["PATCH", "eq.52", { done: true }],
       ["POST", null, [
-        { edition_id: 7, text: "פריט מודבק לדוגמה א", kind: "item", qty: "4 (לדוגמה)", group_id: null, done: false, sort: 3 },
-        { edition_id: 7, text: "פריט מודבק לדוגמה ב", kind: "item", qty: null, group_id: null, done: false, sort: 4 },
+        { edition_id: 7, text: "פריט מודבק לדוגמה א", kind: "item", qty: "4 (לדוגמה)", cohort_id: null, done: false, sort: 3 },
+        { edition_id: 7, text: "פריט מודבק לדוגמה ב", kind: "item", qty: null, cohort_id: null, done: false, sort: 4 },
       ]],
     ]);
     for (const w of sb.writes) expect(w.auth, w.table).toBe(`Bearer ${session.access_token}`);
@@ -1361,11 +1496,88 @@ test.describe("mock build", () => {
       ["rota_groups", "DELETE", "eq.12"],
       ["rota_cohort_duties", "DELETE", null],
     ]);
-    expect(sb.writes[0].body).toEqual({ letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: 15, diet_veg: 3, diet_gf: 2, diet_both: 1, can_drive: false });
+    expect(sb.writes[0].body).toEqual({ letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: 15, diet_veg: 3, diet_gf: 2, diet_both: 1, ...STAFF_TBD, can_drive: false });
     const none = sb.writes[3];
     expect([none.query.get("edition_id"), none.query.get("cohort_id"), none.query.get("duty_id")]).toEqual(["eq.7", "eq.1", null]); // the set emptied
     for (const w of sb.writes) expect(w.auth, w.table).toBe(`Bearer ${session.access_token}`);
     for (const c of sb.calls.filter((x) => x.path === "/rest/v1/rpc/rota_split_cohort")) expect(c.auth).toBe(`Bearer ${session.access_token}`);
+  });
+
+  test("v23 on the wire: the cohort's staff by the columns' names — lodging over the staff said before anything is sent; a task given to a cohort is ONE PATCH of cohort_id; a new task into a cohort carries it in the ONE insert", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "one width is enough for the wire");
+    const { sb, session } = await signedIn(page, "logistics");
+    sb.answers.set("get_rota_contacts", []); // read when a cohort's form opens: none here
+    sb.answers.set("load_rota", {
+      ...mockRota(),
+      prep: [{ id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", cohort_id: null, done: false, sort: 1, kind: "task", qty: null }],
+    } satisfies RotaData);
+    sb.tables.set("rota_prep_tasks", [{ sort: 1 }]); // the edition's last number (addPrepTasks reads it)
+    const writes = (table: string) => sb.writes.filter((w) => w.table === table).map((w) => [w.method, w.query.get("id"), w.body]);
+
+    await page.goto(`${mockUrl()}/logistics/rota/cohorts`);
+    const cohorts = page.getByRole("region", { name: "המכינות" });
+    await expect(cohorts.locator('[data-rota-cohort="א"] [data-cohort-staff]')).toHaveText("צוות המכינה: TBD");
+    await cohorts.getByRole("button", { name: "עריכה: מכינה לדוגמה א" }).click();
+    const edit = cohorts.getByRole("form", { name: "עריכת המכינה: מכינה לדוגמה א" });
+    const fill = (label: string, v: string) => edit.getByLabel(label, { exact: true }).fill(v);
+    await fill("צוות שמגיע", "2");
+    await fill("גברים שצריכים לינה", "2");
+    await fill("נשים שצריכות לינה", "1");
+    await edit.getByRole("button", { name: "שמירה" }).click();
+    await expect(edit.getByRole("alert")).toHaveText(LODGING_EXCEED);
+    expect(sb.writes).toEqual([]);
+    await fill("צוות שמגיע", "4");
+    await fill("צמחוני/טבעוני (צוות)", "1");
+    await edit.getByRole("button", { name: "שמירה" }).click();
+    await expect(toast(page, "המכינה נשמרה")).toBeVisible();
+    expect(writes("rota_cohorts")).toEqual([
+      [
+        "PATCH", "eq.1",
+        {
+          letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null,
+          staff: 4, staff_diet_veg: 1, staff_diet_gf: null, staff_diet_both: null, staff_lodge_m: 2, staff_lodge_f: 1, can_drive: false,
+        },
+      ],
+    ]);
+
+    // Saturday night: the task with no cohort given to «א» — ONE PATCH of its cohort
+    await pills(page).getByRole("link", { name: "מוצ״ש" }).click();
+    const tasks = page.locator('[data-prep-list="task"]');
+    await expect(tasks.locator('[data-prep-cohort=""] [data-prep="1"]')).toContainText("משימת הכנה לדוגמה");
+    await tasks.getByLabel("מכינה: בלי מכינה, משימה 1").selectOption({ label: "מכינה לדוגמה א" });
+    await expect.poll(() => writes("rota_prep_tasks").length).toBe(1);
+    expect(writes("rota_prep_tasks")).toEqual([["PATCH", "eq.51", { cohort_id: 1 }]]);
+    // a new task into «א»: its cohort on the row of the ONE insert, after the edition's last number
+    const add = tasks.getByRole("form", { name: "משימה חדשה" });
+    await add.getByLabel("משימה חדשה").fill(" משימה חדשה לדוגמה ");
+    await add.getByLabel("מכינה", { exact: true }).selectOption({ label: "מכינה לדוגמה א" });
+    await add.getByRole("button", { name: "הוספה" }).click();
+    await expect(toast(page, "המשימה נוספה")).toBeVisible();
+    expect(writes("rota_prep_tasks").at(-1)).toEqual(["POST", null, [{ edition_id: 7, text: "משימה חדשה לדוגמה", kind: "task", qty: null, cohort_id: 1, done: false, sort: 2 }]]);
+    for (const w of sb.writes) expect(w.auth, w.table).toBe(`Bearer ${session.access_token}`);
+  });
+
+  test("v23, the review: staff 0 means 0 — the line says 0 everywhere, and the form saves the five left empty as 0, so the database agrees", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "one width is enough for the wire");
+    const { sb } = await signedIn(page, "logistics");
+    sb.answers.set("get_rota_contacts", []);
+    const base = mockRota();
+    sb.answers.set("load_rota", { ...base, cohorts: [{ ...base.cohorts[0], staff: 0 }] } satisfies RotaData); // the five NULL
+    await page.goto(`${mockUrl()}/logistics/rota/cohorts`);
+    const cohorts = page.getByRole("region", { name: "המכינות" });
+    await expect(cohorts.locator('[data-rota-cohort="א"] [data-cohort-staff]')).toHaveText("צוות המכינה: 0 · צמחוני/טבעוני 0 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 0, נשים 0");
+    await cohorts.getByRole("button", { name: "עריכה: מכינה לדוגמה א" }).click();
+    const edit = cohorts.getByRole("form", { name: "עריכת המכינה: מכינה לדוגמה א" });
+    await expect(edit.getByLabel("צוות שמגיע", { exact: true })).toHaveValue("0");
+    await expect(edit.getByLabel("גברים שצריכים לינה", { exact: true })).toHaveValue("");
+    await edit.getByRole("button", { name: "שמירה" }).click();
+    await expect(toast(page, "המכינה נשמרה")).toBeVisible();
+    expect(sb.writes.filter((w) => w.table === "rota_cohorts").map((w) => w.body)).toEqual([
+      {
+        letter: "א", name: "מכינה לדוגמה א", contact_name: null, trainees: null, diet_veg: null, diet_gf: null, diet_both: null,
+        staff: 0, staff_diet_veg: 0, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 0, staff_lodge_f: 0, can_drive: false,
+      },
+    ]);
   });
 
   test("a cohort contact's phone (v20): never in what load_rota answers, never on /print/rota (its heads' switch on too) or in its xlsx, never in the browser's storage; read through get_rota_contacts only when a cohort's form opens, written through set_rota_contact alone", async ({ page }, info) => {

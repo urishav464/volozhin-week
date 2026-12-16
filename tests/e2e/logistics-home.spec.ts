@@ -332,19 +332,24 @@ function weekOf(kind: "real" | "practice" = "real") {
 }
 
 /**
- * A small rota: one cohort marked on campus, its trainees typed, no duty yet — so (v20, plan §ב: a cohort that helps in
+ * A small rota: one cohort marked on campus, its trainees (v23: and its staff) typed, no duty yet — so (v20, plan §ב: a cohort that helps in
  * no duty has no groups) no group either.
  */
 function rotaOf(): RotaData {
   return {
-    cohorts: [{ id: 1, edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: 8, diet_veg: 1, diet_gf: 0, diet_both: 0, contact_name: null, sort: 1, can_drive: true }],
+    cohorts: [
+      {
+        id: 1, edition_id: 7, letter: "א", name: "מכינה לדוגמה א", trainees: 8, diet_veg: 1, diet_gf: 0, diet_both: 0, contact_name: null, sort: 1, can_drive: true,
+        staff: 2, staff_diet_veg: 0, staff_diet_gf: 0, staff_diet_both: 0, // v23: its staff known (the review: else «לא הוזן צוות המכינה»)
+      },
+    ],
     presence: [{ cohort_id: 1, day: 0, shift: 0 }],
     groups: [],
     duties: [],
     cohortDuties: [],
     assignments: [],
     staff: [],
-    prep: [{ id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", group_id: null, done: true, sort: 1, kind: "task", qty: null }],
+    prep: [{ id: 51, edition_id: 7, text: "משימת הכנה לדוגמה", cohort_id: null, done: true, sort: 1, kind: "task", qty: null }],
   };
 }
 

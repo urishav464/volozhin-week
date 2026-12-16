@@ -323,7 +323,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(22);
+        expect(w.schema_version).toBe(23);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );
@@ -441,12 +441,15 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       "rota_cohort_duties.cohort_id:INSERT", "rota_cohort_duties.duty_id:INSERT", "rota_cohort_duties.edition_id:INSERT",
       "rota_cohorts.can_drive:INSERT,UPDATE", "rota_cohorts.contact_name:INSERT,UPDATE", "rota_cohorts.diet_both:INSERT,UPDATE", "rota_cohorts.diet_gf:INSERT,UPDATE",
       "rota_cohorts.diet_veg:INSERT,UPDATE", "rota_cohorts.edition_id:INSERT", "rota_cohorts.letter:INSERT,UPDATE", "rota_cohorts.name:INSERT,UPDATE", "rota_cohorts.sort:INSERT,UPDATE",
+      // v23: the cohort's staff
+      "rota_cohorts.staff:INSERT,UPDATE", "rota_cohorts.staff_diet_both:INSERT,UPDATE", "rota_cohorts.staff_diet_gf:INSERT,UPDATE", "rota_cohorts.staff_diet_veg:INSERT,UPDATE",
+      "rota_cohorts.staff_lodge_f:INSERT,UPDATE", "rota_cohorts.staff_lodge_m:INSERT,UPDATE",
       "rota_cohorts.trainees:INSERT,UPDATE",
       "rota_duties.description:INSERT,UPDATE", "rota_duties.edition_id:INSERT", "rota_duties.min_people:INSERT,UPDATE", "rota_duties.name:INSERT,UPDATE",
       "rota_duties.need_afternoon:INSERT,UPDATE", "rota_duties.need_morning:INSERT,UPDATE", "rota_duties.need_night:INSERT,UPDATE", "rota_duties.sort:INSERT,UPDATE",
       "rota_groups.cohort_id:INSERT,UPDATE", "rota_groups.edition_id:INSERT", "rota_groups.head_name:INSERT,UPDATE", "rota_groups.number:INSERT,UPDATE",
       "rota_groups.size:INSERT,UPDATE",
-      "rota_prep_tasks.done:INSERT,UPDATE", "rota_prep_tasks.edition_id:INSERT", "rota_prep_tasks.group_id:INSERT,UPDATE", "rota_prep_tasks.kind:INSERT,UPDATE",
+      "rota_prep_tasks.cohort_id:INSERT,UPDATE", "rota_prep_tasks.done:INSERT,UPDATE", "rota_prep_tasks.edition_id:INSERT", "rota_prep_tasks.kind:INSERT,UPDATE", // v23: a cohort, no group
       "rota_prep_tasks.qty:INSERT,UPDATE", "rota_prep_tasks.sort:INSERT,UPDATE", "rota_prep_tasks.text:INSERT,UPDATE",
       "rota_presence.cohort_id:INSERT", "rota_presence.day:INSERT", "rota_presence.edition_id:INSERT", "rota_presence.shift:INSERT",
       "rota_staff_shifts.cohort_id:INSERT,UPDATE", "rota_staff_shifts.day:INSERT,UPDATE", "rota_staff_shifts.edition_id:INSERT",

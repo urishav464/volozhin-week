@@ -335,7 +335,9 @@ export function seedDemoLogistics(
   // v20: «ד» helps in no duty — no groups, no row in cohortDuties — and is on campus Wednesday and Thursday (the meals)
   const dalet = {
     id: t.cohorts.reduce((m, c) => Math.max(m, c.id), 0) + 1, edition_id: week.edition.id, letter: "ד", name: "מכינה לדוגמה ד", trainees: 30,
-    diet_veg: 4, diet_gf: 2, diet_both: 1, contact_name: "איש/אשת קשר לדוגמה ד", sort: mine.reduce((m, c) => Math.max(m, c.sort), 0) + 1, can_drive: false,
+    diet_veg: 4, diet_gf: 2, diet_both: 1, contact_name: "איש/אשת קשר לדוגמה ד",
+    // v23: its staff (synthetic numbers)
+    staff: 3, staff_diet_veg: 1, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 1, staff_lodge_f: 2, sort: mine.reduce((m, c) => Math.max(m, c.sort), 0) + 1, can_drive: false,
   };
   t.cohorts.push(dalet);
   shared.rotaCohortContacts[dalet.id] = "טלפון לדוגמה";
@@ -343,7 +345,7 @@ export function seedDemoLogistics(
   const last = t.prep.filter((p) => p.edition_id === week.edition.id).reduce((m, p) => Math.max(m, p.sort), 0);
   for (const i of [1, 2]) {
     t.prep.push({
-      id: t.prep.reduce((m, p) => Math.max(m, p.id), 0) + 1, edition_id: week.edition.id, text: `פריט לדוגמה ${i}`, group_id: null, done: false, sort: last + i,
+      id: t.prep.reduce((m, p) => Math.max(m, p.id), 0) + 1, edition_id: week.edition.id, text: `פריט לדוגמה ${i}`, cohort_id: null, done: false, sort: last + i,
       kind: "item", qty: "2 (לדוגמה)",
     });
   }

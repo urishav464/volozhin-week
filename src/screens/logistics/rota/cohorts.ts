@@ -1,9 +1,9 @@
 // What «קבוצות ומכינות» says and computes before it writes (v20; pure, unit-tested in cohorts.test.ts): a cohort's line
-// — its trainees, its three diet numbers, the duties it helps in —, what deleting a cohort's groups takes with it (a
+// — its trainees, its three diet numbers, v23 its staff's numbers, the duties it helps in —, what deleting a cohort's groups takes with it (a
 // re-split, or a cohort left helping in no duty), the split's preview («הצעה»), which cohorts help in a duty, and which
 // cohorts a new duty is added to. Every count is the loaded rota's own; nothing here writes.
-import type { RotaCohort, RotaData } from "../../../data/rota";
-import { checkCohortCounts, type CohortCounts, ROTA_LIMITS } from "../../../data/rota";
+import type { RotaCohort, RotaData, StaffNumber } from "../../../data/rota";
+import { checkCohortCounts, type CohortCounts, ROTA_LIMITS, staffKnown } from "../../../data/rota";
 import { CommandError } from "../../../data/commands";
 import { cohortDutyIds, cohortHelps, dietSplit, groupCode } from "../../../domain/rota";
 import { cohortsInOrder, dutiesInOrder } from "../../../exports/rota";
@@ -15,6 +15,20 @@ export function cohortNumbersText(c: Pick<RotaCohort, "trainees" | "diet_veg" | 
   const trainees = c.trainees == null ? "חניכים: TBD" : c.trainees === 1 ? "חניך/ה אחד/ת" : `${c.trainees} חניכים`;
   const diets = c.diet_veg == null && c.diet_gf == null && c.diet_both == null ? "תזונה: TBD" : `צמחוני/טבעוני ${n(c.diet_veg)} · ללא גלוטן ${n(c.diet_gf)} · מהם גם וגם ${n(c.diet_both)}`;
   return `${trainees} · ${diets}`;
+}
+
+/**
+ * v23 «צוות המכינה» on the cohort's line: «צוות המכינה: 4 · צמחוני/טבעוני 1 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 2,
+ * נשים 1» — TBD where not typed; «צוות המכינה: TBD» alone while none of the six is; staff 0 every number 0 (the review).
+ */
+export function staffNumbersText(c: Partial<Pick<RotaCohort, StaffNumber>>): string {
+  const s = staffKnown(c); // the review: staff 0 — every other number 0
+  if (Object.values(s).every((v) => v == null)) return "צוות המכינה: TBD";
+  const diets = s.staff_diet_veg == null && s.staff_diet_gf == null && s.staff_diet_both == null
+    ? "תזונה: TBD"
+    : `צמחוני/טבעוני ${n(s.staff_diet_veg)} · ללא גלוטן ${n(s.staff_diet_gf)} · מהם גם וגם ${n(s.staff_diet_both)}`;
+  const lodging = s.staff_lodge_m == null && s.staff_lodge_f == null ? "לינה: TBD" : `לינה: גברים ${n(s.staff_lodge_m)}, נשים ${n(s.staff_lodge_f)}`;
+  return `צוות המכינה: ${n(s.staff)} · ${diets} · ${lodging}`;
 }
 
 /** The duties the cohort helps in, by name in the duties' order; [] — it helps in none («לא עוזרת בתורנויות»). */
@@ -49,23 +63,21 @@ export function codesText(letter: string, numbers: readonly number[]): string {
 
 /**
  * What deleting all of a cohort's groups takes with it (a re-split, or the last duty unticked): the groups by code, their
- * assignments, their heads' names and phones; their Saturday-night tasks stay, without a group. One sentence, no
- * full stop; «» when it has none.
+ * assignments, their heads' names and phones (v23: the Saturday-night tasks are the cohort's, and stay). One sentence,
+ * no full stop; «» when it has none.
  */
-export function groupsLossText(data: Pick<RotaData, "cohorts" | "groups" | "assignments" | "prep">, cohortId: number): string {
+export function groupsLossText(data: Pick<RotaData, "cohorts" | "groups" | "assignments">, cohortId: number): string {
   const c = data.cohorts.find((x) => x.id === cohortId);
   const mine = data.groups.filter((g) => g.cohort_id === cohortId);
   if (!c || mine.length === 0) return "";
   const ids = new Set(mine.map((g) => g.id));
   const a = data.assignments.filter((x) => ids.has(x.group_id)).length;
-  const p = data.prep.filter((t) => t.group_id != null && ids.has(t.group_id)).length;
   const codes = codesText(c.letter, mine.map((g) => g.number));
   const one = mine.length === 1;
   const groups = one ? `הקבוצה שלה (${codes}) תימחק` : `${mine.length} הקבוצות שלה (${codes}) יימחקו`;
   const assigned = a === 0 ? "" : a === 1 ? (one ? "השיבוץ שלה" : "השיבוץ שלהן") : one ? `${a} השיבוצים שלה` : `${a} השיבוצים שלהן`;
   const heads = one ? "השם והטלפון של ראש/ת הקבוצה" : "השמות והטלפונים של ראשי הקבוצות";
-  const tasks = p === 0 ? "" : p === 1 ? "; משימת מוצ״ש אחת שלהן תישאר בלי קבוצה" : `; ${p} משימות מוצ״ש שלהן יישארו בלי קבוצה`;
-  return `${groups}, ${one ? "ואיתה" : "ואיתן"} ${assigned ? `${assigned}, ` : ""}${heads}${tasks}`;
+  return `${groups}, ${one ? "ואיתה" : "ואיתן"} ${assigned ? `${assigned}, ` : ""}${heads}`;
 }
 
 /** «3 קבוצות: א1 — 8, א2 — 8, א3 — 7» — the split's preview (a «הצעה»); «» for none. */

@@ -12,7 +12,7 @@ import { MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase }
 import { CommandError } from "./commands";
 import { DemoPort } from "./demoPort";
 import type { Actor } from "./engine";
-import { LAST_YEAR_DUTIES, type PrepKind, type RotaData, type RotaPort } from "./rota";
+import { LAST_YEAR_DUTIES, type PrepKind, type RotaData, type RotaPort, staffCountsOf } from "./rota";
 
 const LOGISTICS: Actor = { memberId: 5, role: "logistics" };
 const EDITION_ADMIN: Actor = { memberId: 1, role: "admin" };
@@ -101,6 +101,11 @@ function run(r: RotaPort, e: number, refs: Map<string, number>, c: RotaCase): Pr
       return r.splitCohort(e, ref(c.ref), c.args);
     case "setCohortContact":
       return r.setContact({ cohort: ref(c.ref) }, c.args);
+    // v23
+    case "addPrepFor":
+      return r.addPrepTasks(e, c.args, c.kind, c.cohort == null ? null : ref(c.cohort));
+    case "setPrepCohort":
+      return r.load(e).then((d) => r.updatePrepTask(d.prep[0].id, { cohort_id: c.cohort == null ? null : ref(c.cohort) }));
   }
 }
 
@@ -109,13 +114,17 @@ describe("the shared cases (src/testing/rotaCases.ts) on the demo", () => {
     it(`${c.name} → ${c.expect}`, async () => {
       const { port, e } = await edition(LOGISTICS);
       const refs = await fixture(port.rota, e);
-      if (c.op === "updatePrep") await port.rota.addPrepTasks(e, [{ text: "פריט לדוגמה", qty: "1" }], c.kind);
+      if (c.op === "updatePrep" || c.op === "setPrepCohort") await port.rota.addPrepTasks(e, [{ text: "פריט לדוגמה", qty: "1" }], c.kind);
       const before = await port.rota.load(e);
       expect(await code(run(port.rota, e, refs, c))).toBe(c.expect);
       // a refusal changes nothing (an all-or-nothing apply included)
       if (c.expect !== "ok") expect(await port.rota.load(e)).toEqual(before);
       // v19: what the guard wrote of the rows
       if ((c.op === "addPrepRows" || c.op === "updatePrep") && c.prep) expect((await port.rota.load(e)).prep.map(({ text, kind, qty }) => ({ text, kind, qty }))).toEqual(c.prep);
+      // v23: each row's cohort afterwards
+      if ((c.op === "addPrepFor" || c.op === "setPrepCohort") && c.cohorts) {
+        expect((await port.rota.load(e)).prep.map((t) => t.cohort_id)).toEqual(c.cohorts.map((x) => (x == null ? null : refs.get(x)!)));
+      }
       // v20: the cohort's duties, or its groups, afterwards
       if (c.op === "setCohortDuties" && c.after) {
         const after = (await port.rota.load(e)).cohortDuties.filter((x) => x.cohort_id === refs.get(c.ref)).map((x) => x.duty_id);
@@ -277,18 +286,18 @@ describe("the heads' phones (app.may_see_rota_contacts) and (v20) the cohorts' c
 });
 
 describe("the cascades and the rules between tables", () => {
-  it("a group's delete takes its assignments and its head's phone; its preparations keep their text, without it", async () => {
+  it("a group's delete takes its assignments and its head's phone; v23 its cohort's preparations stay its cohort's", async () => {
     const { port, e } = await edition(EDITION_ADMIN);
     const refs = await fixture(port.rota, e);
     const g2 = refs.get("G2")!;
     await port.rota.setContact({ group: g2 }, "000-000-0001");
-    await port.rota.addPrepTasks(e, ["משימה לדוגמה"]);
+    await port.rota.addPrepTasks(e, ["משימה לדוגמה"], "task", refs.get("A")!);
     const task = (await port.rota.load(e)).prep[0];
-    await port.rota.updatePrepTask(task.id, { group_id: g2, done: true });
+    await port.rota.updatePrepTask(task.id, { done: true });
     await port.rota.deleteGroup(g2);
     const d = await port.rota.load(e);
     expect(d.assignments.filter((a) => a.group_id === g2)).toEqual([]);
-    expect(d.prep[0]).toMatchObject({ text: "משימה לדוגמה", group_id: null, done: true });
+    expect(d.prep[0]).toMatchObject({ text: "משימה לדוגמה", cohort_id: refs.get("A"), done: true });
     expect(await port.rota.contacts(e)).toEqual([]);
     expect(port.shared.rotaContacts[g2]).toBeUndefined();
   });
@@ -303,9 +312,12 @@ describe("the cascades and the rules between tables", () => {
     const n = refs.get("N")!;
     await port.rota.setPresence(e, n, { day: 1 }, true);
     await port.rota.addStaffShift(e, { day: 1, start_min: 510, end_min: 780, member_id: null, name: null, cohort_id: n, note: null });
+    // v23: its Saturday-night task stays, without a cohort
+    await port.rota.addPrepTasks(e, ["משימה לדוגמה"], "task", n);
     await port.rota.deleteCohort(n);
     d = await port.rota.load(e);
     expect([d.presence, d.staff, d.cohorts.map((c) => c.letter), d.cohortDuties.map((x) => x.cohort_id)]).toEqual([[], [], ["א", "ז"], [refs.get("A")]]);
+    expect(d.prep.map((t) => [t.text, t.cohort_id])).toEqual([["משימה לדוגמה", null]]);
   });
 
   it("v20: a cohort with groups keeps a duty — its last one stays (in_use), deleting the duty included; without groups it may help in none", async () => {
@@ -326,13 +338,13 @@ describe("the cascades and the rules between tables", () => {
     expect(await code(port.rota.deleteDuty(d2))).toBe("ok");
   });
 
-  it("v20: «חלוקה לקבוצות» replaces the cohort's groups — their assignments and heads' phones go, their tasks stay without a group", async () => {
+  it("v20: «חלוקה לקבוצות» replaces the cohort's groups — their assignments and heads' phones go; v23 the cohort's tasks stay its own", async () => {
     const { port, e } = await edition(LOGISTICS);
     const refs = await fixture(port.rota, e);
     const [a, g1] = [refs.get("A")!, refs.get("G1")!];
     await port.rota.setContact({ group: g1 }, "000-000-0001");
     await port.rota.addPrepTasks(e, ["משימה לדוגמה"]);
-    await port.rota.updatePrepTask((await port.rota.load(e)).prep[0].id, { group_id: g1 });
+    await port.rota.updatePrepTask((await port.rota.load(e)).prep[0].id, { cohort_id: a });
     const made = await port.rota.splitCohort(e, a, [8, 8, 7]);
     expect(made.map((g) => [g.number, g.size, g.head_name])).toEqual([[1, 8, null], [2, 8, null], [3, 7, null]]);
     const d = await port.rota.load(e);
@@ -340,7 +352,7 @@ describe("the cascades and the rules between tables", () => {
     expect(made.some((g) => g.id === g1 || g.id === refs.get("G2"))).toBe(false); // new rows, new ids
     expect(d.assignments).toEqual([]);
     expect(await port.rota.contacts(e)).toEqual([]);
-    expect(d.prep[0].group_id).toBeNull();
+    expect(d.prep[0].cohort_id).toBe(a);
     // a writer only: content may not
     const c = await edition(CONTENT);
     expect(await code(c.port.rota.splitCohort(c.e, 1, [5]))).toBe("forbidden");
@@ -354,7 +366,9 @@ describe("the cascades and the rules between tables", () => {
     expect(await code(port.rota.moveAssignment((await port.rota.load(e)).assignments[0].id, 9999))).toBe("stale");
     expect(await code(port.rota.addStaffShift(e, { day: 1, start_min: 510, end_min: 780, member_id: null, name: null, cohort_id: 9999, note: null }))).toBe("stale");
     await port.rota.addPrepTasks(e, ["משימה"]);
-    expect(await code(port.rota.updatePrepTask((await port.rota.load(e)).prep[0].id, { group_id: 9999 }))).toBe("stale");
+    expect(await code(port.rota.updatePrepTask((await port.rota.load(e)).prep[0].id, { cohort_id: 9999 }))).toBe("stale");
+    // v23: another edition's cohort (the demo's own week's) is stale too
+    expect(await code(port.rota.updatePrepTask((await port.rota.load(e)).prep[0].id, { cohort_id: (await port.rota.load(1)).cohorts[0].id }))).toBe("stale");
     // the demo's own week's group from this edition
     const other = (await port.rota.load(1)).groups[0].id;
     expect(await code(port.rota.assign(e, { day: 2, shift: 0, duty_id: refs.get("D1")!, group_id: other }))).toBe("stale");
@@ -504,6 +518,12 @@ describe("the demo's seed", () => {
     expect(d.staff.every((s) => !("kind" in s))).toBe(true); // v20: no «אחראי/ת משמרת»
     expect(d.staff.map((s) => (s.cohort_id != null ? "cohort" : s.member_id != null ? "member" : "typed")).sort()).toEqual(["cohort", "member", "typed"]);
     expect(d.prep.map((t) => t.text)).toEqual([1, 2, 3, 4].map((i) => `משימת הכנה לדוגמה ${i}`));
+    // v23: each cohort's staff (synthetic, passing the guard's rules), and the tasks by cohort — «א» two, «ב» one, one with none
+    for (const c of d.cohorts) {
+      expect(Object.values(staffCountsOf(c)).every((x) => x != null)).toBe(true);
+      expect(c.staff_lodge_m! + c.staff_lodge_f!).toBeLessThanOrEqual(c.staff!);
+    }
+    expect(d.prep.map((t) => (t.cohort_id == null ? null : d.cohorts.find((c) => c.id === t.cohort_id)!.letter))).toEqual(["א", "א", "ב", null]);
     // no digit in a seeded phone (scripts/pii-scan.mjs reads git): «טלפון לדוגמה»
     expect(Object.values(port.shared.rotaContacts).every((p) => p === "טלפון לדוגמה")).toBe(true);
     expect(Object.values(port.shared.rotaCohortContacts)).toEqual(["טלפון לדוגמה", "טלפון לדוגמה", "טלפון לדוגמה"]);
@@ -541,7 +561,7 @@ describe("after the week and the next year", () => {
     expect((await s.purgeEdition(real, "מחזור לדוגמה")).rota_contacts).toBe(0);
   });
 
-  it("start_edition carries the duties, the preparations (no group, not done), the shifts and (v20) the cohorts with their duties — never their numbers, contacts, groups, presence, assignments or staff", async () => {
+  it("start_edition carries the duties, the preparations (v23 a task's cohort by its letter, not done), the shifts and (v20) the cohorts with their duties — never their numbers (v23 nor their staff's), contacts, groups, presence, assignments or staff", async () => {
     const port = new DemoPort();
     const s = port.settings;
     const first = await s.startEdition({ label: "מחזור לדוגמה", start_date: null, first_day_from: 510 });
@@ -549,7 +569,7 @@ describe("after the week and the next year", () => {
     await port.rota.updateDuty(refs.get("D1")!, { description: "תיאור לדוגמה", min_people: 12 });
     await port.rota.addPrepTasks(first, ["משימה לדוגמה 1", "משימה לדוגמה 2"]);
     const task = (await port.rota.load(first)).prep[0];
-    await port.rota.updatePrepTask(task.id, { group_id: refs.get("G1")!, done: true });
+    await port.rota.updatePrepTask(task.id, { cohort_id: refs.get("N")!, done: true });
     await port.rota.addStaffShift(first, { day: 1, start_min: 510, end_min: 780, member_id: null, name: "איש/אשת צוות לדוגמה", cohort_id: null, note: null });
     await port.rota.setShifts(first, { cuts: [840, 1320], labels: ["בוקר", "צהריים", "לילה"] });
     await port.rota.updateCohort(refs.get("N")!, { can_drive: true });
@@ -560,8 +580,13 @@ describe("after the week and the next year", () => {
     const was = await port.rota.load(first);
     expect(d.duties.map(({ id: _i, edition_id: _e, ...x }) => x)).toEqual(was.duties.map(({ id: _i, edition_id: _e, ...x }) => x));
     expect(d.duties.every((x) => x.edition_id === next && !was.duties.some((y) => y.id === x.id))).toBe(true);
-    expect(d.prep.map((t) => [t.text, t.group_id, t.done, t.sort])).toEqual([["משימה לדוגמה 1", null, false, 1], ["משימה לדוגמה 2", null, false, 2]]);
+    const letterOf = (r: RotaData, id: number | null) => (id == null ? null : r.cohorts.find((c) => c.id === id)!.letter);
+    expect(d.prep.map((t) => [t.text, letterOf(d, t.cohort_id), t.done, t.sort])).toEqual([["משימה לדוגמה 1", "נ", false, 1], ["משימה לדוגמה 2", null, false, 2]]);
+    expect(d.prep[0].cohort_id).not.toBe(refs.get("N")); // the new edition's «נ»
     expect([d.presence, d.groups, d.assignments, d.staff]).toEqual([[], [], [], []]);
+    // v23: no staff number carried (the fixture's «א» had all six)
+    expect(was.cohorts[0]).toMatchObject({ staff: 4, staff_lodge_m: 2 });
+    expect(d.cohorts.map(staffCountsOf).every((x) => Object.values(x).every((v) => v === null))).toBe(true);
     // v20: the cohorts — letter, name, «יכול להסיע», order; every number TBD and no contact — and the duties each helps in, on the new duties
     expect(d.cohorts.map(({ letter, name, sort, can_drive, trainees, diet_veg, diet_gf, diet_both, contact_name }) => ({ letter, name, sort, can_drive, trainees, diet_veg, diet_gf, diet_both, contact_name }))).toEqual([
       { letter: "א", name: "מכינה לדוגמה א", sort: 1, can_drive: false, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null },

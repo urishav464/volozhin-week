@@ -71,10 +71,16 @@ create schema if not exists app;
 -- and they alone — with a global admin — decide payments (decide_payments: an
 -- edition's admins and logistics trainees no longer do). Only a global admin
 -- names one (members_admin_write). No new function for a browser, no new table.
+-- v23: the cohorts' staff and Saturday night by cohort — rota_cohorts gains the
+-- staff a cohort brings («צוות המכינה»: how many, their three diet numbers, the
+-- men and the women who need lodging; NULL = TBD, held as the trainees' numbers
+-- are — rota_staff_diets_exceed, rota_lodging_exceed), and a Saturday-night task
+-- is a cohort's (rota_prep_tasks.cohort_id replaces group_id: each task moved to
+-- its group's cohort, once). No new function for a browser, no new table.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 22 $$;
+  as $$ select 23 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -1370,7 +1376,9 @@ create or replace function public.start_edition(
     -- place in the list — with the duties each helps in (the new duties by their
     -- name key, the new cohorts by their letter: each one per edition); never a
     -- cohort's trainees, diets, staff contact or its phone, its groups or when it
-    -- is on campus.
+    -- is on campus. v23: never its staff's numbers either; a Saturday-night task
+    -- keeps its cohort, by the cohort's letter (the cohorts first, then the
+    -- preparations; an item has none).
     select id, settings into v_from, v_prev from public.editions where kind = 'real' order by (status <> 'archived') desc, id desc limit 1;
     if coalesce(p_deactivate_team, false) then
       update public.members set active = false
@@ -1393,10 +1401,14 @@ create or replace function public.start_edition(
     insert into public.rota_duties (edition_id, name, description, need_morning, need_afternoon, need_night, min_people, sort)
     select v, d.name, d.description, d.need_morning, d.need_afternoon, d.need_night, d.min_people, d.sort
       from public.rota_duties d where d.edition_id = v_from order by d.sort, d.id;
-    insert into public.rota_prep_tasks (edition_id, text, sort, kind, qty)
-    select v, t.text, t.sort, t.kind, t.qty from public.rota_prep_tasks t where t.edition_id = v_from order by t.sort, t.id;
     insert into public.rota_cohorts (edition_id, letter, name, can_drive, sort)
     select v, c.letter, c.name, c.can_drive, c.sort from public.rota_cohorts c where c.edition_id = v_from order by c.sort, c.letter collate "C", c.id;
+    insert into public.rota_prep_tasks (edition_id, text, sort, kind, qty, cohort_id)
+    select v, t.text, t.sort, t.kind, t.qty, nc.id
+      from public.rota_prep_tasks t
+      left join public.rota_cohorts oc on oc.id = t.cohort_id
+      left join public.rota_cohorts nc on nc.edition_id = v and nc.letter = oc.letter
+     where t.edition_id = v_from order by t.sort, t.id;
     insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id)
     select v, nc.id, nd.id
       from public.rota_cohort_duties cd
@@ -6729,7 +6741,9 @@ create or replace function public.start_edition_preview(p_deactivate_team boolea
 --                        trainees and three diet numbers for the meals (NULL = TBD:
 --                        «צמחוני/טבעוני», «ללא גלוטן» and «מהם גם וגם» — how many
 --                        are both), its staff contact's name («איש/אשת קשר מהצוות»,
---                        the team's to read).
+--                        the team's to read); v23 its own staff («צוות המכינה»: how
+--                        many, their three diet numbers, the men and the women who
+--                        need lodging — NULL = TBD).
 --   rota_cohort_duties   v20: the duties a cohort helps in — a cohort «helps» when
 --                        it has one; a group only in a cohort that helps
 --                        (`cohort_not_helping`), and a cohort with groups keeps one
@@ -6761,7 +6775,9 @@ create or replace function public.start_edition_preview(p_deactivate_team boolea
 --                        typed, or a cohort's whole staff; a note. No phone. (v20:
 --                        no «אחראי/ת משמרת» — the kind went.)
 --   rota_prep_tasks      the Saturday-night preparations («מוצ"ש–ראשון»), in order;
---                        a task's number is its place in the list.
+--                        a task's number is its place in the list; v23 a task is a
+--                        cohort's (cohort_id — «מה על מכינת X לעשות במוצ"ש»), never
+--                        a group's.
 -- Writes are direct under RLS, the knowledge notes' way: column grants (never an
 -- id, a presence row's update or an assignment's source), a guard trigger per
 -- table (text cleaned as the pool cleans it, no phone or e-mail in any text —
@@ -6803,6 +6819,18 @@ alter table public.rota_cohorts add column if not exists diet_veg integer check 
 alter table public.rota_cohorts add column if not exists diet_gf integer check (diet_gf between 0 and 1000);
 alter table public.rota_cohorts add column if not exists diet_both integer check (diet_both between 0 and 1000);
 alter table public.rota_cohorts add column if not exists contact_name text check (btrim(contact_name) <> '' and char_length(contact_name) <= 80);
+-- v23: the cohort's staff («צוות המכינה» — the owner's «צוות שמגיע — כמה, מבחינת
+-- אוכל, בנים בנות שזקוקים ללינה»): how many come, their three diet numbers (the
+-- trainees' words and rule: staff_diet_both of both, ≤ each, and veg + gf − both ≤
+-- staff — `rota_staff_diets_exceed`), and the men and the women among them who need
+-- lodging (each ≤ staff, together ≤ staff — `rota_lodging_exceed`). NULL = TBD;
+-- start_edition carries none of them, as none of the trainees' numbers.
+alter table public.rota_cohorts add column if not exists staff integer check (staff between 0 and 1000);
+alter table public.rota_cohorts add column if not exists staff_diet_veg integer check (staff_diet_veg between 0 and 1000);
+alter table public.rota_cohorts add column if not exists staff_diet_gf integer check (staff_diet_gf between 0 and 1000);
+alter table public.rota_cohorts add column if not exists staff_diet_both integer check (staff_diet_both between 0 and 1000);
+alter table public.rota_cohorts add column if not exists staff_lodge_m integer check (staff_lodge_m between 0 and 1000);
+alter table public.rota_cohorts add column if not exists staff_lodge_f integer check (staff_lodge_f between 0 and 1000);
 -- (v16–v19's free-typed diets go below, once the duties a cohort helps in are
 -- converted: their column tells a v16–v18 database apart.)
 alter table public.rota_cohorts enable row level security;
@@ -6900,22 +6928,44 @@ create index if not exists rota_staff_shifts_cohort on public.rota_staff_shifts 
 alter table public.rota_staff_shifts drop column if exists kind;
 alter table public.rota_staff_shifts enable row level security;
 
--- A task's group is optional; a group deleted leaves the task, without a group.
+-- v16–v22 created it with a group (group_id, optional); v23 gives the task to a
+-- cohort instead (below), so a fresh install never has the column.
 create table if not exists public.rota_prep_tasks (
   id         bigint generated always as identity primary key,
   edition_id bigint not null references public.editions (id) on delete cascade,
   text       text not null check (btrim(text) <> '' and char_length(text) <= 200),
-  group_id   bigint,
   done       boolean not null default false,
-  sort       integer not null default 0,
-  foreign key (group_id, edition_id) references public.rota_groups (id, edition_id) on delete set null (group_id)
+  sort       integer not null default 0
 );
 -- v19: Saturday night's two lists — a task, or an item of the shopping list with
 -- its quantity as typed (an item's only: the guard clears a task's). «נקנה» is `done`.
 alter table public.rota_prep_tasks add column if not exists kind text not null default 'task' check (kind in ('task', 'item'));
 alter table public.rota_prep_tasks add column if not exists qty text check (char_length(qty) <= 40);
 create index if not exists rota_prep_tasks_edition on public.rota_prep_tasks (edition_id);
-create index if not exists rota_prep_tasks_group on public.rota_prep_tasks (group_id);
+-- v23: a task is a cohort's — the owner's «מחולק לתוכניות (המכינות שבאות) ולא
+-- לקבוצות» — optional (none yet), never an item's (the guard clears an item's);
+-- the cohort deleted leaves the task, without a cohort. Each task of a v16–v22
+-- database moves to its group's cohort (an item never had a group on screen, and
+-- keeps none), then the group's column goes with its foreign key and index: once
+-- — a v23 database has no group_id and nothing to move. Dynamic, so a fresh
+-- install never parses a word about the old column.
+alter table public.rota_prep_tasks add column if not exists cohort_id bigint;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.rota_prep_tasks'::regclass and conname = 'rota_prep_tasks_cohort_fk') then
+    alter table public.rota_prep_tasks add constraint rota_prep_tasks_cohort_fk
+      foreign key (cohort_id, edition_id) references public.rota_cohorts (id, edition_id) on delete set null (cohort_id);
+  end if;
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'rota_prep_tasks' and column_name = 'group_id') then
+    execute 'update public.rota_prep_tasks t set cohort_id = g.cohort_id
+               from public.rota_groups g
+              where g.id = t.group_id and g.edition_id = t.edition_id and t.kind = ''task'' and t.cohort_id is null';
+    execute 'alter table public.rota_prep_tasks drop column group_id';
+  end if;
+end $$;
+drop index if exists public.rota_prep_tasks_group;
+create index if not exists rota_prep_tasks_cohort on public.rota_prep_tasks (cohort_id);
 alter table public.rota_prep_tasks enable row level security;
 
 -- v20: the duties a cohort helps in. A row stays in its edition (both composite
@@ -7072,7 +7122,12 @@ drop function if exists app.rota_clean_diets(jsonb);
 -- גם וגם» ≤ «צמחוני/טבעוני» and ≤ «ללא גלוטן», each of those two ≤ the trainees (the
 -- review: else no number typed later could fit), and (all four known) «צמחוני/טבעוני» +
 -- «ללא גלוטן» − «גם וגם» ≤ the trainees (`rota_diets_exceed`); the sort; «יכול
--- להסיע» true or false.
+-- להסיע» true or false. v23: the staff's six numbers beside the trainees' four,
+-- each NULL or 0–1000 (`bad_value`, the ten checked together before any rule);
+-- after the trainees' rule, the same rule on the staff's three diet numbers and
+-- the staff (`rota_staff_diets_exceed`), then the men and the women who need
+-- lodging: each ≤ the staff, and together (both known) ≤ the staff
+-- (`rota_lodging_exceed`) — src/data/rota.ts checkStaffCounts, in this order.
 create or replace function app.rota_cohorts_guard() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
@@ -7088,7 +7143,14 @@ create or replace function app.rota_cohorts_guard() returns trigger
     if (new.trainees is not null and new.trainees not between 0 and 1000)
        or (new.diet_veg is not null and new.diet_veg not between 0 and 1000)
        or (new.diet_gf is not null and new.diet_gf not between 0 and 1000)
-       or (new.diet_both is not null and new.diet_both not between 0 and 1000) then
+       or (new.diet_both is not null and new.diet_both not between 0 and 1000)
+       -- v23: the staff's six
+       or (new.staff is not null and new.staff not between 0 and 1000)
+       or (new.staff_diet_veg is not null and new.staff_diet_veg not between 0 and 1000)
+       or (new.staff_diet_gf is not null and new.staff_diet_gf not between 0 and 1000)
+       or (new.staff_diet_both is not null and new.staff_diet_both not between 0 and 1000)
+       or (new.staff_lodge_m is not null and new.staff_lodge_m not between 0 and 1000)
+       or (new.staff_lodge_f is not null and new.staff_lodge_f not between 0 and 1000) then
       perform app.refuse('bad_value');
     end if;
     -- a comparison with a NULL (TBD) side is NULL: not refused (the sum only when all four are known). The review: one
@@ -7097,6 +7159,17 @@ create or replace function app.rota_cohorts_guard() returns trigger
        or new.diet_veg > new.trainees or new.diet_gf > new.trainees
        or new.diet_veg + new.diet_gf - new.diet_both > new.trainees then
       perform app.refuse('rota_diets_exceed');
+    end if;
+    -- v23: the staff's diets, by the same rule against the staff
+    if new.staff_diet_both > new.staff_diet_veg or new.staff_diet_both > new.staff_diet_gf
+       or new.staff_diet_veg > new.staff or new.staff_diet_gf > new.staff
+       or new.staff_diet_veg + new.staff_diet_gf - new.staff_diet_both > new.staff then
+      perform app.refuse('rota_staff_diets_exceed');
+    end if;
+    -- v23: lodging — each above the staff can never fit, whatever the other turns out to be
+    if new.staff_lodge_m > new.staff or new.staff_lodge_f > new.staff
+       or new.staff_lodge_m + new.staff_lodge_f > new.staff then
+      perform app.refuse('rota_lodging_exceed');
     end if;
     new.sort := coalesce(new.sort, 0);
     -- v19: «יכול להסיע» true or false (a null is bad_value, before the NOT NULL)
@@ -7251,6 +7324,9 @@ create or replace function app.rota_prep_guard() returns trigger
     if new.kind is null or new.kind not in ('task', 'item') then perform app.refuse('bad_value'); end if;
     new.qty := app.rota_no_contact(app.clean_line(new.qty, 40));
     if new.kind = 'task' then new.qty := null; end if;
+    -- v23: a cohort is a task's only (an item keeps none: the shopping list is the edition's); one not the edition's is
+    -- the foreign key's (`stale`)
+    if new.kind = 'item' then new.cohort_id := null; end if;
     new.done := coalesce(new.done, false);
     new.sort := coalesce(new.sort, 0);
     return new;
@@ -7347,7 +7423,9 @@ create policy rota_cohort_contacts_read on public.rota_cohort_contacts for selec
 -- Everything the «תורנויות» screens and pages read, in one round trip, as the
 -- caller's RLS allows (invoker, like load_kk) — never a phone (their own tables,
 -- not read here). v20: a cohort's trainees, diet numbers and staff contact's
--- name; `cohortDuties`, the duties each cohort helps in; a staff shift's kind gone. NULL for an edition the caller cannot see. The orders are the
+-- name; `cohortDuties`, the duties each cohort helps in; a staff shift's kind gone.
+-- v23: a cohort's staff numbers (lodging among them); a preparation's cohort, never
+-- a group. NULL for an edition the caller cannot see. The orders are the
 -- contract's (cohorts by sort and letter, compared by code point as JavaScript
 -- compares strings; groups by cohort and number; …), so DemoRota gives the same.
 create or replace function public.load_rota(p_edition bigint) returns jsonb
@@ -7356,6 +7434,8 @@ create or replace function public.load_rota(p_edition bigint) returns jsonb
     select jsonb_build_object(
       'cohorts', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'edition_id', c.edition_id, 'letter', c.letter, 'name', c.name,
                                                                'trainees', c.trainees, 'diet_veg', c.diet_veg, 'diet_gf', c.diet_gf, 'diet_both', c.diet_both,
+                                                               'staff', c.staff, 'staff_diet_veg', c.staff_diet_veg, 'staff_diet_gf', c.staff_diet_gf,
+                                                               'staff_diet_both', c.staff_diet_both, 'staff_lodge_m', c.staff_lodge_m, 'staff_lodge_f', c.staff_lodge_f,
                                                                'contact_name', c.contact_name, 'sort', c.sort, 'can_drive', c.can_drive)
                                                 order by c.sort, c.letter collate "C", c.id)
                              from public.rota_cohorts c where c.edition_id = p_edition), '[]'::jsonb),
@@ -7378,7 +7458,7 @@ create or replace function public.load_rota(p_edition bigint) returns jsonb
                                                              'end_min', s.end_min, 'member_id', s.member_id, 'name', s.name, 'cohort_id', s.cohort_id,
                                                              'note', s.note) order by s.day, s.start_min, s.id)
                            from public.rota_staff_shifts s where s.edition_id = p_edition), '[]'::jsonb),
-      'prep', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'edition_id', t.edition_id, 'text', t.text, 'group_id', t.group_id,
+      'prep', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'edition_id', t.edition_id, 'text', t.text, 'cohort_id', t.cohort_id,
                                                             'done', t.done, 'sort', t.sort, 'kind', t.kind, 'qty', t.qty) order by t.sort, t.id)
                           from public.rota_prep_tasks t where t.edition_id = p_edition), '[]'::jsonb)
     )
@@ -7460,8 +7540,8 @@ create or replace function public.set_rota_contact(p_kind text, p_id bigint, p_p
 -- v20: «חלוקה לקבוצות» — a cohort's groups replaced by new ones, numbered 1…n with
 -- these sizes (the screen's «הצעה»: as equal as possible, src/domain/rota.ts
 -- splitSizes), in ONE call and one transaction: the cohort's groups are deleted
--- first (their assignments and heads' phones with them; their Saturday-night
--- tasks keep their text, without a group — as deleting a group does). Invoker:
+-- first (their assignments and heads' phones with them; v23: the cohort's
+-- Saturday-night tasks are the cohort's, and stay as they are). Invoker:
 -- every row goes through the caller's RLS and the tables' guards, as a direct
 -- write would — so no Advisor warning, and the refusals are the guards' own. In
 -- this order: no sizes, more than 99, a size missing or outside 0–200 `bad_value`;
@@ -7751,8 +7831,10 @@ grant execute on function public.start_edition_preview(boolean) to authenticated
 -- guards, as a direct write).
 grant select, delete on public.rota_cohorts, public.rota_presence, public.rota_groups, public.rota_duties,
                         public.rota_assignments, public.rota_staff_shifts, public.rota_prep_tasks to authenticated;
-grant insert (edition_id, letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name, sort, can_drive),
-      update (letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name, sort, can_drive) on public.rota_cohorts to authenticated;   -- v20: the numbers, the contact's name
+grant insert (edition_id, letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name, sort, can_drive,
+              staff, staff_diet_veg, staff_diet_gf, staff_diet_both, staff_lodge_m, staff_lodge_f),
+      update (letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name, sort, can_drive,
+              staff, staff_diet_veg, staff_diet_gf, staff_diet_both, staff_lodge_m, staff_lodge_f) on public.rota_cohorts to authenticated;   -- v20: the numbers, the contact's name; v23: the staff's
 grant select, insert (edition_id, cohort_id, duty_id), delete on public.rota_cohort_duties to authenticated;                   -- v20: never updated
 grant insert (edition_id, cohort_id, day, shift) on public.rota_presence to authenticated;
 grant insert (edition_id, cohort_id, number, size, head_name), update (cohort_id, number, size, head_name) on public.rota_groups to authenticated;
@@ -7761,8 +7843,8 @@ grant insert (edition_id, name, description, need_morning, need_afternoon, need_
 grant insert (edition_id, day, shift, duty_id, group_id, source), update (day, shift, duty_id, group_id) on public.rota_assignments to authenticated;
 grant insert (edition_id, day, start_min, end_min, member_id, name, cohort_id, note),
       update (day, start_min, end_min, member_id, name, cohort_id, note) on public.rota_staff_shifts to authenticated;   -- v20: no kind
-grant insert (edition_id, text, group_id, done, sort, kind, qty),
-      update (text, group_id, done, sort, kind, qty) on public.rota_prep_tasks to authenticated;               -- v19: tasks and items
+grant insert (edition_id, text, cohort_id, done, sort, kind, qty),
+      update (text, cohort_id, done, sort, kind, qty) on public.rota_prep_tasks to authenticated;               -- v19: tasks and items; v23: a task's cohort
 grant select on public.rota_group_contacts, public.rota_cohort_contacts to authenticated;
 grant execute on function app.may_write_rota(bigint) to authenticated;
 grant execute on function app.may_see_rota_contacts(bigint) to authenticated;

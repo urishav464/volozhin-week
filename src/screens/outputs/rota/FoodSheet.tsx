@@ -1,9 +1,11 @@
 // «כמויות אוכל» on /print/rota (v20, the owner's «כמויות של אוכל לכל יום בקמפוס»): a row per day × meal — the grid's
 // fixed rows whose label is a meal's — with the cohorts marked on campus in the shift the meal starts in, their trainees
 // and the four diet columns (mealsTable, src/exports/rota.ts), then each cohort's own numbers (foodTable). The cohorts
-// page («קבוצות ומכינות») draws the same meals table under the cohorts; the xlsx has both as sheets.
-// Trainees only: the staff and guests are not counted; a cohort whose trainees are TBD makes every sum it is part of TBD,
-// and one not marked on campus at all makes every meal TBD.
+// page («מכינות») draws the same meals table under the cohorts; the xlsx has both as sheets.
+// v23 (the owner's «צוות שיש פה … גם הוא צריך להספר בכמויות»): beside the trainees, the cohorts' own staff and Ein
+// Prat's staff on shift during the meal — a suggestion («הצעה»), their diets unknown and so counted as regular —, the
+// total, and the diets of the total; per cohort its trainees and its staff. A cohort whose number is TBD makes every sum
+// it is part of TBD, and one not marked on campus at all makes every meal TBD. «לינה» (LodgingSheet) is its own page.
 import type { RotaData } from "../../../data/rota";
 import type { Week } from "../../../domain/types";
 import { foodTable, mealsTable } from "../../../exports/rota";
@@ -17,7 +19,11 @@ export function foodTables(week: Pick<Week, "edition" | "rows">, data: RotaData)
 
 /** How the meals are counted — said on the screen beside the table (the cohorts page and the print view). */
 export const MEALS_HINT =
-  "הארוחות הן השורות הקבועות בלו״ז ששמן «ארוחת…». בכל ארוחה נספרות המכינות שסומנו בקמפוס במשמרת שבה היא מתחילה. «בלבד» — בלי מי שגם וגם: הם נספרים פעם אחת, בעמודה «גם וגם».";
+  "הארוחות הן השורות הקבועות בלו״ז ששמן «ארוחת…». בכל ארוחה נספרות המכינות שסומנו בקמפוס במשמרת שבה היא מתחילה — החניכים והצוות שלהן. «צוות עין פרת» הוא הצעה: מי שבמשמרת צוות בשעת הארוחה, כל שם פעם אחת; התזונה שלהם לא ידועה, ולכן הם נספרים ב«רגיל». «בלבד» — בלי מי שגם וגם: הם נספרים פעם אחת, בעמודה «גם וגם».";
+
+/** v23: how the lodging is counted — said beside its table. */
+export const LODGING_HINT =
+  "לכל לילה: המכינות שסומנו בקמפוס במשמרת הלילה, ומהצוות שלהן כמה גברים וכמה נשים צריכים מקום לישון. צוות עין פרת לא נספר כאן — יש לו מקום משלו.";
 
 export function FoodSheet({ week, data }: { week: Week; data: RotaData }) {
   const [meals, cohorts] = foodTables(week, data);

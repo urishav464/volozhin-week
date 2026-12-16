@@ -6,6 +6,7 @@ import { EMPTY_ROTA, type RotaData } from "../../../data/rota";
 import { splitSizes } from "../../../domain/rota";
 import {
   codesText, cohortDutyNames, cohortNumbersText, dietSplitText, DUTY_ORDER_HINT, dutyHelpers, groupsLossText, newDutyTargets, sameIds, sizesAgainstTrainees, splitPreviewText, splitProblem,
+  staffNumbersText,
 } from "./cohorts";
 
 const cohort = (id: number, letter: string, sort: number, extra: Partial<RotaData["cohorts"][number]> = {}) => ({
@@ -35,13 +36,22 @@ function rota(): RotaData {
       { id: 3, edition_id: 1, day: 1, shift: 0, duty_id: 7, group_id: 21, source: "hand" },
     ],
     prep: [
-      { id: 1, edition_id: 1, text: "משימה לדוגמה", group_id: 13, done: false, sort: 1 },
-      { id: 2, edition_id: 1, text: "משימה לדוגמה ב", group_id: null, done: false, sort: 2 },
+      { id: 1, edition_id: 1, text: "משימה לדוגמה", cohort_id: 1, done: false, sort: 1 },
+      { id: 2, edition_id: 1, text: "משימה לדוגמה ב", cohort_id: null, done: false, sort: 2 },
     ],
   };
 }
 
 describe("a cohort's line", () => {
+  it("v23: its staff — how many, their diets, who needs lodging — TBD where not typed, «צוות המכינה: TBD» alone while none is", () => {
+    const all = { staff: 4, staff_diet_veg: 1, staff_diet_gf: 0, staff_diet_both: 0, staff_lodge_m: 2, staff_lodge_f: 1 };
+    expect(staffNumbersText(all)).toBe("צוות המכינה: 4 · צמחוני/טבעוני 1 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 2, נשים 1");
+    expect(staffNumbersText({})).toBe("צוות המכינה: TBD"); // a row from before v23
+    expect(staffNumbersText({ ...all, staff_diet_veg: null, staff_diet_gf: null, staff_diet_both: null, staff_lodge_f: null })).toBe("צוות המכינה: 4 · תזונה: TBD · לינה: גברים 2, נשים TBD");
+    // the review: staff 0 means 0 — the other five are known to be 0 (the guard allows nothing else)
+    expect(staffNumbersText({ staff: 0 })).toBe("צוות המכינה: 0 · צמחוני/טבעוני 0 · ללא גלוטן 0 · מהם גם וגם 0 · לינה: גברים 0, נשים 0");
+  });
+
   it("its trainees and three diet numbers, TBD where not typed — «תזונה: TBD» when none of the three is", () => {
     expect(cohortNumbersText({ trainees: 48, diet_veg: 5, diet_gf: 2, diet_both: 1 })).toBe("48 חניכים · צמחוני/טבעוני 5 · ללא גלוטן 2 · מהם גם וגם 1");
     expect(cohortNumbersText({ trainees: null, diet_veg: null, diet_gf: null, diet_both: null })).toBe("חניכים: TBD · תזונה: TBD");
@@ -61,14 +71,14 @@ describe("a cohort's line", () => {
 });
 
 describe("what deleting a cohort's groups takes with it", () => {
-  it("names the groups by code, counts their assignments and tasks, and says the heads go", () => {
-    expect(groupsLossText(rota(), 1)).toBe("3 הקבוצות שלה (א1–א3) יימחקו, ואיתן 2 השיבוצים שלהן, השמות והטלפונים של ראשי הקבוצות; משימת מוצ״ש אחת שלהן תישאר בלי קבוצה");
+  it("names the groups by code, counts their assignments, and says the heads go — v23: never the cohort's Saturday-night tasks", () => {
+    expect(groupsLossText(rota(), 1)).toBe("3 הקבוצות שלה (א1–א3) יימחקו, ואיתן 2 השיבוצים שלהן, השמות והטלפונים של ראשי הקבוצות");
     expect(groupsLossText(rota(), 2)).toBe("הקבוצה שלה (ב2) תימחק, ואיתה השיבוץ שלה, השם והטלפון של ראש/ת הקבוצה");
     expect(groupsLossText(rota(), 3)).toBe(""); // no groups: nothing goes
     const more = rota();
-    more.prep.push({ id: 3, edition_id: 1, text: "משימה לדוגמה ג", group_id: 11, done: true, sort: 3 });
+    more.prep.push({ id: 3, edition_id: 1, text: "משימה לדוגמה ג", cohort_id: 1, done: true, sort: 3 });
     more.assignments = [];
-    expect(groupsLossText(more, 1)).toBe("3 הקבוצות שלה (א1–א3) יימחקו, ואיתן השמות והטלפונים של ראשי הקבוצות; 2 משימות מוצ״ש שלהן יישארו בלי קבוצה");
+    expect(groupsLossText(more, 1)).toBe("3 הקבוצות שלה (א1–א3) יימחקו, ואיתן השמות והטלפונים של ראשי הקבוצות"); // the tasks are the cohort's, and stay
   });
 
   it("writes a run from 1 as a range, anything else as a list", () => {

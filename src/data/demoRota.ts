@@ -9,6 +9,8 @@
 // v20: the duties a cohort helps in (`rota.cohortDuties`; the last one of a cohort with groups is kept: in_use), a
 // group only in a cohort that helps (cohort_not_helping), «חלוקה לקבוצות» as one step (rota_split_cohort), and a
 // cohort's staff contact's phone (`rotaCohortContacts`, the heads' phones' rule).
+// v23: a cohort's staff numbers (checkStaffCounts, after the trainees' rule), and a Saturday-night task is a cohort's
+// (`cohort_id`: an item's always null; the cohort deleted leaves it without one).
 // The demo's cohorts, groups and heads are synthetic and say «לדוגמה» (seedDemoRota); its phones are «טלפון לדוגמה».
 import { nameKey } from "../domain/nameKey";
 import { rotaShiftActive, rotaSlots } from "../domain/rota";
@@ -17,12 +19,12 @@ import type { Edition } from "../domain/types";
 import { CommandError } from "./commands";
 import type { Actor, Engine, PoolShared, RotaStore } from "./engine";
 import {
-  checkCohortCounts, cleanCohortFields, cleanCohortName, cleanContactName, cleanCount, cleanDay, cleanDescription, cleanDutyIds, cleanDutyName, cleanFlag,
+  checkCohortCounts, checkStaffCounts, cleanCohortFields, cleanCohortName, cleanContactName, cleanCount, cleanDay, cleanDescription, cleanDutyIds, cleanDutyName, cleanFlag,
   cleanGroupNumber, cleanGroupSize, cleanHeadName, cleanHeadPhone, cleanLetter, cleanMinPeople, cleanNeed, cleanNote, cleanPrepKind, cleanPrepRows, cleanPrepText,
   cleanQty, cleanShift, cleanShifts, cleanSplitSizes, cleanStaffTimes, cleanStaffWho, type CohortPatch, type DutyPatch, type GroupPatch, LAST_YEAR_DUTIES,
   type NewAssignment, type NewCohort, type NewDuty, type NewGroup, type NewPrepRow, type NewStaffShift, type PrepKind, type PrepPatch, type PresenceScope,
   type RotaCohort, type RotaContactRow, type RotaContactTarget, type RotaData, type RotaDuty, type RotaGroup, type RotaPort, type RotaPrepTask,
-  type RotaShiftsSetting, type RotaStaffShift, type StaffPatch,
+  type RotaShiftsSetting, type RotaStaffShift, STAFF_NUMBERS, staffCountsOf, type StaffPatch,
 } from "./rota";
 import type { MemberRow } from "./settings";
 import { isLogisticsRole } from "./types";
@@ -56,7 +58,8 @@ function ordered(t: RotaStore, editionId: number): RotaData {
     // v19: the flag and the quantity always sent (a row the demo made before them reads as the columns' defaults)
     cohorts: mine(t.cohorts)
       .sort((a, b) => a.sort - b.sort || cmp(a.letter, b.letter) || a.id - b.id)
-      .map((c) => ({ ...c, can_drive: c.can_drive === true })),
+      // v23: the staff's six always sent (a row the demo made before them reads as TBD)
+      .map((c) => ({ ...c, ...staffCountsOf(c), can_drive: c.can_drive === true })),
     // v20: the duties each cohort helps in, by cohort and duty
     cohortDuties: mine(t.cohortDuties ?? [])
       .sort((a, b) => a.cohort_id - b.cohort_id || a.duty_id - b.duty_id)
@@ -70,7 +73,7 @@ function ordered(t: RotaStore, editionId: number): RotaData {
     staff: mine(t.staff).sort((a, b) => a.day - b.day || a.start_min - b.start_min || a.id - b.id),
     prep: mine(t.prep)
       .sort((a, b) => a.sort - b.sort || a.id - b.id)
-      .map((p) => ({ ...p, kind: p.kind === "item" ? ("item" as const) : ("task" as const), qty: p.kind === "item" ? (p.qty ?? null) : null })),
+      .map((p) => ({ ...p, cohort_id: p.kind === "item" ? null : (p.cohort_id ?? null), kind: p.kind === "item" ? ("item" as const) : ("task" as const), qty: p.kind === "item" ? (p.qty ?? null) : null })),
   });
 }
 
@@ -158,10 +161,11 @@ export class DemoRota implements RotaPort {
     if (patch.letter !== undefined) p.letter = cleanLetter(patch.letter);
     if (patch.name !== undefined) p.name = cleanCohortName(patch.name);
     if (patch.contact_name !== undefined) p.contact_name = cleanContactName(patch.contact_name);
-    for (const k of ["trainees", "diet_veg", "diet_gf", "diet_both"] as const) if (patch[k] !== undefined) p[k] = cleanCount(patch[k]);
+    for (const k of ["trainees", "diet_veg", "diet_gf", "diet_both", ...STAFF_NUMBERS] as const) if (patch[k] !== undefined) p[k] = cleanCount(patch[k]);
     const c = this.row(this.t.cohorts, id);
-    // v20: the rule between the four numbers, on the row as it would be (the guard sees NEW)
+    // v20: the rule between the four numbers, on the row as it would be (the guard sees NEW); v23: then the staff's
     checkCohortCounts({ trainees: c.trainees, diet_veg: c.diet_veg, diet_gf: c.diet_gf, diet_both: c.diet_both, ...p } as Parameters<typeof checkCohortCounts>[0]);
+    checkStaffCounts(staffCountsOf({ ...c, ...p }));
     if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
     if (patch.can_drive !== undefined) p.can_drive = cleanFlag(patch.can_drive);
     if (p.letter !== undefined && this.t.cohorts.some((x) => x.id !== id && x.edition_id === c.edition_id && x.letter === p.letter)) fail("rota_letter_taken");
@@ -179,6 +183,7 @@ export class DemoRota implements RotaPort {
     t.staff = t.staff.filter((x) => x.cohort_id !== c.id); // a cohort's staff shift goes with it (cascade)
     t.cohortDuties = (t.cohortDuties ?? []).filter((x) => x.cohort_id !== c.id); // v20: cascade
     delete this.s.shared.rotaCohortContacts[c.id]; // v20: rota_cohort_contacts, cascade
+    for (const task of t.prep) if (task.cohort_id === c.id) task.cohort_id = null; // v23: on delete set null (cohort_id)
     this.done();
   }
 
@@ -214,7 +219,6 @@ export class DemoRota implements RotaPort {
     t.groups = t.groups.filter((g) => !old.has(g.id));
     t.assignments = t.assignments.filter((a) => !old.has(a.group_id)); // cascade
     for (const id of old) delete this.s.shared.rotaContacts[id]; // rota_group_contacts: cascade
-    for (const task of t.prep) if (task.group_id != null && old.has(task.group_id)) task.group_id = null; // on delete set null (group_id)
     let id = Math.max(nextId(t.groups), ...[...old].map((x) => x + 1));
     const made: RotaGroup[] = v.map((size, i) => ({ id: id++, edition_id: editionId, cohort_id: cohortId, number: i + 1, size, head_name: null }));
     t.groups.push(...made);
@@ -276,7 +280,6 @@ export class DemoRota implements RotaPort {
     t.groups = t.groups.filter((x) => x.id !== g.id);
     t.assignments = t.assignments.filter((a) => a.group_id !== g.id); // cascade
     delete this.s.shared.rotaContacts[g.id]; // rota_group_contacts: cascade
-    for (const task of t.prep) if (task.group_id === g.id) task.group_id = null; // on delete set null (group_id)
     this.done();
   }
 
@@ -443,14 +446,17 @@ export class DemoRota implements RotaPort {
 
   // ------------------------------------------------------------------ preparations
 
-  async addPrepTasks(editionId: number, items: NewPrepRow[], kind: PrepKind = "task"): Promise<void> {
+  async addPrepTasks(editionId: number, items: NewPrepRow[], kind: PrepKind = "task", cohortId: number | null = null): Promise<void> {
     const vs = cleanPrepRows(items, kind);
     if (vs.length === 0) return;
     this.writable(editionId);
+    // v23: the guard clears an item's cohort; a task's must be the edition's (the foreign key: stale)
+    const cohort = kind === "task" ? cohortId : null;
+    if (cohort != null) this.parent(this.t.cohorts, cohort, editionId);
     // the edition's last, whatever its kind: the two lists share the numbering
     const last = this.t.prep.filter((x) => x.edition_id === editionId).reduce((m, x) => Math.max(m, x.sort), 0);
     let id = nextId(this.t.prep);
-    vs.forEach((v, i) => this.t.prep.push({ id: id++, edition_id: editionId, text: v.text, group_id: null, done: false, sort: last + 1 + i, kind: v.kind, qty: v.qty }));
+    vs.forEach((v, i) => this.t.prep.push({ id: id++, edition_id: editionId, text: v.text, cohort_id: cohort, done: false, sort: last + 1 + i, kind: v.kind, qty: v.qty }));
     this.done();
   }
 
@@ -462,11 +468,13 @@ export class DemoRota implements RotaPort {
     if (patch.qty !== undefined) p.qty = cleanQty(patch.qty);
     if (patch.done !== undefined) p.done = cleanBool(patch.done);
     if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
-    if (patch.group_id !== undefined) p.group_id = patch.group_id;
+    if (patch.cohort_id !== undefined) p.cohort_id = patch.cohort_id;
     const r = this.row(this.t.prep, id);
-    if (p.group_id != null) this.parent(this.t.groups, p.group_id, r.edition_id);
+    // v23: the guard clears an item's cohort before the foreign key looks at it
+    if (p.cohort_id != null && (p.kind ?? r.kind ?? "task") === "task") this.parent(this.t.cohorts, p.cohort_id, r.edition_id);
     Object.assign(r, p);
     if ((r.kind ?? "task") === "task") r.qty = null;
+    else r.cohort_id = null;
     this.done();
   }
 
@@ -535,7 +543,9 @@ export class DemoRota implements RotaPort {
  * (the drivers' placeholder — never digits; never through cleanHeadPhone, which wants six), «א» and «ב» on campus all
  * week and «נ» on Monday and Tuesday only, last year's four duties — «א» and «ב» help in all four, «נ» (v20) only in
  * «בית מדרש» —, a few staff shifts and preparations, and NO assignments, so the demo opens on «הצעה הוגנת». The staff
- * member is a team member's id and name (the demo's logistics member). Synthetic only: no real name, phone or place.
+ * member is a team member's id and name (the demo's logistics member). v23: each cohort's staff (how many, their diets,
+ * who needs lodging) and the preparations by cohort — two of «א», one of «ב», one with no cohort yet. Synthetic only: no
+ * real name, phone or place.
  */
 export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: Pick<MemberRow, "id" | "display_name"> | null): void {
   const t = shared.rota;
@@ -547,6 +557,12 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
     ["ב", 6, 3, 1, 0],
     ["נ", 5, 4, 3, 1],
   ];
+  // v23: each cohort's staff — how many, «צמחוני/טבעוני», «ללא גלוטן», «מהם גם וגם», men and women who need lodging
+  const staffOf: Record<string, [number, number, number, number, number, number]> = {
+    א: [4, 1, 0, 0, 2, 1],
+    ב: [3, 0, 1, 0, 1, 1],
+    נ: [2, 0, 0, 0, 0, 2],
+  };
   const sizes = [8, 7, 9, 6, 10, 8, 7, 9, 8, 6, 10, 7, 9, 8, 6, 7, 10];
   let n = 0;
   const slots = rotaSlots(edition);
@@ -562,6 +578,8 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
     const cohort: RotaCohort = {
       id: nextId(t.cohorts), edition_id: edition.id, letter, name: `מכינה לדוגמה ${letter}`, trainees: mine.reduce((a, b) => a + b, 0),
       diet_veg: veg, diet_gf: gf, diet_both: both, contact_name: `איש/אשת קשר לדוגמה ${letter}`, sort: i + 1, can_drive: false,
+      staff: staffOf[letter][0], staff_diet_veg: staffOf[letter][1], staff_diet_gf: staffOf[letter][2], staff_diet_both: staffOf[letter][3],
+      staff_lodge_m: staffOf[letter][4], staff_lodge_f: staffOf[letter][5],
     };
     t.cohorts.push(cohort);
     shared.rotaCohortContacts[cohort.id] = "טלפון לדוגמה";
@@ -583,7 +601,10 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
   if (staffMember) staff(0, 510, 870, { member_id: staffMember.id, name: staffMember.display_name, cohort_id: null }, null);
   staff(0, 870, 1350, { member_id: null, name: "איש/אשת צוות לדוגמה", cohort_id: null }, "הקפצת מרצה (לדוגמה)");
   staff(1, 1350, 1830, { member_id: null, name: null, cohort_id: nun.id }, null);
+  // v23: the tasks by cohort — «א» two, «ב» one, the last with no cohort yet
+  const ofLetter = (l: string) => t.cohorts.find((c) => c.edition_id === edition.id && c.letter === l)!.id;
+  const owners = [ofLetter("א"), ofLetter("א"), ofLetter("ב"), null];
   for (let i = 1; i <= 4; i++) {
-    t.prep.push({ id: nextId(t.prep), edition_id: edition.id, text: `משימת הכנה לדוגמה ${i}`, group_id: null, done: false, sort: i, kind: "task", qty: null });
+    t.prep.push({ id: nextId(t.prep), edition_id: edition.id, text: `משימת הכנה לדוגמה ${i}`, cohort_id: owners[i - 1], done: false, sort: i, kind: "task", qty: null });
   }
 }

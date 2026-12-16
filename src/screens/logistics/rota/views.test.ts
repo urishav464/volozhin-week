@@ -29,10 +29,10 @@ function rota(): RotaData {
       { cohort_id: 2, duty_id: 7 },
     ],
     prep: [
-      { id: 1, edition_id: 1, text: "משימה לדוגמה א", group_id: null, done: true, sort: 1 },
-      { id: 2, edition_id: 1, text: "פריט לדוגמה 1", group_id: null, done: false, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
-      { id: 3, edition_id: 1, text: "משימה לדוגמה ב", group_id: null, done: false, sort: 3, kind: "task", qty: null },
-      { id: 4, edition_id: 1, text: "פריט לדוגמה 2", group_id: null, done: true, sort: 4, kind: "item", qty: null },
+      { id: 1, edition_id: 1, text: "משימה לדוגמה א", cohort_id: null, done: true, sort: 1 },
+      { id: 2, edition_id: 1, text: "פריט לדוגמה 1", cohort_id: null, done: false, sort: 2, kind: "item", qty: "2 (לדוגמה)" },
+      { id: 3, edition_id: 1, text: "משימה לדוגמה ב", cohort_id: null, done: false, sort: 3, kind: "task", qty: null },
+      { id: 4, edition_id: 1, text: "פריט לדוגמה 2", cohort_id: null, done: true, sort: 4, kind: "item", qty: null },
     ],
   };
 }

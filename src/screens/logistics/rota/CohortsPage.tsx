@@ -5,19 +5,22 @@
 // in — a new cohort every duty; none left while it has groups deletes them behind a Confirm —, and v19's «הצוות שלה
 // יכול להסיע»), the meals they make («כמויות אוכל»: a day × meal, the cohorts on campus then — mealsTable), and when
 // each is on campus (cohort × day × shift; no mark = not marked, never assumed — «כל השבוע», «כל היום»). A phone is
-// personal data: no column, no line and no field for it but those.
+// personal data: no column, no line and no field for it but those. v23: «צוות המכינה» in the form — how many staff
+// come, their three diet numbers, the men and the women who need lodging (checked in the guard's words: checkStaffCounts)
+// —, on the cohort's line; the meals count them beside the trainees and Ein Prat's staff on shift («הצעה»), and «לינה»
+// is a night × cohort table (lodgingTable).
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
-import { cleanCohortFields, cleanCohortName, cleanHeadPhone, cleanLetter, isCohortContact, type PresenceScope, type RotaCohort, type RotaDuty } from "../../../data/rota";
+import { cleanCohortFields, cleanCohortName, cleanHeadPhone, cleanLetter, isCohortContact, type PresenceScope, type RotaCohort, type RotaDuty, STAFF_NUMBERS, type StaffNumber } from "../../../data/rota";
 import { canDrive, cohortDutyIds, cohortHelps, ROTA_DAYS, rotaShiftActive, rotaShiftsOf, SHIFTS } from "../../../domain/rota";
 import { DAY_NAMES } from "../../../domain/time";
 import { errorMessage } from "../../../errors";
-import { cohortsInOrder, dutiesInOrder, mealsTable } from "../../../exports/rota";
-import { MEALS_HINT } from "../../outputs/rota/FoodSheet";
+import { cohortsInOrder, dutiesInOrder, lodgingTable, mealsTable } from "../../../exports/rota";
+import { LODGING_HINT, MEALS_HINT } from "../../outputs/rota/FoodSheet";
 import { TableView } from "../../outputs/rota/TableView";
 import { Badge, Button, Confirm, Field, Fold, INPUT, TABLE_HEAD, TABLE_ROW, TABLE_TH, useFocusBack } from "../../settings/kit";
 import { logisticsPath } from "../areas";
-import { cohortDutyNames, cohortNumbersText, dietSplitText, groupsLossText, sameIds } from "./cohorts";
+import { cohortDutyNames, cohortNumbersText, dietSplitText, groupsLossText, sameIds, staffNumbersText } from "./cohorts";
 import { formRefusal, intOrNull, LineActions, Part, Problem, type Refused, refusalOf, type RotaCtx } from "./parts";
 
 export function CohortsPage({ ctx }: { ctx: RotaCtx }) {
@@ -25,6 +28,7 @@ export function CohortsPage({ ctx }: { ctx: RotaCtx }) {
     <div className="space-y-4">
       <Cohorts ctx={ctx} />
       <Food ctx={ctx} />
+      <Lodging ctx={ctx} />
       <Presence ctx={ctx} />
     </div>
   );
@@ -103,6 +107,9 @@ function Cohorts({ ctx }: { ctx: RotaCtx }) {
                 <p data-cohort-numbers className="text-sm">
                   {cohortNumbersText(c)} · {mine.length === 1 ? "קבוצה אחת" : mine.length === 0 ? "בלי קבוצות" : `${mine.length} קבוצות`}
                 </p>
+                <p data-cohort-staff className="text-sm">
+                  {staffNumbersText(c)}
+                </p>
                 {helpsIn.length > 0 && (
                   <p data-cohort-duties className="text-sm text-ink-soft">
                     עוזרת ב: {helpsIn.join(", ")}
@@ -126,7 +133,10 @@ function Cohorts({ ctx }: { ctx: RotaCtx }) {
                     <Confirm
                       text={
                         <>
-                          למחוק את המכינה <b>{c.name}</b>? {mine.length > 0 ? "יש לה קבוצות: קודם מוחקים אותן." : "גם מתי היא בקמפוס, באילו תורנויות היא עוזרת והטלפון של איש/אשת הקשר יימחקו."}
+                          למחוק את המכינה <b>{c.name}</b>?{" "}
+                          {mine.length > 0
+                            ? "יש לה קבוצות: קודם מוחקים אותן."
+                            : `גם מתי היא בקמפוס, באילו תורנויות היא עוזרת והטלפון של איש/אשת הקשר יימחקו.${data.prep.some((t) => t.cohort_id === c.id) ? " משימות מוצ״ש שלה יישארו, בלי מכינה." : ""}`}
                         </>
                       }
                       confirm="מחיקה"
@@ -185,8 +195,8 @@ function Cohorts({ ctx }: { ctx: RotaCtx }) {
   );
 }
 
-/** What the cohort form saves (v20): its fields, the four numbers (null = TBD), the contact's name, and the duties it helps in. */
-interface CohortValues {
+/** What the cohort form saves (v20): its fields, the four numbers (null = TBD), the contact's name, and the duties it helps in; v23 the staff's six numbers. */
+type CohortValues = {
   letter: string;
   name: string;
   trainees: number | null;
@@ -196,7 +206,17 @@ interface CohortValues {
   contact_name: string | null;
   can_drive: boolean;
   duties: number[];
-}
+} & Record<StaffNumber, number | null>;
+
+/** v23: the «צוות המכינה» fields' labels — each its own words, so none is read as a trainees' field. */
+const STAFF_LABELS: Record<StaffNumber, string> = {
+  staff: "צוות שמגיע",
+  staff_diet_veg: "צמחוני/טבעוני (צוות)",
+  staff_diet_gf: "ללא גלוטן (צוות)",
+  staff_diet_both: "מהם גם וגם (צוות)",
+  staff_lodge_m: "גברים שצריכים לינה",
+  staff_lodge_f: "נשים שצריכות לינה",
+};
 
 const COHORT_WORDS = {
   bad_value: "אחד הערכים לא תקין: אות בלי ספרות ורווחים, ומספרים שלמים מ-0 עד 1000 (או ריק, אם עוד לא ידוע).",
@@ -228,8 +248,10 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
   const [name, setName] = useState(initial?.name ?? "");
   const [drives, setDrives] = useState(initial ? canDrive(initial) : false);
   const text = (n: number | null | undefined) => (n == null ? "" : String(n));
-  const [counts, setCounts] = useState({
+  const [counts, setCounts] = useState<Record<"trainees" | "diet_veg" | "diet_gf" | "diet_both" | StaffNumber, string>>({
     trainees: text(initial?.trainees), diet_veg: text(initial?.diet_veg), diet_gf: text(initial?.diet_gf), diet_both: text(initial?.diet_both),
+    staff: text(initial?.staff), staff_diet_veg: text(initial?.staff_diet_veg), staff_diet_gf: text(initial?.staff_diet_gf), staff_diet_both: text(initial?.staff_diet_both),
+    staff_lodge_m: text(initial?.staff_lodge_m), staff_lodge_f: text(initial?.staff_lodge_f),
   });
   const [contact, setContact] = useState(initial?.contact_name ?? "");
   const [helpsIn, setHelpsIn] = useState<number[]>([...dutyIds]);
@@ -258,8 +280,14 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
   }, [load]);
   const phoneReady = load != null && base !== undefined && !phoneFailed;
 
+  // the review: «צוות שמגיע» 0 — the five left empty are 0 too (the guard allows nothing else), so the database says so
+  const staffOf = (): Record<StaffNumber, number | null> => {
+    const none = intOrNull(counts.staff) === 0;
+    return Object.fromEntries(STAFF_NUMBERS.map((k) => [k, intOrNull(counts[k]) ?? (none ? 0 : null)])) as Record<StaffNumber, number | null>;
+  };
   const values = (): CohortValues => ({
     letter, name, trainees: intOrNull(counts.trainees), diet_veg: intOrNull(counts.diet_veg), diet_gf: intOrNull(counts.diet_gf), diet_both: intOrNull(counts.diet_both),
+    ...staffOf(),
     contact_name: contact.trim() || null, can_drive: drives, duties: duties.map((d) => d.id).filter((d) => helpsIn.includes(d)),
   });
   const changedPhone = (): string | undefined => (phoneReady && phone.trim() !== (base ?? "") ? phone : undefined);
@@ -283,6 +311,8 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
     send(false);
   };
   const live = dietSplitText({ trainees: intOrNull(counts.trainees), diet_veg: intOrNull(counts.diet_veg), diet_gf: intOrNull(counts.diet_gf), diet_both: intOrNull(counts.diet_both) });
+  // v23: the staff's meals, by the same rule
+  const staffLive = dietSplitText({ trainees: intOrNull(counts.staff), diet_veg: intOrNull(counts.staff_diet_veg), diet_gf: intOrNull(counts.staff_diet_gf), diet_both: intOrNull(counts.staff_diet_both) });
   const numberField = (key: keyof typeof counts, label: string) => (
     <Field id={`${id}-${key}`} label={label}>
       <input id={`${id}-${key}`} inputMode="numeric" value={counts[key]} onChange={(e) => setCounts({ ...counts, [key]: e.target.value })} maxLength={4} className={INPUT} />
@@ -311,6 +341,27 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
         {live && (
           <p data-diet-split className="text-sm">
             {live}
+          </p>
+        )}
+      </fieldset>
+      <fieldset className="min-w-0 space-y-1" data-cohort-staff-fields>
+        <legend className="mb-1 text-sm font-bold text-ink">צוות המכינה (לכמויות האוכל וללינה)</legend>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {numberField("staff", STAFF_LABELS.staff)}
+          {numberField("staff_diet_veg", STAFF_LABELS.staff_diet_veg)}
+          {numberField("staff_diet_gf", STAFF_LABELS.staff_diet_gf)}
+          {numberField("staff_diet_both", STAFF_LABELS.staff_diet_both)}
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {numberField("staff_lodge_m", STAFF_LABELS.staff_lodge_m)}
+          {numberField("staff_lodge_f", STAFF_LABELS.staff_lodge_f)}
+        </div>
+        <p className="text-xs text-ink-soft">
+          כמה אנשי צוות מגיעים עם המכינה, מה הם אוכלים, וכמה מהם צריכים מקום לישון. ריק = עוד לא ידוע (TBD); אם לא מגיע צוות, כותבים 0.
+        </p>
+        {staffLive && (
+          <p data-staff-diet-split className="text-sm">
+            {staffLive}
           </p>
         )}
       </fieldset>
@@ -391,13 +442,16 @@ function CohortForm({ title, initial, busy, duties, dutyIds, loss, phone: loadPh
 
 // ------------------------------------------------------------------ כמויות אוכל
 
-/** v20 «כמויות אוכל» under the cohorts: a day × meal, the cohorts on campus then, their trainees by diet (mealsTable). */
+/**
+ * v20 «כמויות אוכל» under the cohorts: a day × meal, the cohorts on campus then, their trainees by diet (mealsTable);
+ * v23 their staff and Ein Prat's staff on shift («הצעה») beside them, and the total by diet.
+ */
 function Food({ ctx }: { ctx: RotaCtx }) {
   const { week, data } = ctx;
   if (data.cohorts.length === 0) return null;
   const t = mealsTable(data, week.edition, week.rows);
   return (
-    <Part title="כמויות אוכל" aside="חניכים בלבד" data-rota-food="">
+    <Part title="כמויות אוכל" aside="חניכים וצוות" data-rota-food="">
       <p className="text-sm text-ink-soft">
         {MEALS_HINT}{" "}
         <Link to="/print/rota?view=food" className="font-bold text-navy underline">
@@ -411,6 +465,39 @@ function Food({ ctx }: { ctx: RotaCtx }) {
           {/* a phone: a card per meal makes a long page — folded, the count beside it; wider, the table itself */}
           <div className="md:hidden">
             <Fold title="לכל ארוחה" hint={`${t.rows.length} ארוחות`} size="sm">
+              <TableView table={t} keys={2} />
+            </Fold>
+          </div>
+          <div className="hidden md:block">
+            <TableView table={t} keys={2} />
+          </div>
+        </>
+      )}
+    </Part>
+  );
+}
+
+// ------------------------------------------------------------------ לינה
+
+/** v23 «לינה»: a night × cohort, the cohort's staff who need lodging — men and women — and each night's sums (lodgingTable). */
+function Lodging({ ctx }: { ctx: RotaCtx }) {
+  const { week, data } = ctx;
+  if (data.cohorts.length === 0) return null;
+  const t = lodgingTable(data, week.edition);
+  return (
+    <Part title="לינה" aside="צוות המכינות" data-rota-lodging="">
+      <p className="text-sm text-ink-soft">
+        {LODGING_HINT}{" "}
+        <Link to="/print/rota?view=lodging" className="font-bold text-navy underline">
+          להדפסה
+        </Link>
+      </p>
+      {t.rows.length === 0 ? (
+        <p className="text-sm text-ink-soft">בשבוע הזה אין לילות.</p>
+      ) : (
+        <>
+          <div className="md:hidden">
+            <Fold title="לכל לילה" hint={`${new Set(t.rows.map((r) => r[0])).size} לילות`} size="sm">
               <TableView table={t} keys={2} />
             </Fold>
           </div>

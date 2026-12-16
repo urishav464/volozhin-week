@@ -7,6 +7,9 @@
 // none has no groups: `cohort_not_helping`), a cohort split into groups in one call (`splitCohort`), and no «אחראי/ת
 // משמרת» (a staff shift has no kind).
 //
+// v23: a cohort's own staff («צוות המכינה»: how many, their three diet numbers, the men and the women who need lodging —
+// `checkStaffCounts`), and a Saturday-night task is a cohort's (`cohort_id`; v16–v22 gave it a group).
+//
 // Two implementations, as every port: SupabaseRota (src/data/supabaseRota.ts — direct writes under RLS with guard
 // triggers, the knowledge notes' way; the heads' phones through two functions) and DemoRota (src/data/demoRota.ts — in
 // memory, the same refusals). The edition's logistics team and its admins write; every member of the edition reads.
@@ -44,6 +47,18 @@ export interface RotaCohort {
   diet_both: number | null;
   /** v20 «איש/אשת קשר מהצוות (משבץ/ת)»: a name the whole team reads; null = not yet. Its phone is a RotaCohortContact. */
   contact_name: string | null;
+  /**
+   * v23 «צוות המכינה» — the owner's «צוות שמגיע — כמה, מבחינת אוכל, בנים בנות שזקוקים ללינה»: how many staff come with the
+   * cohort; their diets as the trainees' three numbers («מהם גם וגם» of both); the men and the women of them who need
+   * lodging. Absent or null = TBD. staff_diet_both ≤ each, veg + gf − both ≤ staff (`rota_staff_diets_exceed`); lodge_m,
+   * lodge_f and their sum ≤ staff (`rota_lodging_exceed`) — checkStaffCounts.
+   */
+  staff?: number | null;
+  staff_diet_veg?: number | null;
+  staff_diet_gf?: number | null;
+  staff_diet_both?: number | null;
+  staff_lodge_m?: number | null;
+  staff_lodge_f?: number | null;
   sort: number;
   /** v19 «הצוות שלה יכול להסיע»: absent = false — the transport board names it (no phone, no driver). */
   can_drive?: boolean;
@@ -125,7 +140,8 @@ export interface RotaPrepTask {
   id: number;
   edition_id: number;
   text: string;
-  group_id: number | null;
+  /** v23: the cohort whose task it is («מה על מכינת X לעשות במוצ"ש»); null = none yet, and always on an item. */
+  cohort_id: number | null;
   /** A task: done; an item: «נקנה». */
   done: boolean;
   sort: number;
@@ -174,8 +190,12 @@ export const isCohortContact = (c: RotaContactRow): c is RotaCohortContact => "c
 /** Whose phone `setContact` writes: a group's head, or a cohort's staff contact. */
 export type RotaContactTarget = { group: number } | { cohort: number };
 
-/** The cohort's own fields a form writes (v20: the numbers and the contact's name). */
-type CohortFields = "trainees" | "diet_veg" | "diet_gf" | "diet_both" | "contact_name" | "sort" | "can_drive";
+/** v23: the staff's six numbers («צוות המכינה»), in the columns' order. */
+export const STAFF_NUMBERS = ["staff", "staff_diet_veg", "staff_diet_gf", "staff_diet_both", "staff_lodge_m", "staff_lodge_f"] as const;
+export type StaffNumber = (typeof STAFF_NUMBERS)[number];
+
+/** The cohort's own fields a form writes (v20: the numbers and the contact's name; v23: the staff's numbers). */
+type CohortFields = "trainees" | "diet_veg" | "diet_gf" | "diet_both" | "contact_name" | "sort" | "can_drive" | StaffNumber;
 export type NewCohort = Pick<RotaCohort, "letter" | "name"> & Partial<Pick<RotaCohort, CohortFields>>;
 export type CohortPatch = Partial<Pick<RotaCohort, "letter" | "name" | CohortFields>>;
 export type NewGroup = Pick<RotaGroup, "cohort_id" | "number"> & Partial<Pick<RotaGroup, "size" | "head_name">>;
@@ -185,7 +205,7 @@ export type DutyPatch = Partial<Omit<RotaDuty, "id" | "edition_id">>;
 export type NewAssignment = Pick<RotaAssignment, "day" | "shift" | "duty_id" | "group_id">;
 export type NewStaffShift = Omit<RotaStaffShift, "id" | "edition_id">;
 export type StaffPatch = Partial<NewStaffShift>;
-export type PrepPatch = Partial<Pick<RotaPrepTask, "text" | "group_id" | "done" | "sort" | "kind" | "qty">>;
+export type PrepPatch = Partial<Pick<RotaPrepTask, "text" | "cohort_id" | "done" | "sort" | "kind" | "qty">>;
 /** Which presence cells a «כל השבוע» / «כל היום» / one cell button sets: a day and a shift narrow it. */
 export interface PresenceScope {
   day?: Day;
@@ -199,7 +219,7 @@ export interface RotaPort {
   /** v20: answers the new cohort's id (for its duties: setCohortDuties). */
   addCohort(editionId: number, c: NewCohort): Promise<number>;
   updateCohort(id: number, patch: CohortPatch): Promise<void>;
-  /** A cohort with groups → in_use. */
+  /** A cohort with groups → in_use. v23: its Saturday-night tasks stay, without a cohort. */
   deleteCohort(id: number): Promise<void>;
   /**
    * v20: the duties the cohort helps in, replaced by this set (duplicates ignored) — the missing rows inserted first,
@@ -209,7 +229,7 @@ export interface RotaPort {
   setCohortDuties(editionId: number, cohortId: number, dutyIds: number[]): Promise<void>;
   /**
    * v20 «חלוקה לקבוצות» (public.rota_split_cohort): the cohort's groups replaced — in one transaction — by groups 1…n
-   * of these sizes (their assignments and heads' phones go with the old ones; their tasks keep their text). The new
+   * of these sizes (their assignments and heads' phones go with the old ones; v23: the cohort's tasks stay). The new
    * groups, by number. No sizes, more than 99 or one outside 0–200 → bad_value; a cohort that helps in no duty →
    * cohort_not_helping.
    */
@@ -223,7 +243,7 @@ export interface RotaPort {
   /** v20: a cohort that helps in no duty → cohort_not_helping (also when a group is moved into one). */
   addGroup(editionId: number, g: NewGroup): Promise<void>;
   updateGroup(id: number, patch: GroupPatch): Promise<void>;
-  /** Its assignments and its head's phone go with it; its preparations keep their text, without a group. */
+  /** Its assignments and its head's phone go with it (v23: a preparation is a cohort's, never a group's). */
   deleteGroup(id: number): Promise<void>;
 
   addDuty(editionId: number, d: NewDuty): Promise<void>;
@@ -247,9 +267,11 @@ export interface RotaPort {
 
   /**
    * One or more (a pasted list) of one kind — ONE insert, appended after the last of the edition (both kinds share the
-   * numbering), in order. A task's quantity is dropped (null); `kind` absent = "task".
+   * numbering), in order. A task's quantity is dropped (null); `kind` absent = "task". v23: `cohortId` — the cohort the
+   * tasks are given to (absent or null: none yet; an item's is always null); one not the edition's → stale.
    */
-  addPrepTasks(editionId: number, rows: NewPrepRow[], kind?: PrepKind): Promise<void>;
+  addPrepTasks(editionId: number, rows: NewPrepRow[], kind?: PrepKind, cohortId?: number | null): Promise<void>;
+  /** v23: a task's cohort (null: none); an item's is always null (the guard clears it); a cohort not the edition's → stale. */
   updatePrepTask(id: number, patch: PrepPatch): Promise<void>;
   deletePrepTask(id: number): Promise<void>;
 
@@ -341,16 +363,57 @@ export function checkCohortCounts(c: CohortCounts): CohortCounts {
   return c;
 }
 
+/** v23: the staff's six numbers («צוות המכינה»), together (the guard's rules between them). */
+export type StaffCounts = Record<StaffNumber, number | null>;
+
+/**
+ * v23 (app.rota_cohorts_guard, after the trainees' rule): the staff's diets by the trainees' rule against the staff — «מהם
+ * גם וגם» ≤ «צמחוני/טבעוני» and ≤ «ללא גלוטן», each ≤ the staff, and (all four known) veg + gf − both ≤ the staff; else
+ * rota_staff_diets_exceed. Then lodging: the men, the women — each ≤ the staff — and together (both known) ≤ the staff;
+ * else rota_lodging_exceed. A side TBD (null) holds nothing; one number above the staff is refused at once (it can never
+ * fit, whatever is typed later).
+ */
+export function checkStaffCounts(c: StaffCounts): StaffCounts {
+  const { staff: s, staff_diet_veg: v, staff_diet_gf: g, staff_diet_both: b, staff_lodge_m: m, staff_lodge_f: f } = c;
+  if (b != null && ((v != null && b > v) || (g != null && b > g))) return fail("rota_staff_diets_exceed");
+  if (s != null && ((v != null && v > s) || (g != null && g > s))) return fail("rota_staff_diets_exceed");
+  if (s != null && v != null && g != null && b != null && v + g - b > s) return fail("rota_staff_diets_exceed");
+  if (s != null && ((m != null && m > s) || (f != null && f > s) || (m != null && f != null && m + f > s))) return fail("rota_lodging_exceed");
+  return c;
+}
+
+/** v23: a cohort's staff numbers as stored — an absent one (a row from before v23, a fixture) is null, TBD. */
+export function staffCountsOf(c: Partial<Pick<RotaCohort, StaffNumber>>): StaffCounts {
+  return {
+    staff: c.staff ?? null, staff_diet_veg: c.staff_diet_veg ?? null, staff_diet_gf: c.staff_diet_gf ?? null, staff_diet_both: c.staff_diet_both ?? null,
+    staff_lodge_m: c.staff_lodge_m ?? null, staff_lodge_f: c.staff_lodge_f ?? null,
+  };
+}
+
+/**
+ * v23 (the review): the staff's numbers as they are known — `staff` 0 means every other is 0 (the guard allows nothing
+ * else: each diet and each lodging ≤ the staff), whatever was left empty; otherwise as stored (staffCountsOf). The meals,
+ * the lodging, the cohort's line and the logistics home read this; the database and the archive keep what was written.
+ */
+export function staffKnown(c: Partial<Pick<RotaCohort, StaffNumber>>): StaffCounts {
+  const s = staffCountsOf(c);
+  return s.staff === 0 ? (Object.fromEntries(STAFF_NUMBERS.map((k) => [k, 0])) as StaffCounts) : s;
+}
+
 /**
  * v20: a new cohort's or a whole row's own fields, cleaned in the guard's order — the contact's name, the four numbers
- * (each 0–1000 or null), the rule between them; absent numbers are null (TBD).
+ * (each 0–1000 or null) and (v23) the staff's six, then the rule between the trainees' four, then the staff's
+ * (checkStaffCounts); absent numbers are null (TBD).
  */
-export function cleanCohortFields(c: Partial<Pick<RotaCohort, "trainees" | "diet_veg" | "diet_gf" | "diet_both" | "contact_name">>): CohortCounts & { contact_name: string | null } {
+export function cleanCohortFields(
+  c: Partial<Pick<RotaCohort, "trainees" | "diet_veg" | "diet_gf" | "diet_both" | "contact_name" | StaffNumber>>,
+): CohortCounts & StaffCounts & { contact_name: string | null } {
   const contact_name = cleanContactName(c.contact_name ?? null);
   const counts = {
     trainees: cleanCount(c.trainees ?? null), diet_veg: cleanCount(c.diet_veg ?? null), diet_gf: cleanCount(c.diet_gf ?? null), diet_both: cleanCount(c.diet_both ?? null),
   };
-  return { contact_name, ...checkCohortCounts(counts) };
+  const staff = Object.fromEntries(STAFF_NUMBERS.map((k) => [k, cleanCount(c[k] ?? null)])) as StaffCounts;
+  return { contact_name, ...checkCohortCounts(counts), ...checkStaffCounts(staff) };
 }
 
 /** v20: the duties a cohort helps in, as a set — whole numbers, each once (in the order first given); not an array → bad_value. */

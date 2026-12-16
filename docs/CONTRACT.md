@@ -2484,3 +2484,80 @@ deciding staff any more); a viewer with no buttons reads one line who decides (`
 
 No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
 `tests/sql/upgrade.test.ts` runs on nine bases, v13–v21 (v21 = `987334c`, what production runs).
+
+# v23 — the cohorts' staff, lodging, meals with the staff, and Saturday night by cohort (the logistics, round three — phase ג; schema v23)
+
+The owner's notes (DECISIONS «גרסה 23»): each cohort's own staff — how many, their diets, who needs lodging —; the meals
+count them and Ein Prat's staff; Saturday night's tasks are a cohort's, each cohort's list exported on its own. No new
+table, no new function a browser may call. Where this section and an earlier one differ, this one holds. Still no engine
+for the rota: `src/data/demoRota.ts` and `src/testing/rotaCases.ts` hold it to the SQL.
+
+## A cohort's staff — `rota_cohorts`
+
+- **New, each NULL = TBD, a whole number 0–1000:** `staff` («צוות שמגיע»), `staff_diet_veg`, `staff_diet_gf`,
+  `staff_diet_both` (the trainees' three, of the staff), `staff_lodge_m`, `staff_lodge_f` (the men and the women who need
+  lodging). The port's `RotaCohort` has them optional (absent = TBD: `staffCountsOf`); `load_rota` always sends them.
+- **The guard** (`app.rota_cohorts_guard`), in this order (≡ `cleanCohortFields`, `checkCohortCounts`,
+  `checkStaffCounts`): `edition_id`, `letter`, `name`, `contact_name`; **every one of the ten numbers** in range
+  (`bad_value`); the trainees' rule (`rota_diets_exceed`); the same rule on the staff's three against `staff` →
+  **`rota_staff_diets_exceed`**; then lodging, where both sides are known — `staff_lodge_m` ≤ `staff`, `staff_lodge_f` ≤
+  `staff`, and (both known) their sum ≤ `staff` → **`rota_lodging_exceed`**; the sort; `can_drive`.
+- Column grants: INSERT and UPDATE of the six beside v20's (and INSERT `edition_id`). The writers are unchanged
+  (`app.may_write_rota`).
+- `staffDietSplit` (`src/domain/rota.ts`) is the staff's `dietSplit`.
+
+## Saturday night by cohort — `rota_prep_tasks`
+
+| Column | v23 | Before |
+|---|---|---|
+| `cohort_id` | `bigint`, FK `rota_prep_tasks_cohort_fk (cohort_id, edition_id)` → `rota_cohorts (id, edition_id)` `on delete set null (cohort_id)`; index `rota_prep_tasks_cohort` | — |
+| `group_id` | **dropped**, with its FK and `rota_prep_tasks_group` — after each task (`kind = 'task'`) was given its group's cohort, once (dynamic SQL; a fresh install never had it) | FK → `rota_groups`, `on delete set null` |
+
+- **The guard** (`app.rota_prep_guard`): after the quantity, an item's `cohort_id` is set NULL (the shopping list is the
+  edition's until phase ד), as a task's `qty` is. A cohort not the edition's: the foreign key's `stale`.
+- **The port:** `RotaPrepTask.cohort_id` (no `group_id`); `PrepPatch` takes `cohort_id`; **`addPrepTasks(e, rows, kind?,
+  cohortId?)`** — the tasks of ONE insert given to that cohort (absent or null: none; an item's always null). Deleting a
+  cohort leaves its tasks without one; deleting or re-splitting groups touches no task.
+- Column grants: INSERT and UPDATE of `text cohort_id done sort kind qty` (`group_id` gone).
+- **The exports** (`src/exports/rota.ts`): `prepByCohort` (each cohort in its order — one with no task too —, then «בלי
+  מכינה» when some task has none or a cohort not in the list); `prepTable` — `מכינה # משימה בוצע`, numbered in each
+  cohort's list; `cohortPrepTable(data, cohort)` — one cohort's page (`/print/rota?view=prep&cohort=<id>`); and
+  `cohortPrepText(data, cohort, label?)` — «מה על מכינת X לעשות במוצ״ש (שבוע וולוז'ין <label>):» and a line per task, «N.
+  text», « (בוצע)» after one done; «אין משימות.» for none; «» for a cohort not there (`cohortTitle`: a name that starts
+  with «מכינה»/«מכינת» is not prefixed again).
+
+## The meals and the lodging (`src/exports/rota.ts`)
+
+- **`mealCounts`** — each meal also has `cohortStaff` (the same cohorts' own staff, `staffDietsOf`), `einPrat` (the
+  names of the staff shifts of a person — never a cohort's whole staff — whose hours overlap the meal, each once by
+  `nameKey`: `einPratStaffAt`) and `total` (trainees + cohorts' staff + Ein Prat's, by diet; Ein Prat's counted regular).
+  TBD as the trainees' are (a cohort marked nowhere makes every meal's counts TBD; Ein Prat's stays known).
+- **`mealsTable`**: `יום ארוחה מכינות-בקמפוס חניכים צוות-מכינות «צוות עין פרת (הצעה)» סה״כ` and the four diet columns of
+  the total. **`foodTable`**: per cohort `מכינה חניכים צוות-המכינה יחד` and the diets of the two together.
+- **`lodgingNights` / `lodgingTable`** (sheet «לינה»): every night shift the week has × the cohorts marked on campus in it
+  — `staff_lodge_m`, `staff_lodge_f`, their sum — and a «סה״כ» band per night («אין מכינות בקמפוס» for none); a cohort
+  marked nowhere makes every sum TBD (and is named). Ein Prat's staff and the trainees are not in it. In `rotaWorkbook`
+  after «תזונה לפי מכינה»; `/print/rota?view=lodging`.
+
+- **The review:** `staff` 0 means every other staff number is 0 (`staffKnown`, `src/data/rota.ts`; `staffDietSplit`) —
+  the meals, the lodging and the cohort's line read it so, and the cohort form saves the five left empty as 0. The
+  lodging's nights are `nightLodged` (`src/domain/rota.ts`): a night shift the week has that runs to DAY_END — never a
+  Thursday «night» the week ends in that evening. **`dinersAt(data, day, shift, start, end)`** is the one rule of who eats:
+  `mealCounts` per meal, and **`kitchenSheet`** per shift (its headers `… חניכים-בקמפוס צוות-מכינות «צוות עין פרת (הצעה)»
+  סה״כ-סועדים תזונת-הסועדים ארוחות`).
+
+## Next year and the archive (v23)
+
+- **`start_edition`** copies the cohorts first, then the preparations — each task with its cohort **by the cohort's
+  letter** in the new edition (an item none); never a cohort's staff numbers. The dry run is as it was.
+- **The archive** (`format_version` 8): `rota.json`'s cohorts carry the six (null where absent), a preparation its
+  `cohort_id` (an item's null) and no `group_id`.
+
+## Errors (v23)
+
+New: **`rota_staff_diets_exceed`**, **`rota_lodging_exceed`** (the cohort form says them before anything is sent).
+
+No new SECURITY DEFINER function for any role: the Security Advisor's count stays 83; anon's reach is as it was.
+`tests/sql/rota.test.ts` (the shared cases, the cleaners ≡ the guard, the writers' matrix with the new columns, the
+cascade, the next year), `tests/sql/upgrade.test.ts` runs on ten bases, v13–v22 (v22 = `f9e49f2`) — a v16–v22 task of a
+group moved to that group's cohort.

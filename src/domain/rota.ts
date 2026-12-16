@@ -157,6 +157,26 @@ export function dietSplit(c: Pick<RotaCohort, "trainees" | "diet_veg" | "diet_gf
   };
 }
 
+/**
+ * v23: the cohort's own staff's meals by diet («צוות המכינה» — the same rule as the trainees': «מהם גם וגם» counted once);
+ * `trainees` here is how many staff come. A number absent (a row from before v23) is TBD. The review: staff 0 is no staff
+ * — every column 0, whatever diet was left empty (≡ staffKnown, src/data/rota.ts).
+ */
+export function staffDietSplit(c: Partial<Pick<RotaCohort, "staff" | "staff_diet_veg" | "staff_diet_gf" | "staff_diet_both">>): DietSplit {
+  if (c.staff === 0) return { trainees: 0, veg_only: 0, gf_only: 0, both: 0, regular: 0 };
+  return dietSplit({ trainees: c.staff ?? null, diet_veg: c.staff_diet_veg ?? null, diet_gf: c.staff_diet_gf ?? null, diet_both: c.staff_diet_both ?? null });
+}
+
+/**
+ * v23 (the review): a night someone sleeps on campus — the day's night shift is part of the week AND runs to the next
+ * morning (DAY_END). Sunday to Wednesday always (when the shift is there); Thursday only when the week closes the next
+ * morning: a «night» the week ends in that evening (the shifts cut 13:00 / 18:00, the close at 19:00) is slept by nobody.
+ */
+export function nightLodged(edition: WeekEdges, day: Day): boolean {
+  const r = rotaShiftRange(edition, day, 2);
+  return r != null && r.end >= DAY_END;
+}
+
 /** The cohorts' order everywhere they are listed: their `sort`, then the letter, then the id. */
 export function byCohortOrder(a: Pick<RotaCohort, "sort" | "letter" | "id">, b: Pick<RotaCohort, "sort" | "letter" | "id">): number {
   return a.sort - b.sort || (a.letter < b.letter ? -1 : a.letter > b.letter ? 1 : 0) || a.id - b.id;
