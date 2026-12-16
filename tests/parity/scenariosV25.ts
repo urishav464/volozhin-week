@@ -103,4 +103,49 @@ export const V25: Record<string, Step[]> = {
     { as: "S", decide: [[1, 510]], decision: "approved", is: "stale" },
     { as: "L", readTransports: true, is: line("addr=כתובת לדוגמה|time=-|drv=-|ph=-|arr=false|st=requested|min=435") },
   ],
+
+  // the review of d90a386: M1 a move of an arranged lesson, L3 logistics fix an arranged transport's address and kind,
+  // L4 the edition admin's reopen of an arranged lesson — each logged
+  "v25 review: an arranged lesson moved to another day or start goes back to «התבקשה» (a room-only move keeps it); logistics fix an arranged transport's address and kind; a reopen that removes it is logged": [
+    { as: "A", propose: "אלפא", cell: [1, 510, 600], is: "ok" },
+    { as: "A", close: "אלפא", at: [1, 510], is: "ok" },
+    { as: "A", transportRequest: [1, 510], fields: { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_time: "07:15", pickup_min: 435 }, is: "ok" },
+    { as: "L", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100 25", arranged: true }, is: "ok" },
+    // L3: the address and the kind, by logistics, the driver kept — «none» is cancel's word; nobody else
+    { as: "L", transportDriver: [1, 510], fields: { pickup_address: "כתובת מתוקנת לדוגמה", transport: "one_way" }, is: "ok" },
+    { as: "L", transportDriver: [1, 510], fields: { transport: "none" }, is: "bad_value" },
+    { as: "L", transportDriver: [1, 510], fields: { transport: "both" }, is: "bad_value" },
+    { as: "A", transportDriver: [1, 510], fields: { pickup_address: "כתובת אחרת לדוגמה" }, is: "forbidden" },
+    { as: "E", transportDriver: [1, 510], fields: { transport: "round_trip" }, is: "forbidden" },
+    { as: "L", readTransports: true, is: line("addr=כתובת מתוקנת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=555 0100 25|arr=true|st=arranged|min=435") },
+    // M1: another room only — still arranged
+    { as: "A", move: [1, 510], to: [1, 510, 600, "כיתה"], is: "ok" },
+    { as: "L", readTransports: true, is: "1|510-600|כיתה|addr=כתובת מתוקנת לדוגמה|time=07:15|drv=נהג/ת לדוגמה|ph=555 0100 25|arr=true|st=arranged|min=435" },
+    // another start: «התבקשה», the driver cleared, the address and the time kept
+    { as: "A", move: [1, 510, "כיתה"], to: [1, 600, 690, "כיתה"], is: "ok" },
+    { as: "L", readTransports: true, is: "1|600-690|כיתה|addr=כתובת מתוקנת לדוגמה|time=07:15|drv=-|ph=-|arr=false|st=requested|min=435" },
+    // arranged again, then another day
+    { as: "L", transportDriver: [1, 600, "כיתה"], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" },
+    { as: "A", move: [1, 600, "כיתה"], to: [3, 870, 960], is: "ok" },
+    { as: "L", readTransports: true, is: "3|870-960|בית מדרש|addr=כתובת מתוקנת לדוגמה|time=07:15|drv=-|ph=-|arr=false|st=requested|min=435" },
+    { as: "A", transportRequest: [3, 870], fields: { pickup_time: "13:15", pickup_min: 795 }, is: "ok" }, // the handler's to change again
+    // L4: the edition's admin reopens it arranged — the transport goes, and the log says so
+    { as: "L", transportDriver: [3, 870], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" },
+    { as: "E", reopen: [3, 870], is: "ok" },
+    { as: "admin", readTransports: true, is: "none" },
+    {
+      log: ["transport"],
+      is: [
+        "transport|lessons|3|870-960|בית מדרש|by=A|{\"fields\":[\"transport\",\"pickup_address\",\"pickup_time\",\"pickup_min\"]}",
+        "transport|lessons|3|870-960|בית מדרש|by=L|{\"fields\":[\"driver_name\",\"driver_phone\",\"arranged\"]}",
+        "transport|lessons|3|870-960|בית מדרש|by=L|{\"fields\":[\"transport\",\"pickup_address\"]}",
+        "transport|lessons|3|870-960|בית מדרש|by=A|{\"fields\":[\"driver_name\",\"driver_phone\",\"arranged\"],\"via\":\"move\"}",
+        "transport|lessons|3|870-960|בית מדרש|by=L|{\"fields\":[\"driver_name\",\"arranged\"]}",
+        "transport|lessons|3|870-960|בית מדרש|by=A|{\"fields\":[\"driver_name\",\"arranged\"],\"via\":\"move\"}",
+        "transport|lessons|3|870-960|בית מדרש|by=A|{\"fields\":[\"pickup_time\",\"pickup_min\"]}",
+        "transport|lessons|3|870-960|בית מדרש|by=L|{\"fields\":[\"driver_name\",\"arranged\"]}",
+        "transport|lessons|3|870-960|בית מדרש|by=E|{\"fields\":[\"transport\"],\"via\":\"reopen\"}",
+      ].join(" ; "),
+    },
+  ],
 };

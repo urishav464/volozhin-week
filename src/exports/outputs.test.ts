@@ -73,7 +73,9 @@ describe("the tracking table", () => {
     const rows = trackingRows(w);
     expect(filterTracking(rows, { day: 1, stage: null, mine: null }).map((r) => r.lesson.id)).toEqual([night.id]);
     expect(filterTracking(rows, { day: null, stage: "draft", mine: null }).map((r) => r.lesson.id)).toEqual([c.id]);
-    expect(filterTracking(rows, { day: null, stage: "payment", mine: null }).map((r) => r.lesson.id)).toEqual([b.id]);
+    // the review (M3): b's transport not yet arranged holds none of its handler's steps — the speaker to tell again
+    expect(filterTracking(rows, { day: null, stage: "payment", mine: null }).map((r) => r.lesson.id)).toEqual([]);
+    expect(filterTracking(rows, { day: null, stage: "reconfirm", mine: null }).map((r) => r.lesson.id)).toEqual([b.id]);
     expect(filterTracking(rows, { day: null, stage: "send", mine: null }).map((r) => r.lesson.id)).toEqual([night.id]);
     expect(filterTracking(rows, { day: null, stage: "ready", mine: null }).map((r) => r.lesson.id)).toEqual([a.id]);
     // member 2 handles the male speaker's lesson; member 1 the others and pitched the candidate

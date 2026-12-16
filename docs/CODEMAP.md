@@ -668,7 +668,12 @@ the heading the paragraph names.
   alone. Archive `format_version` 10. Tests: `tests/sql/v25.test.ts` (the matrix, written first), `upgrade.test.ts` from v24
   (`eb03132`), `stages.test.ts`, `reset.test.ts`, `links.test.ts`; unit `lanes.test.ts`, `request.test.ts`,
   `logistics.test.ts`, `stages.test.ts`, `approvals.test.ts`, `tasks.test.ts`, `engine.test.ts`; e2e `lesson-page.spec.ts`,
-  `approvals.spec.ts`, `stages.spec.ts`, `memorial.spec.ts`. CONTRACT «v25», DECISIONS «גרסה 25».
+  `approvals.spec.ts`, `stages.spec.ts`, `memorial.spec.ts`. The review: `move_lesson` / `moveLesson` un-arrange an
+  arranged transport moved to another day or start (log `via: "move"`); `set_transport_driver` takes `pickup_address` and
+  the kind too (the board's `ArrangeForm` offers both; `arrangePatch` sends what changed); `reopen_lesson` logs the
+  arranged transport it removes (`via: "reopen"`); the migration never arranges a rejected request; `nextLessonStep`
+  waits for the payment alone (`TRANSPORT_WAIT` on «היום שלי»); the escort page's `ESCORT_ARRANGED`. CONTRACT «v25»,
+  DECISIONS «גרסה 25» and «גרסה 25 ← ביקורת».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties

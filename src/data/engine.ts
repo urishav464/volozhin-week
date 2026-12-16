@@ -389,6 +389,8 @@ export class Engine {
       for (const p of this.week.pitches) if (p.lesson_id === l.id && p.state === "accepted") p.state = "approached";
       // The stages were the speaker's: whoever closes the lesson next starts them over (CONTRACT reopen_lesson).
       delete this.shared.transport[this.transportKey(l.id)];
+      // the review (L4): an arranged transport goes with them — said on the lesson's timeline
+      if (l.transport_arranged) this.log(this.week.edition.id, "lessons", l.id, "transport", { fields: ["transport"], via: "reopen" });
       Object.assign(l, LESSON_STAGE_DEFAULTS, { state: "draft", version: l.version + 1, updated_by: this.actor.memberId });
     });
   }
@@ -409,8 +411,19 @@ export class Engine {
           if (!this.speakerFree(x.speaker_id, to.day, to.start_min, to.end_min, l.id)) fail("speaker_busy");
         }
       }
+      // the review (M1): an arrangement for another day or start is stale — un-arranged as logistics' «ביטול הסידור»
+      // does: «התבקשה», the driver cleared, the address and the time kept, one log line; another room alone keeps it
+      const unarrange = l.transport_arranged && (to.day !== l.day || to.start_min !== l.start_min);
       Object.assign(l, to); // needs_reconfirm: the rule in tx() (app.lessons_reconfirm)
       l.version++;
+      if (unarrange) {
+        const key = this.transportKey(l.id);
+        const row = this.shared.transport[key];
+        const fields = [...(row?.driver_name != null ? ["driver_name"] : []), ...(row?.driver_phone != null ? ["driver_phone"] : []), "arranged"];
+        if (row) this.shared.transport[key] = { ...row, driver_name: null, driver_phone: null };
+        l.transport_arranged = false;
+        this.log(this.week.edition.id, "lessons", l.id, "transport", { fields, via: "move" });
+      }
     });
   }
 
@@ -1026,8 +1039,10 @@ export class Engine {
    * (`no_transport`), by who may read it back (mayTransport, `transport_hidden`); the patch (cleanTransportDriver:
    * `bad_value`, `bad_phone`). `cancel`: the transport withdrawn, the row deleted. Else the row as the patch leaves it:
    * arranged → a driver and a time, else `bad_value`; not arranged → no driver (`arranged: false` clears it; a driver
-   * given on a row not being arranged is `bad_value`). Nothing changed → nothing; `arranged` changed raises the version;
-   * the log names the fields in the order driver_name, driver_phone, arranged, pickup_time, pickup_min.
+   * given on a row not being arranged is `bad_value`). The review (L3): the address and the kind too (`transport`:
+   * one_way or round_trip — `none` is cancel's), so an arranged transport is fixed without wiping its driver. Nothing
+   * changed → nothing; `arranged` or the kind changed raises the version, once; the log names the fields in the order
+   * transport, driver_name, driver_phone, arranged, pickup_address, pickup_time, pickup_min.
    */
   setTransportDriver(lessonId: number, patch: TransportDriverPatch): void {
     this.tx(() => {
@@ -1044,7 +1059,9 @@ export class Engine {
       }
       const old: StoredTransport = { ...EMPTY_ROW, pickup_min: null, ...this.shared.transport[this.transportKey(lessonId)] };
       const arranged = p.arranged ?? l.transport_arranged;
+      const kind = p.transport ?? l.transport;
       const next: StoredTransport = { ...old };
+      if ("pickup_address" in p) next.pickup_address = p.pickup_address ?? null;
       if ("driver_name" in p) next.driver_name = p.driver_name ?? null;
       if ("driver_phone" in p) next.driver_phone = p.driver_phone ?? null;
       if ("pickup_time" in p) next.pickup_time = p.pickup_time ?? null;
@@ -1056,14 +1073,18 @@ export class Engine {
         if ("arranged" in p) Object.assign(next, { driver_name: null, driver_phone: null }); // un-arranged: the driver goes
       }
       const fields: string[] = [];
+      if (kind !== l.transport) fields.push("transport");
       if (next.driver_name !== old.driver_name) fields.push("driver_name");
       if (next.driver_phone !== old.driver_phone) fields.push("driver_phone");
       if (arranged !== l.transport_arranged) fields.push("arranged");
+      if ("pickup_address" in p && next.pickup_address !== old.pickup_address) fields.push("pickup_address");
       if ("pickup_time" in p && next.pickup_time !== old.pickup_time) fields.push("pickup_time");
       if ((next.pickup_min ?? null) !== (old.pickup_min ?? null)) fields.push("pickup_min");
       if (fields.length === 0) return;
-      if (fields.some((f) => f !== "arranged")) this.writeTransport(lessonId, next);
-      if (arranged !== l.transport_arranged) Object.assign(l, { transport_arranged: arranged, version: l.version + 1, updated_by: this.actor.memberId });
+      if (fields.some((f) => f !== "arranged" && f !== "transport")) this.writeTransport(lessonId, next);
+      if (arranged !== l.transport_arranged || kind !== l.transport) {
+        Object.assign(l, { transport_arranged: arranged, transport: kind, version: l.version + 1, updated_by: this.actor.memberId });
+      }
       this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
     });
   }

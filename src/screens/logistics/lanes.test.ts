@@ -374,6 +374,24 @@ describe("v25: the arrangement form's patch («סידור ההסעה»)", () => 
   });
 });
 
+describe("the review (L3): the arrangement form fixes the address and the kind — only what changed", () => {
+  const arranged = { driver_name: "נהג/ת לדוגמה", driver_phone: null, pickup_time: "07:15", pickup_min: 435, arranged: true, pickup_address: "כתובת לדוגמה", transport: "round_trip" as const };
+  const same = { name: "נהג/ת לדוגמה", phone: "", time: "07:15", address: "כתובת לדוגמה", kind: "round_trip" as const };
+
+  it("nothing changed: nothing; the address trimmed or emptied, the kind changed: those keys alone", () => {
+    expect(arrangePatch(arranged, same, 510)).toEqual({ patch: {}, missing: null });
+    expect(arrangePatch(arranged, { ...same, address: " כתובת מתוקנת לדוגמה " }, 510).patch).toEqual({ pickup_address: "כתובת מתוקנת לדוגמה" });
+    expect(arrangePatch(arranged, { ...same, address: "  " }, 510).patch).toEqual({ pickup_address: null });
+    expect(arrangePatch(arranged, { ...same, kind: "one_way" }, 510).patch).toEqual({ transport: "one_way" });
+  });
+
+  it("a form that does not offer them sends neither", () => {
+    const { pickup_address: _a, transport: _t, ...bare } = arranged;
+    expect(arrangePatch(bare, { name: "נהג/ת לדוגמה", phone: "", time: "07:15", address: "x", kind: "one_way" }, 510).patch).toEqual({});
+    expect(arrangePatch(bare, { name: "נהג/ת לדוגמה", phone: "", time: "07:15" }, 510).patch).toEqual({});
+  });
+});
+
 describe("v20: who could drive a transport", () => {
   const cohort = (id: number, letter: string, extra: Partial<RotaCohort> = {}): RotaCohort => ({
     id, edition_id: 1, letter, name: `מכינה לדוגמה ${letter}`, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: id, ...extra,

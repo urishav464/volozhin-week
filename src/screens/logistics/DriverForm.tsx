@@ -83,8 +83,14 @@ export function ArrangeForm({
 }) {
   const id = useId();
   // the row as the form opened on it: what «only what changed» is measured against, whatever is read meanwhile
-  const [base] = useState<ArrangeBase>(() => ({ driver_name: d.driver_name, driver_phone: d.driver_phone, pickup_time: d.pickup_time, pickup_min: d.pickup_min, arranged: d.arranged }));
+  const [base] = useState<ArrangeBase>(() => ({
+    driver_name: d.driver_name, driver_phone: d.driver_phone, pickup_time: d.pickup_time, pickup_min: d.pickup_min, arranged: d.arranged,
+    pickup_address: d.pickup_address, transport: d.transport,
+  }));
   const [name, setName] = useState(d.driver_name ?? "");
+  // the review (L3): the address and the kind, logistics' to fix without wiping the driver (when the board gives them)
+  const [address, setAddress] = useState(d.pickup_address ?? "");
+  const [kind, setKind] = useState(d.transport);
   const [phone, setPhone] = useState(d.driver_phone ?? "");
   const [time, setTime] = useState(pickupInput(d.pickup_time));
   const [problem, setProblem] = useState<string | null>(null);
@@ -96,7 +102,7 @@ export function ArrangeForm({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setProblem(null);
-    const { patch, missing } = arrangePatch(base, { name, phone, time }, lessonStart);
+    const { patch, missing } = arrangePatch(base, { name, phone, time, ...(base.transport ? { address, kind } : {}) }, lessonStart);
     if (missing) return setProblem(missing === "name" ? NEED_DRIVER : NEED_TIME);
     if (Object.keys(patch).length === 0) return onClose();
     try {
@@ -158,6 +164,19 @@ export function ArrangeForm({
           />
         </Field>
       </div>
+      {base.transport && kind && (
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Field id={`${id}-addr`} label="כתובת איסוף">
+            <input id={`${id}-addr`} value={address} maxLength={STAGE_LIMITS.pickup_address} onChange={(e) => setAddress(e.target.value)} className={INPUT} autoComplete="off" />
+          </Field>
+          <Field id={`${id}-kind`} label="סוג ההסעה">
+            <select id={`${id}-kind`} value={kind} onChange={(e) => setKind(e.target.value as "one_way" | "round_trip")} className={INPUT}>
+              <option value="one_way">הלוך</option>
+              <option value="round_trip">הלוך ושוב</option>
+            </select>
+          </Field>
+        </div>
+      )}
       {suggest && <Suggestions suggest={suggest} name={name} phone={phone} onName={setName} onPhone={setPhone} />}
       <p className="text-xs text-ink-soft">{ARRANGED_NOTE}</p>
       {changedElsewhere && (
@@ -186,7 +205,9 @@ export function movedOn(base: ArrangeBase, now: ArrangeBase): boolean {
     (base.driver_phone ?? null) !== (now.driver_phone ?? null) ||
     base.arranged !== now.arranged ||
     (base.pickup_time ?? null) !== (now.pickup_time ?? null) ||
-    (base.pickup_min ?? null) !== (now.pickup_min ?? null)
+    (base.pickup_min ?? null) !== (now.pickup_min ?? null) ||
+    (base.pickup_address ?? null) !== (now.pickup_address ?? null) ||
+    (base.transport ?? null) !== (now.transport ?? null)
   );
 }
 

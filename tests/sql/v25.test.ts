@@ -357,7 +357,7 @@ describe("v25 — the transports are logistics' own; the approval is the payment
         expect(await code(run(L, "select public.set_transport_driver($1, '{\"arranged\": false}'::jsonb)", [lesson.req]))).toBe("ok"); // as it is: nothing
         expect(await code(run(L, "select public.set_transport_driver($1, '{\"cancel\": true, \"arranged\": false}'::jsonb)", [lesson.req]))).toBe("bad_value");
         expect(await code(run(L, "select public.set_transport_driver($1, '{\"cancel\": false}'::jsonb)", [lesson.req]))).toBe("bad_value");
-        expect(await code(run(L, "select public.set_transport_driver($1, '{\"pickup_address\": \"x\"}'::jsonb)", [lesson.req]))).toBe("bad_value"); // the handler's key
+        expect(await code(run(L, "select public.set_transport_driver($1, '{\"transport\": \"none\"}'::jsonb)", [lesson.req]))).toBe("bad_value"); // cancel's word
         expect(await code(run(L, "select public.set_transport_driver($1, '{\"driver_name\": \"x\", \"driver_phone\": \"12-34\", \"arranged\": true}'::jsonb)", [lesson.req]))).toBe("bad_phone");
       });
     });
@@ -388,6 +388,85 @@ describe("v25 — the transports are logistics' own; the approval is the payment
           expect(await code(run(S, "select public.set_transport_driver($1, '{\"cancel\": true}'::jsonb)", [lesson.payReq]))).toBe("no_transport");
         });
       }
+    });
+  });
+
+  // ------------------------------------------------------------------ the review of d90a386
+
+  describe("the review", () => {
+    const roomOf = async (run: Run, id: number) => Number((await run("owner", "select room_id from public.lessons where id = $1", [id])).rows[0].room_id);
+    const logs = async (run: Run, id: number) =>
+      (await run("owner", "select detail from public.activity where kind = 'transport' and entity_id = $1 order by id", [id])).rows.map((r) => r.detail);
+
+    it("M1: an arranged lesson moved to another day or start goes back to «התבקשה» — the driver cleared, the address and the time kept, the version once, one log line; a room-only move keeps it", async () => {
+      await inTx(async (run) => {
+        await arrangeByHand(run, lesson.req); // H's, Monday 10:00
+        const room = await roomOf(run, lesson.req);
+        const other = Number((await run("owner", "insert into public.rooms (edition_id, name) values ($1, 'חדר לבדיקה') returning id", [ed])).rows[0].id);
+        // another room, the same time: still arranged, nothing logged
+        expect(await code(run(H, "select public.move_lesson($1, 1, 600, 690, $2)", [lesson.req, other]))).toBe("ok");
+        expect(await state(run, lesson.req)).toMatchObject({ arranged: true, driver_name: DRIVER, driver_phone: PHONE });
+        expect(await logs(run, lesson.req)).toEqual([]);
+        // another day: «התבקשה»
+        const before = Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version);
+        expect(await code(run(H, "select public.move_lesson($1, 3, 510, 600, $2)", [lesson.req, room]))).toBe("ok");
+        expect(await state(run, lesson.req)).toEqual({
+          transport: "round_trip", arranged: false, approval: "none", driver_name: null, driver_phone: null, pickup_time: "07:15", pickup_min: 435, pickup_address: ADDRESS,
+        });
+        expect(Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version)).toBe(before + 1);
+        expect(await logs(run, lesson.req)).toEqual([{ fields: ["driver_name", "driver_phone", "arranged"], via: "move" }]);
+        // the handler's to change again; logistics' to arrange again
+        expect(await code(run(H, "select public.set_transport_request($1, '{\"pickup_min\": 420, \"pickup_time\": \"07:00\"}'::jsonb)", [lesson.req]))).toBe("ok");
+      });
+      await inTx(async (run) => {
+        // the start alone, the same day: also «התבקשה»
+        await arrangeByHand(run, lesson.req);
+        expect(await code(run(H, "select public.move_lesson($1, 1, 690, 780, $2)", [lesson.req, await roomOf(run, lesson.req)]))).toBe("ok");
+        expect(await state(run, lesson.req)).toMatchObject({ arranged: false, driver_name: null, driver_phone: null, pickup_address: ADDRESS });
+        // a requested one moves as before: nothing logged
+        expect(await code(run(H, "select public.move_lesson($1, 3, 510, 600, $2)", [lesson.req, await roomOf(run, lesson.req)]))).toBe("ok");
+        expect(await logs(run, lesson.req)).toEqual([{ fields: ["driver_name", "driver_phone", "arranged"], via: "move" }]);
+      });
+    });
+
+    it("L3: logistics fix an arranged transport's address and kind — the driver kept; `none` is cancel's; nobody else", async () => {
+      await inTx(async (run) => {
+        await arrangeByHand(run, lesson.req);
+        const before = Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version);
+        expect(await code(run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.req, json({ pickup_address: "כתובת מתוקנת לבדיקה", transport: "one_way" })]))).toBe("ok");
+        expect(await state(run, lesson.req)).toMatchObject({ transport: "one_way", arranged: true, driver_name: DRIVER, driver_phone: PHONE, pickup_address: "כתובת מתוקנת לבדיקה", pickup_min: 435 });
+        expect(Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version)).toBe(before + 1); // the kind changed
+        expect(await logs(run, lesson.req)).toEqual([{ fields: ["transport", "pickup_address"] }]);
+        // a global admin too, and «צוות לוגיסטיקה»; an address cleared
+        expect(await code(run(S, "select public.set_transport_driver($1, '{\"pickup_address\": null}'::jsonb)", [lesson.req]))).toBe("ok");
+        expect(await code(run(ADMIN, "select public.set_transport_driver($1, '{\"transport\": \"round_trip\"}'::jsonb)", [lesson.req]))).toBe("ok");
+        expect(await state(run, lesson.req)).toMatchObject({ transport: "round_trip", arranged: true, pickup_address: null, driver_name: DRIVER });
+        // refused: the word none (cancel's), another word, a non-text address, one too long; and every other caller
+        for (const bad of [{ transport: "none" }, { transport: "both" }, { transport: 1 }, { pickup_address: 7 }, { pickup_address: "א".repeat(201) }]) {
+          expect(await code(run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.req, json(bad)])), json(bad)).toBe("bad_value");
+        }
+        for (const [who, refusal] of [[H, "forbidden"], [ED_ADMIN, "forbidden"], [C, "forbidden"], [O_L, "not_member"], [INACTIVE, "not_member"]] as const) {
+          expect(await code(run(who, "select public.set_transport_driver($1, $2::jsonb)", [lesson.req, json({ pickup_address: "כתובת אחרת לבדיקה" })])), who).toBe(refusal);
+        }
+        expect(await code(run("anon", "select public.set_transport_driver($1, $2::jsonb)", [lesson.req, json({ transport: "one_way" })]))).toBe("42501");
+        expect(await state(run, lesson.req)).toMatchObject({ transport: "round_trip", pickup_address: null });
+      });
+      await inTx(async (run) => {
+        // on a requested one too (logistics plan first) — and on none, nothing to fix
+        expect(await code(run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.req, json({ transport: "one_way", pickup_address: "כתובת מתוקנת לבדיקה" })]))).toBe("ok");
+        expect(await state(run, lesson.req)).toMatchObject({ transport: "one_way", arranged: false, pickup_address: "כתובת מתוקנת לבדיקה" });
+        expect(await code(run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.none, json({ transport: "one_way" })]))).toBe("no_transport");
+      });
+    });
+
+    it("L4: the edition's admin reopening an arranged lesson writes the transport's line — the removal on the lesson's timeline", async () => {
+      await inTx(async (run) => {
+        await arrangeByHand(run, lesson.req);
+        expect(await code(run(ED_ADMIN, "select public.reopen_lesson($1)", [lesson.req]))).toBe("ok");
+        expect((await run("owner", "select actor::int as actor, detail from public.activity where kind = 'transport' and entity_id = $1", [lesson.req])).rows).toEqual([
+          { actor: Number((await run("owner", "select id from public.members where email = $1", [ED_ADMIN])).rows[0].id), detail: { fields: ["transport"], via: "reopen" } },
+        ]);
+      });
     });
   });
 

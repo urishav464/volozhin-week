@@ -234,7 +234,7 @@ function MyProfile({ gender, onSaved }: { gender: Gender | null | undefined; onS
 }
 
 /** What «צוות לוגיסטיקה» is, under the roles — the label alone is one letter from «צוות לוגיסטי». */
-const LOGISTICS_STAFF_HINT = "צוות לוגיסטיקה: אנשי הצוות שמנהלים את הלוגיסטיקה. רואים ועושים מה שהצוות הלוגיסטי עושה, ורק הם — והמדריך/ה של כל המחזורים — מאשרים תשלומים והסעות.";
+const LOGISTICS_STAFF_HINT = "צוות לוגיסטיקה: אנשי הצוות שמנהלים את הלוגיסטיקה. רואים ועושים מה שהצוות הלוגיסטי עושה, ורק הם — והמדריך/ה של כל המחזורים — מאשרים תשלומים. את ההסעות מסדרים שני תפקידי הלוגיסטיקה.";
 
 function RoleField({ name, value, onChange }: { name: string; value: Role; onChange: (r: Role) => void }) {
   const { me } = useSettings();

@@ -220,17 +220,21 @@ export function reopenLoses(
   return out;
 }
 
+/** Said beside a slot's step (or in place of «הכול מוכן») while logistics have not arranged its transport (the review, M3). */
+export const TRANSPORT_WAIT = "ההסעה מחכה לסידור של הלוגיסטיקה";
+
 /** What the handler does next with a closed lesson — «היום שלי» groups by it (null: everything is in place). */
 export type LessonStep = "payment" | "reconfirm" | "send" | "escort" | "sources";
 
 /**
- * In this order: the «תשלום/הסעה» stage not settled (v25: the payment waiting for its approval or refused, or the
- * transport not yet arranged by logistics — payStageSettled, the dot's own rule), the speaker to be told again, the
- * message to send, an escort, the sources — not received yet, or marked «במקראה» with no PDF or picture uploaded that
- * the reader can print (`files`: readerFilesOf(week, l.id)).
+ * In this order: the payment not settled (v25, the review M3: waiting for its approval, or refused — an amount's; a
+ * transport logistics have not arranged yet holds none of the handler's own steps: the dot waits for it,
+ * payStageSettled, and the slot says it beside the step — TRANSPORT_WAIT), the speaker to be told again, the message
+ * to send, an escort, the sources — not received yet, or marked «במקראה» with no PDF or picture uploaded that the
+ * reader can print (`files`: readerFilesOf(week, l.id)).
  */
 export function nextLessonStep(l: StageFields, files: ReaderFiles): LessonStep | null {
-  if (!payStageSettled(l)) return "payment";
+  if (l.pay_amount != null && (l.approval === "pending" || l.approval === "rejected")) return "payment";
   if (l.needs_reconfirm) return "reconfirm";
   if (!l.confirm_sent_at) return "send";
   if (l.escort_roster_id == null && !l.self_intro) return "escort";

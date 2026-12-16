@@ -13,7 +13,7 @@
 // addresses and the drivers' phones only behind «כולל כתובות וטלפונים».
 // Print and the files (v25): «לוח ההסעות» by day or by driver (transportScheduleByDay / ByDriver — the one chosen is
 // printed and the CSV's; the xlsx has both, «הסעות וצוות» and the list «הסעות»).
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { TransportDriverPatch } from "../../data/commands";
 import { mayArrangeTransport } from "../../domain/approvals";
@@ -225,13 +225,18 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
 function OnCampus({ lists, loading }: { lists: DriverSuggestions | null; loading: boolean }) {
   if (lists == null) return <>{loading ? "טוען…" : "לא נטען"}</>;
   if (lists.at == null) return <>אין שעת איסוף</>;
-  const people = lists.staff.map((p) => `${p.who} (${fmtRange(p.shift.start_min, p.shift.end_min)})`);
   const cohorts = lists.cohorts.map((c) => c.cohort.name);
-  if (people.length === 0 && cohorts.length === 0) return <>אין אנשי צוות במשמרת בשעות האלה</>;
+  if (lists.staff.length === 0 && cohorts.length === 0) return <>אין אנשי צוות במשמרת בשעות האלה</>;
   return (
     <span data-on-campus>
-      {people.length > 0 && <bdi>{people.join(" · ")}</bdi>}
-      {people.length > 0 && cohorts.length > 0 && " · "}
+      {/* the review (L1): each range its own left-to-right island — one bdi for the whole line drew them reversed */}
+      {lists.staff.map((p, i) => (
+        <Fragment key={p.shift.id}>
+          {i > 0 && " · "}
+          <bdi>{p.who}</bdi> (<bdi dir="ltr">{fmtRange(p.shift.start_min, p.shift.end_min)}</bdi>)
+        </Fragment>
+      ))}
+      {lists.staff.length > 0 && cohorts.length > 0 && " · "}
       {cohorts.length > 0 && <>מכינות שיכולות להסיע: {cohorts.join(", ")}</>}
     </span>
   );
@@ -369,7 +374,10 @@ function TransportItem({
         <div className="rounded-lg border border-line bg-paper-light p-3">
           <ArrangeForm
             label={name}
-            d={{ driver_name: d.driver_name, driver_phone: d.driver_phone, pickup_time: d.pickup_time, pickup_min: d.pickup_min, arranged: t.state === "arranged" }}
+            d={{
+              driver_name: d.driver_name, driver_phone: d.driver_phone, pickup_time: d.pickup_time, pickup_min: d.pickup_min, arranged: t.state === "arranged",
+              pickup_address: d.pickup_address, transport: l.transport === "none" ? undefined : l.transport,
+            }}
             lessonStart={l.start_min}
             busy={mine === "arrange"}
             onSave={onSave}

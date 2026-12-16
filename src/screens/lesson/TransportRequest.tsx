@@ -352,8 +352,9 @@ function TransportForm({
   const plan = transportPlan(l, { transport, address, time }, d);
   // a pickup an older screen wrote as words («אחרי השיעור»): shown beside the time input, which cannot hold it
   const oldWords = d?.pickup_time && pickupInput(d.pickup_time) === "" ? d.pickup_time : null;
-  // a transport asked while the pickup is still being read: wait for it (else the request would go without it)
-  const reading = transport !== "none" && d === undefined && !t.failed;
+  // a transport asked while the pickup is not read — still being read, or the read failed (the review, L6): wait for
+  // it, else the request would go out with no address and no time
+  const reading = transport !== "none" && d === undefined;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

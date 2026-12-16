@@ -783,8 +783,8 @@ describe("the reset's data foundation (v18)", () => {
         await bad(null, "JSON null");
         await bad([], "an array");
         await bad("x", "a string");
-        await bad({ pickup_address: "x" }, "the request's key");
-        await bad({ driver_name: "x", transport: "none" }, "one key of the other part");
+        await bad({ pickup_min: 1831 }, "a minute past the grid's");
+        await bad({ driver_name: "x", transport: "none" }, "the kind none: cancel's word (the review, L3: the address and the other kinds are logistics' too)");
         await bad({ driver_name: 5 }, "a name that is a number");
         await bad({ driver_phone: true }, "a phone that is a boolean");
         await bad({ driver_phone: 5550100 }, "a phone that is a number");

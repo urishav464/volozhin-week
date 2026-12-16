@@ -127,9 +127,16 @@ describe("the next step of a closed lesson («המרצים שלי»)", () => {
   it("a request to settle first, then the speaker to tell again, the message, an escort, the sources", () => {
     expect(nextLessonStep(lesson({ approval: "pending", pay_amount: 1, needs_reconfirm: true, ...sent }))).toBe("payment");
     expect(nextLessonStep(lesson({ approval: "rejected", pay_amount: 1, transport: "one_way", transport_arranged: true }))).toBe("payment");
-    // v25: a transport not yet arranged keeps the step at «תשלום/הסעה» (logistics'); arranged, the next one
-    expect(nextLessonStep(lesson({ transport: "one_way" }))).toBe("payment");
+    // the review (M3): «הבא» waits for the payment alone — a transport logistics have not arranged yet holds none of the
+    // handler's own steps (the dot still waits for it: payStageSettled)
+    expect(nextLessonStep(lesson({ transport: "one_way" }))).toBe("send");
+    expect(nextLessonStep(lesson({ transport: "round_trip", needs_reconfirm: true, ...sent }))).toBe("reconfirm");
+    expect(nextLessonStep(lesson({ transport: "one_way", ...sent }))).toBe("escort");
     expect(nextLessonStep(lesson({ transport: "one_way", transport_arranged: true }))).toBe("send");
+    expect(nextLessonStep(lesson({ pay_amount: 300, approval: "pending", transport: "one_way", transport_arranged: true }))).toBe("payment");
+    expect(nextLessonStep(lesson({ pay_amount: 300, approval: "rejected", transport: "one_way" }))).toBe("payment");
+    expect(nextLessonStep(lesson({ pay_amount: 300, approval: "none" }))).toBe("send"); // last year's record: nothing waits
+    expect(stagesOf(lesson({ transport: "one_way" }))[0].state).toBe("waiting"); // the dot: the transport still open
     expect(nextLessonStep(lesson({ needs_reconfirm: true, ...sent }))).toBe("reconfirm");
     expect(nextLessonStep(lesson({ approval: "approved", pay_amount: 1 }))).toBe("send");
     expect(nextLessonStep(lesson({ ...sent }))).toBe("escort");

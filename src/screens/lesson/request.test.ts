@@ -67,8 +67,10 @@ describe("transportPlan: where the pickup may not be kept, or is still being rea
     expect(transportPlan(noTransport, ride({ transport: "one_way" }), null)).toMatchObject({ pickupShown: false, problem: null, patch: { transport: "one_way" } });
   });
 
-  it("undefined (loading): no pickup on the form", () => {
-    expect(transportPlan(noTransport, ride({ transport: "one_way" }), undefined).pickupShown).toBe(false);
+  it("undefined (loading, or the read failed): no pickup on the form, and nothing sent but a withdrawal (the review, L6)", () => {
+    expect(transportPlan(noTransport, ride({ transport: "one_way" }), undefined)).toMatchObject({ pickupShown: false, patch: null });
+    expect(transportPlan({ transport: "one_way", start_min: 600 }, ride({ transport: "round_trip" }), undefined).patch).toBeNull();
+    expect(transportPlan({ transport: "one_way", start_min: 600 }, ride(), undefined).patch).toEqual({ transport: "none" });
   });
 });
 

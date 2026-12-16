@@ -351,10 +351,14 @@ test.describe("demo build", () => {
     await expect(toast(page, "הבקשה אושרה")).toBeVisible();
     await nav(page).getByRole("link", { name: "ימים" }).click();
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^שני/ }).click();
-    // v25: the payment approved, the transport not yet arranged — still «תשלום/הסעה» (logistics'); arranged on the board, it moves on
-    await expect(slot("מרצה 04")).toContainText("תשלום/הסעה");
+    // the review (M3): the payment decided, the handler's own next step — the transport, not yet arranged, said beside it
+    await expect(slot("מרצה 04")).toContainText("לשלוח סיכום");
+    await expect(slot("מרצה 04")).toContainText("ההסעה מחכה לסידור של הלוגיסטיקה");
+    // arranged on the board (its link from the lesson page): the line goes
     await slot("מרצה 04").getByRole("link", { name: "לשיעור" }).click();
-    await page.locator('[data-page-step="pay"] [data-to-board]').click();
+    const payStep = page.locator('[data-page-step="pay"]');
+    if ((await payStep.locator("h3 button").getAttribute("aria-expanded")) !== "true") await payStep.locator("h3 button").click(); // it opens on «לשלוח סיכום»
+    await payStep.locator("[data-to-board]").click();
     const row = page.locator("li[data-transport-row]").filter({ hasText: "מרצה 04" });
     await row.getByRole("button", { name: /^סידור ההסעה/ }).click();
     const arrange = row.getByRole("form", { name: /^סידור ההסעה/ });
@@ -365,6 +369,7 @@ test.describe("demo build", () => {
     await nav(page).getByRole("link", { name: "ימים" }).click();
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^שני/ }).click();
     await expect(slot("מרצה 04")).toContainText("לשלוח סיכום");
+    await expect(slot("מרצה 04")).not.toContainText("ההסעה מחכה לסידור");
 
     // the other days' steps: «חסרים מקורות», «חסר מלווה» (its link at the escort's step), and one all in place
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^רביעי/ }).click();

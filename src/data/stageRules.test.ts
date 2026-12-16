@@ -53,8 +53,14 @@ describe("transport in two parts (v18; v25 the request and logistics' arrangemen
 
   it("the driver refuses: the shape first (bad_value), then the values — a long name before a short phone", () => {
     for (const v of [null, "נהג/ת", []]) expect(code(() => cleanTransportDriver(v))).toBe("bad_value");
-    expect(code(() => cleanTransportDriver({ pickup_address: "כתובת לדוגמה" }))).toBe("bad_value");
-    expect(code(() => cleanTransportDriver({ transport: "one_way" }))).toBe("bad_value"); // the kind is the request's
+    // the review (L3): the address and the kind are logistics' to fix too — the kind never `none` (cancel's word)
+    expect(cleanTransportDriver({ pickup_address: " כתובת   לדוגמה ", transport: "round_trip" })).toEqual({ pickup_address: "כתובת לדוגמה", transport: "round_trip" });
+    expect(cleanTransportDriver({ pickup_address: "  " })).toEqual({ pickup_address: null });
+    for (const t of ["none", "both", "", null, 1]) expect(code(() => cleanTransportDriver({ transport: t })), String(t)).toBe("bad_value");
+    expect(code(() => cleanTransportDriver({ pickup_address: 7 }))).toBe("bad_value");
+    expect(code(() => cleanTransportDriver({ pickup_address: "א".repeat(201) }))).toBe("bad_value");
+    expect(code(() => cleanTransportDriver({ pickup_address: "א".repeat(201), driver_phone: "12-34" }))).toBe("bad_value"); // the address before the phone's digits
+    expect(code(() => cleanTransportDriver({ cancel: true, transport: "one_way" }))).toBe("bad_value");
     expect(code(() => cleanTransportDriver({ driver_name: 7 }))).toBe("bad_value");
     for (const a of [null, "true", 1]) expect(code(() => cleanTransportDriver({ arranged: a }))).toBe("bad_value");
     expect(code(() => cleanTransportDriver({ driver_phone: "12-34" }))).toBe("bad_phone");

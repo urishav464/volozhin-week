@@ -226,7 +226,12 @@ export function pickupText(t: Pick<TransportLane, "details" | "lesson">): { time
 }
 
 /** What the arrangement form starts from, and measures «what changed» against: the row as the read gave it. */
-export type ArrangeBase = Pick<TransportDetails, "driver_name" | "driver_phone" | "pickup_time" | "arranged"> & { pickup_min: number | null };
+export type ArrangeBase = Pick<TransportDetails, "driver_name" | "driver_phone" | "pickup_time" | "arranged"> & {
+  pickup_min: number | null;
+  /** The review (L3): the address and the kind, logistics' to fix too (absent: the form does not offer them). */
+  pickup_address?: string | null;
+  transport?: "one_way" | "round_trip";
+};
 
 /**
  * v25 — the arrangement form's patch for set_transport_driver: «סידור ההסעה» (a driver's name and a time — the pickup
@@ -237,7 +242,7 @@ export type ArrangeBase = Pick<TransportDetails, "driver_name" | "driver_phone" 
  */
 export function arrangePatch(
   loaded: ArrangeBase,
-  draft: { name: string; phone: string; time: string },
+  draft: { name: string; phone: string; time: string; address?: string; kind?: "one_way" | "round_trip" },
   lessonStart: number,
 ): { patch: TransportDriverPatch; missing: "name" | "time" | null } {
   const text = (v: string) => v.trim() || null;
@@ -255,6 +260,11 @@ export function arrangePatch(
     p.pickup_min = min;
   }
   if (!loaded.arranged) p.arranged = true;
+  // the review (L3): the address and the kind, only when the form offers them (the row's kind known) and they changed
+  if (loaded.transport !== undefined) {
+    if (draft.address !== undefined && text(draft.address) !== (loaded.pickup_address ?? null)) p.pickup_address = text(draft.address);
+    if (draft.kind !== undefined && draft.kind !== loaded.transport) p.transport = draft.kind;
+  }
   return { patch: p, missing: null };
 }
 

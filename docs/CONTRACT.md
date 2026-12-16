@@ -2813,6 +2813,32 @@ Only what differs is written; `arranged` changed raises the version; one log lin
 `format_version` 10: a lesson carries `transport_arranged`; the personal-data file's transport rows keep their five fields
 (`arranged` read from the lesson).
 
+## The review of the first v25 commit (no new version)
+
+- **`move_lesson`** — a lesson whose transport is arranged, moved to another **day or start**, is un-arranged in the same
+  write, as `set_transport_driver`'s `arranged: false` does: `transport_arranged` := false, the driver's name and phone
+  cleared, the address and the time kept; one `transport` log line `{fields: [driver_name?, driver_phone?, "arranged"],
+  via: "move"}`. Another room alone (the same day and start) changes nothing of it. The move's own version + 1 is the
+  only one.
+- **`set_transport_driver`** — also takes `pickup_address` (one line ≤ 200, empty → null) and the kind, `transport`
+  (`one_way` or `round_trip`; `none` is `bad_value` — the withdrawal is `cancel`), for the same callers: logistics fix an
+  arranged transport's address or kind without wiping its driver. The values in the order: the minute, the name, the
+  phone's length, the time, the address, then the phone's digits. The kind changed raises the version (once, with
+  `arranged`); the log's field order is `transport, driver_name, driver_phone, arranged, pickup_address, pickup_time,
+  pickup_min`.
+- **`reopen_lesson`** — by an admin of the edition on an arranged transport (the handler is refused, above): the
+  transport still goes with the stages, now with a `transport` log line `{fields: ["transport"], via: "reopen"}`.
+- **The migration** — a request that was `rejected` is never made «סודרה», whatever its old row said (its driver would
+  have shown on the escort's link); a `pending` one marked arranged with a driver is.
+- **`nextLessonStep`** (`src/domain/stages.ts`) — waits for the payment alone (`pending`, or `rejected`, with an amount):
+  a transport not yet arranged holds none of the handler's steps; the dot (`payStageSettled`) still waits for it, and
+  «היום שלי» says «ההסעה מחכה לסידור של הלוגיסטיקה» beside the step (`TRANSPORT_WAIT`).
+- **`escort_pickup`'s `transport_arranged`** on the escort's page: its own sentence («ההסעה כבר סודרה על ידי
+  הלוגיסטיקה…», `ESCORT_ARRANGED`), and the page read again. A request's form sends nothing while a kind is chosen and its
+  pickup is not read (loading, or the read failed).
+- Known and kept: a member row with no edition (`edition_id` null) and a logistics role arranges in every real, live
+  edition — no screen makes such a row, and reads have answered it the same way since v18.
+
 ## Errors (v25)
 
 New: **`transport_arranged`** — «ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה. כדי לפתוח את השיעור מחדש

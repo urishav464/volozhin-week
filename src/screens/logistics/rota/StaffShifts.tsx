@@ -246,7 +246,7 @@ export function StaffShifts({ ctx }: { ctx: RotaCtx }) {
             <Button onClick={() => void transports.load()}>לנסות שוב</Button>
           </div>
         ) : (
-          transports.rows != null && <p data-staff-transports={legs.length}>בלו״ז מופיעות גם ההסעות שמותר לך לראות (מקווקו: עוד ממתין לאישור; ירוק: סודר) — רק כאן, לא בדפים להדפסה. לחיצה על הסעה פותחת את לוח ההסעות.</p>
+          transports.rows != null && <p data-staff-transports={legs.length}>בלו״ז מופיעות גם ההסעות שמותר לך לראות (מקווקו: התבקשה ועוד לא סודרה; ירוק: סודרה) — רק כאן, לא בדפים להדפסה. לחיצה על הסעה פותחת את לוח ההסעות.</p>
         )}
       </div>
 

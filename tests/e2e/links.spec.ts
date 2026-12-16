@@ -995,6 +995,16 @@ test.describe("mock build", () => {
     expect(sb.rpc.get("escort_view")).toEqual([{ p_token: TOKEN }]);
     expect(sb.rpc.get("escort_tick")).toEqual([{ p_token: TOKEN, p_lesson: 41, p_item: "reminded", p_on: true }]);
     expect(sb.rpc.get("escort_pickup")).toEqual([{ p_token: TOKEN, p_lesson: 42, p_address: "  כתובת לדוגמה  " }]);
+    // the review (L5): arranged meanwhile — the escort's own sentence (not the team's), and the page read again
+    await page.route("**/rest/v1/rpc/escort_pickup", (route) =>
+      route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "P0001", message: "transport_arranged", details: null, hint: null }) }),
+    );
+    const views = sb.count("/rest/v1/rpc/escort_view");
+    await pickup.getByLabel("כתובת איסוף למרצה").fill("כתובת נוספת לדוגמה");
+    await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
+    await expect(pickup.getByRole("alert")).toHaveText("ההסעה כבר סודרה על ידי הלוגיסטיקה, ולכן הכתובת לא נשלחה. הדף נטען מחדש.");
+    await expect.poll(() => sb.count("/rest/v1/rpc/escort_view")).toBeGreaterThan(views);
+    await page.unroute("**/rest/v1/rpc/escort_pickup");
 
     // the sign-up: the sessions with their dates, one book, one call, the same answer
     await page.goto(`${mockUrl()}/k#${TOKEN}`);

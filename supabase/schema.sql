@@ -1149,6 +1149,11 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
     -- sent, the escort, the sources. Whoever closes the lesson next starts them over,
     -- and the next handler never reads the last speaker's pickup address.
     delete from public.transport_details where lesson_id = v_l.id;
+    -- v25 (the review, L4): an arranged transport goes with them — said on the
+    -- lesson's timeline, as logistics' own cancel is
+    if v_l.transport_arranged then
+      perform app.log_event(v_l.edition_id, 'lessons', v_l.id, 'transport', '{"fields": ["transport"], "via": "reopen"}'::jsonb);
+    end if;
     update public.lessons
        set state = 'draft',
            pay_amount = null, transport = 'none', transport_arranged = false,
@@ -1169,6 +1174,9 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
     v_me    bigint;
     v_owner bigint;
     v_c     text;
+    v_unarr boolean;
+    v_dn    text;
+    v_dp    text;
   begin
     select * into v_l from public.lessons where id = p_lesson for update;
     if v_l.id is null or v_l.state = 'cancelled' then perform app.refuse('cell_closed'); end if;
@@ -1189,15 +1197,32 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
       perform app.refuse('outside_grid');
     end if;
     if not exists (select 1 from public.rooms where id = p_room and edition_id = v_l.edition_id) then perform app.refuse('bad_shape'); end if;
+    -- v25 (the review, M1): a transport logistics arranged for another day or start
+    -- is stale — the move un-arranges it as their «ביטול הסידור» does: «התבקשה»
+    -- again, the driver's name and phone cleared, the address and the time kept,
+    -- one log line. Another room alone changes nothing of it.
+    v_unarr := v_l.transport_arranged and (p_day, p_start) is distinct from (v_l.day, v_l.start_min);
     begin
       update public.lessons
          set day = p_day, start_min = p_start, end_min = p_end, room_id = p_room,   -- needs_reconfirm: app.lessons_reconfirm (v7)
+             transport_arranged = transport_arranged and not v_unarr,
              version = version + 1, updated_by = v_me
        where id = v_l.id;
     exception when exclusion_violation then
       get stacked diagnostics v_c = constraint_name;
       perform app.refuse(app.exclusion_code(v_c));
     end;
+    if v_unarr then
+      -- (the table is made further down this file: its row read into plain variables)
+      select driver_name, driver_phone into v_dn, v_dp from public.transport_details where lesson_id = v_l.id for update;
+      update public.transport_details set driver_name = null, driver_phone = null where lesson_id = v_l.id;
+      perform app.log_event(v_l.edition_id, 'lessons', v_l.id, 'transport', jsonb_build_object(
+        'fields', to_jsonb(array_remove(array[
+          case when v_dn is not null then 'driver_name' end,
+          case when v_dp is not null then 'driver_phone' end,
+          'arranged'], null)),
+        'via', 'move'));
+    end if;
   end
   $$;
 
@@ -2814,7 +2839,9 @@ alter table public.transport_details enable row level security;
 -- it gone). DECISIONS «גרסה 25»:
 --   * «סודרה» moves to the lesson: marked arranged WITH a driver → lessons.
 --     transport_arranged; marked arranged with no driver → «התבקשה» (requested),
---     for logistics to arrange — its address and time kept;
+--     for logistics to arrange — its address and time kept. (The review, M2: a
+--     request that was REJECTED is never «סודרה», though it was marked so — its
+--     driver would show on the escort's link; a pending one marked so is.)
 --   * the approval is the payment's alone: a request with no amount (a transport
 --     only) has none any more — pending, approved or rejected alike, its note and
 --     who decided cleared; a rejected payment stays «לא אושר», and its transport,
@@ -2831,6 +2858,7 @@ begin
          set transport_arranged = true, version = l.version + 1
         from public.transport_details t
        where t.lesson_id = l.id and l.transport <> 'none' and t.arranged and t.driver_name is not null
+         and l.approval <> 'rejected'
     $m$;
     update public.lessons
        set approval = 'none', approval_note = null, approved_by = null, approved_at = null, version = version + 1
@@ -3330,7 +3358,10 @@ create or replace function public.set_transport_request(p_lesson bigint, p_field
 -- archived; an edition's admin and content: `forbidden`), on a transport asked
 -- (`no_transport`), by who may read it back (app.may_see_transport, `transport_hidden`:
 -- never a practice or demo week's logistics). Keys: driver_name, driver_phone,
--- arranged (a JSON boolean), pickup_time, pickup_min — and `cancel` (JSON true,
+-- arranged (a JSON boolean), pickup_time, pickup_min — the review (L3): also
+-- pickup_address and the kind (`transport`: one_way or round_trip; 'none' is
+-- `bad_value` — the withdrawal is `cancel`), so logistics fix an arranged
+-- transport's address or kind without wiping its driver — and `cancel` (JSON true,
 -- alone). The row as the patch leaves it must be:
 --   * arranged («סודרה») — a driver's name and a time (pickup_min) set, else
 --     `bad_value`; a phone is optional (the escort's page shows it);
@@ -3340,8 +3371,9 @@ create or replace function public.set_transport_request(p_lesson bigint, p_field
 -- The time may be set while requested too (logistics plan first). `cancel`: the
 -- transport is withdrawn — the kind back to 'none', the row (its address, time,
 -- driver) deleted, whatever the state: the instructor's «only logistics closes it».
--- `arranged` changed (or a cancel) raises the lesson's version; the log names the
--- fields — `arranged` among them, `transport` for a cancel — never a value.
+-- `arranged` or the kind changed (or a cancel) raises the lesson's version, once;
+-- the log names the fields — `arranged` among them, `transport` for a cancel or a
+-- kind changed — never a value.
 create or replace function public.set_transport_driver(p_lesson bigint, p_fields jsonb) returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -3353,6 +3385,8 @@ create or replace function public.set_transport_driver(p_lesson bigint, p_fields
     v_phone  text;
     v_time   text;
     v_min    integer;
+    v_addr   text;
+    v_kind   text;
     v_arr    boolean;
     n_name   text;
     n_phone  text;
@@ -3363,7 +3397,9 @@ create or replace function public.set_transport_driver(p_lesson bigint, p_fields
     if not app.may_see_transport(p_lesson) then perform app.refuse('transport_hidden'); end if;
     if p_fields is null or jsonb_typeof(p_fields) <> 'object' then perform app.refuse('bad_value'); end if;
     if exists (select 1 from jsonb_object_keys(p_fields) as k(k)
-                where k.k not in ('driver_name', 'driver_phone', 'arranged', 'pickup_time', 'pickup_min', 'cancel'))
+                where k.k not in ('driver_name', 'driver_phone', 'arranged', 'pickup_time', 'pickup_min', 'pickup_address', 'transport', 'cancel'))
+       or (p_fields ? 'transport' and (jsonb_typeof(p_fields -> 'transport') <> 'string' or p_fields ->> 'transport' not in ('one_way', 'round_trip')))
+       or jsonb_typeof(p_fields -> 'pickup_address') not in ('string', 'null')
        or jsonb_typeof(p_fields -> 'driver_name') not in ('string', 'null')
        or jsonb_typeof(p_fields -> 'driver_phone') not in ('string', 'null')
        or jsonb_typeof(p_fields -> 'pickup_time') not in ('string', 'null')
@@ -3381,6 +3417,8 @@ create or replace function public.set_transport_driver(p_lesson bigint, p_fields
     v_name  := app.clean_line(p_fields ->> 'driver_name', 80);
     v_phone := app.clean_line(p_fields ->> 'driver_phone', 40);
     v_time  := app.clean_line(p_fields ->> 'pickup_time', 60);
+    v_addr  := app.clean_line(p_fields ->> 'pickup_address', 200);
+    v_kind  := coalesce(p_fields ->> 'transport', v_l.transport);
     if v_phone is not null and char_length(regexp_replace(v_phone, '[^0-9]', '', 'g')) < 6 then perform app.refuse('bad_phone'); end if;
 
     select * into v_old from public.transport_details where lesson_id = p_lesson for update;
@@ -3399,24 +3437,27 @@ create or replace function public.set_transport_driver(p_lesson bigint, p_fields
 
     select coalesce(array_agg(u.f order by u.o), '{}') into v_fields
       from unnest(array[
+        case when v_kind is distinct from v_l.transport then 'transport' end,
         case when n_name is distinct from v_old.driver_name then 'driver_name' end,
         case when n_phone is distinct from v_old.driver_phone then 'driver_phone' end,
         case when v_arr is distinct from v_l.transport_arranged then 'arranged' end,
+        case when p_fields ? 'pickup_address' and v_addr is distinct from v_old.pickup_address then 'pickup_address' end,
         case when p_fields ? 'pickup_time' and v_time is distinct from v_old.pickup_time then 'pickup_time' end,
         case when n_min is distinct from v_old.pickup_min then 'pickup_min' end]) with ordinality as u(f, o)
      where u.f is not null;
     if cardinality(v_fields) = 0 then return; end if;
-    if cardinality(array_remove(v_fields, 'arranged')) > 0 then
-      insert into public.transport_details as t (lesson_id, driver_name, driver_phone, pickup_time, pickup_min)
-      values (p_lesson, n_name, n_phone, v_time, n_min)
+    if cardinality(array_remove(array_remove(v_fields, 'arranged'), 'transport')) > 0 then
+      insert into public.transport_details as t (lesson_id, driver_name, driver_phone, pickup_address, pickup_time, pickup_min)
+      values (p_lesson, n_name, n_phone, v_addr, v_time, n_min)
       on conflict (lesson_id) do update
-        set driver_name  = excluded.driver_name,
-            driver_phone = excluded.driver_phone,
-            pickup_time  = case when p_fields ? 'pickup_time' then excluded.pickup_time else t.pickup_time end,
-            pickup_min   = excluded.pickup_min;
+        set driver_name    = excluded.driver_name,
+            driver_phone   = excluded.driver_phone,
+            pickup_address = case when p_fields ? 'pickup_address' then excluded.pickup_address else t.pickup_address end,
+            pickup_time    = case when p_fields ? 'pickup_time' then excluded.pickup_time else t.pickup_time end,
+            pickup_min     = excluded.pickup_min;
     end if;
-    if v_arr is distinct from v_l.transport_arranged then
-      update public.lessons set transport_arranged = v_arr, version = version + 1, updated_by = v_me where id = v_l.id;
+    if v_arr is distinct from v_l.transport_arranged or v_kind is distinct from v_l.transport then
+      update public.lessons set transport_arranged = v_arr, transport = v_kind, version = version + 1, updated_by = v_me where id = v_l.id;
     end if;
     perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', jsonb_build_object('fields', to_jsonb(v_fields)));
   end

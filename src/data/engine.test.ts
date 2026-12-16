@@ -950,7 +950,7 @@ describe("transport in two parts (v18; v25 the transport's two sides, no approva
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { nope: 1 } as never))).toBe("no_transport");
     e.setTransportRequest(id, { transport: "one_way" });
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { nope: 1 } as never))).toBe("bad_value");
-    expect(code(() => as(LOGISTICS).setTransportDriver(id, { pickup_address: "כתובת לדוגמה" } as never))).toBe("bad_value"); // the request's key
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { transport: "none" } as never))).toBe("bad_value"); // cancel's word (the review, L3)
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { arranged: null as never }))).toBe("bad_value");
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { cancel: true, arranged: false } as never))).toBe("bad_value");
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_phone: "12-34" }))).toBe("bad_phone");

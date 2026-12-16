@@ -74,7 +74,8 @@ export interface TransportPlan {
 
 /**
  * The transport's plan for the form as it stands. `d`: the pickup as the caller may read it — undefined while it loads
- * (no pickup on the form yet), null when it is not theirs to keep (a practice or demo week: the kind alone is sent).
+ * or after its read failed (no pickup on the form, and nothing sent but a withdrawal), null when it is not theirs to
+ * keep (a practice or demo week: the kind alone is sent).
  */
 export function transportPlan(l: Pick<Lesson, "transport" | "start_min">, f: TransportInput, d: TransportDetails | null | undefined): TransportPlan {
   const pickupShown = f.transport !== "none" && d != null;
@@ -87,8 +88,11 @@ export function transportPlan(l: Pick<Lesson, "transport" | "start_min">, f: Tra
   const min = pickupShown ? pickupMin(time, l.start_min) : null;
   const problem = pickupShown && (!address.trim() || min == null) ? NEED_PICKUP : null;
   const withdraw = f.transport === "none";
+  // the review (L6): a kind chosen while the pickup is not read (still loading, or the read failed) sends nothing — it
+  // would go out with no address and no time
+  const unread = !withdraw && d === undefined;
   const patch: TransportRequestPatch | null =
-    problem != null || (!kindChanged && !pickupChanged)
+    problem != null || unread || (!kindChanged && !pickupChanged)
       ? null
       : withdraw
         ? { transport: "none" }

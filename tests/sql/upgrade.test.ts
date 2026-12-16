@@ -81,6 +81,12 @@ const MOVED: [string, number | null, string, string, { arranged: boolean; driver
   ["ptApprovedArranged", 400, "round_trip", "approved", { arranged: true, driver: true }],
   ["pPending", 250, "none", "pending", null],
   ["pApproved", 200, "none", "approved", null],
+  // the review (M2): a request refused, arranged meanwhile with a driver — never «סודרה» (its driver would show on the
+  // escort's link); a pending one arranged stays «סודרה», as the rule is written
+  ["tRejectedArranged", null, "round_trip", "rejected", { arranged: true, driver: true }],
+  ["ptRejectedArranged", 350, "one_way", "rejected", { arranged: true, driver: true }],
+  ["tPendingArranged", null, "one_way", "pending", { arranged: true, driver: true }],
+  ["ptPendingArranged", 150, "round_trip", "pending", { arranged: true, driver: true }],
 ];
 const MOVED_TO: Record<string, [string, string, boolean, boolean]> = {
   tPending: ["none", "round_trip", false, false],
@@ -92,6 +98,10 @@ const MOVED_TO: Record<string, [string, string, boolean, boolean]> = {
   ptApprovedArranged: ["approved", "round_trip", true, true],
   pPending: ["pending", "none", false, false],
   pApproved: ["approved", "none", false, true],
+  tRejectedArranged: ["none", "round_trip", false, false],
+  ptRejectedArranged: ["rejected", "one_way", false, true],
+  tPendingArranged: ["none", "one_way", true, false],
+  ptPendingArranged: ["pending", "round_trip", true, false],
 };
 
 /** «תורנויות» (v16; v20's two tables): every table, empty after the run but for what the test wrote. */

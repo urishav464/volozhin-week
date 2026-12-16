@@ -287,6 +287,9 @@ function Ticks({
   );
 }
 
+/** An escort's pickup sent after logistics arranged the transport (escort_pickup's `transport_arranged`). */
+export const ESCORT_ARRANGED = "ההסעה כבר סודרה על ידי הלוגיסטיקה, ולכן הכתובת לא נשלחה. הדף נטען מחדש.";
+
 /** The pickup address: sent to the team, never read back through the link. */
 function Pickup({ lesson: l, port, token, onLost }: { lesson: EscortLesson; port: PublicPort; token: string; onLost: () => void }) {
   const id = useId();
@@ -310,6 +313,11 @@ function Pickup({ lesson: l, port, token, onLost }: { lesson: EscortLesson; port
       if (code === "bad_value") setProblem(`צריך לכתוב את הכתובת בשורה אחת, עד ${STAGE_LIMITS.pickup_address} תווים.`);
       else if (code === "link_invalid") {
         setProblem("הכתובת לא נשלחה: השיעור כבר לא מופיע בקישור הזה. הדף נטען מחדש.");
+        onLost();
+      } else if (code === "transport_arranged") {
+        // the review (L5): arranged meanwhile — the escort's own words (not the trainees'), and the page read again,
+        // where the driver now shows
+        setProblem(ESCORT_ARRANGED);
         onLost();
       } else setProblem(code ? errorMessage(code) : "הכתובת לא נשלחה. אפשר לנסות שוב.");
     } finally {

@@ -148,24 +148,29 @@ export function cleanTransportRequest(v: unknown): TransportRequestPatch {
 /**
  * public.set_transport_driver (v18; v25 logistics' side): any of driver_name, driver_phone, pickup_time (one line each,
  * empty → null; a phone of at least 6 digits, else `bad_phone`), pickup_min (a whole minute 0…1830, or null), arranged
- * (a boolean) — or `cancel` (true, alone). The shape first — any other key, a text that is neither a string nor null,
- * an `arranged` that is not true or false, a cancel that is not `true` alone: `bad_value` — then the values in the
- * database's order (the minute, the name, the phone's length, the time, then the phone's digits). Whether the row is
- * whole (arranged ⇒ a driver and a time; not ⇒ no driver) is the command's to check, against the row.
+ * (a boolean); the review (L3): pickup_address (one line ≤ 200) and the kind (`transport`: one_way or round_trip —
+ * `none` is `bad_value`: the withdrawal is cancel) — or `cancel` (true, alone). The shape first — any other key, a text
+ * that is neither a string nor null, an `arranged` that is not true or false, a kind not one of the two, a cancel that
+ * is not `true` alone: `bad_value` — then the values in the database's order (the minute, the name, the phone's length,
+ * the time, the address, then the phone's digits). Whether the row is whole (arranged ⇒ a driver and a time; not ⇒ no
+ * driver) is the command's to check, against the row.
  */
 export function cleanTransportDriver(v: unknown): TransportDriverPatch {
   const entries = presentKeys(v);
   for (const [k, x] of entries) {
-    if (k === "driver_name" || k === "driver_phone" || k === "pickup_time") {
+    if (k === "driver_name" || k === "driver_phone" || k === "pickup_time" || k === "pickup_address") {
       if (!isText(x)) fail("bad_value");
     } else if (k === "arranged") {
       if (typeof x !== "boolean") fail("bad_value");
+    } else if (k === "transport") {
+      if (x !== "one_way" && x !== "round_trip") fail("bad_value");
     } else if (k === "cancel") {
       if (x !== true || entries.length !== 1) fail("bad_value");
     } else if (k !== "pickup_min") fail("bad_value");
   }
   const p = Object.fromEntries(entries) as {
-    driver_name?: string | null; driver_phone?: string | null; pickup_time?: string | null; pickup_min?: unknown; arranged?: boolean; cancel?: true;
+    driver_name?: string | null; driver_phone?: string | null; pickup_time?: string | null; pickup_address?: string | null; pickup_min?: unknown;
+    arranged?: boolean; transport?: "one_way" | "round_trip"; cancel?: true;
   };
   if (p.cancel === true) return { cancel: true };
   const out: TransportDriverPatch = {};
@@ -173,8 +178,10 @@ export function cleanTransportDriver(v: unknown): TransportDriverPatch {
   if ("driver_name" in p) out.driver_name = cleanLine(p.driver_name, STAGE_LIMITS.driver_name);
   const phone = "driver_phone" in p ? cleanLine(p.driver_phone, STAGE_LIMITS.driver_phone) : undefined;
   if ("pickup_time" in p) out.pickup_time = cleanLine(p.pickup_time, STAGE_LIMITS.pickup_time);
+  if ("pickup_address" in p) out.pickup_address = cleanLine(p.pickup_address, STAGE_LIMITS.pickup_address);
   if (phone !== undefined) out.driver_phone = cleanPhone(phone);
   if ("arranged" in p) out.arranged = p.arranged === true;
+  if ("transport" in p) out.transport = p.transport;
   return out;
 }
 

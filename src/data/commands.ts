@@ -151,6 +151,9 @@ export type TransportDriverPatch = Partial<{
   arranged: boolean;
   pickup_time: string | null;
   pickup_min: number | null;
+  /** The review (L3): logistics fix the address and the kind (never `none`: that is `cancel`). */
+  pickup_address: string | null;
+  transport: "one_way" | "round_trip";
   cancel: true;
 }>;
 
