@@ -32,7 +32,7 @@ interface Spec {
 /** Ids: cohorts 1…, groups 1… in order (א1 = 1), duties 1…. */
 function build(spec: Spec): RotaSuggestInput & { data: RotaData } {
   const edition = spec.edition ?? WEEK;
-  const data: RotaData = { cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [] };
+  const data: RotaData = { cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [] };
   let gid = 0;
   spec.cohorts.forEach((c, i) => {
     data.cohorts.push({ id: i + 1, edition_id: 1, letter: c.letter, name: `מכינה לדוגמה ${c.letter}`, trainees: null, diet_veg: null, diet_gf: null, diet_both: null, contact_name: null, sort: i + 1 });

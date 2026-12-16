@@ -10,7 +10,7 @@
 //   unknown  its read failed («לא נטען»), or the requests and transports for a viewer the read answers none here («לא זמין במחזור הזה»).
 // A failed read turns only its own tasks unknown. Each task links to the page that does it. Every count is one of the
 // rules the pages themselves use (rotaWarnings, pendingPayments, printRows, paymentRows, boardCounts, the reader's
-// manifest, escortable, kkStatus) — nothing here decides anything of its own.
+// manifest, escortable, kkStatus, v24 shoppingOf) — nothing here decides anything of its own.
 import type { LessonTransport } from "../../data/commands";
 import type { KkData } from "../../data/kk";
 import { type RotaData, staffKnown } from "../../data/rota";
@@ -23,13 +23,14 @@ import { byCohortOrder, canDrive, cohortHelps, presenceMarked } from "../../doma
 import { rotaWarnings } from "../../domain/rotaWarnings";
 import type { Week } from "../../domain/types";
 import { paymentRows, printRows } from "../../exports/logistics";
-import { prepCounts } from "../../exports/rota";
+import { prepCounts, shoppingOf } from "../../exports/rota";
+import { todayColumn } from "../../offline/view";
 import { filesAfterSent, readerManifest, readerRows } from "../../reader/model";
 import { LOGISTICS_AREAS, type LogisticsArea, logisticsPath, type PageKey } from "./areas";
 import { boardCounts } from "./lanes";
 
 export type TaskState = "done" | "open" | "empty" | "unknown";
-export type TaskKey = "requests" | "drivers" | "payments" | "presence" | "assign" | "prep" | "escorts" | "signups" | "books" | "prints" | "reader";
+export type TaskKey = "requests" | "drivers" | "payments" | "presence" | "assign" | "prep" | "shopping" | "catering" | "escorts" | "signups" | "books" | "prints" | "reader";
 
 export interface Task {
   key: TaskKey;
@@ -236,17 +237,60 @@ function readerTask(week: Week): Task {
   return printable ? task(base, "open", "עוד לא נשלחה לדפוס") : task(base, "empty", "עוד אין חומרים במקראה");
 }
 
-/** «מוצ״ש»: Saturday night's tasks done and its shopping list bought — each list's part only when it has rows. */
+/** «מוצ״ש»: Saturday night's tasks done (v24: its shopping is a run's — «יציאות קניות»). */
 function prepTask(rota: RotaData | null): Task {
   const base: Base = { key: "prep", title: "מוצ״ש", page: "rota/prep" };
   if (!rota) return task(base, "unknown", NOT_LOADED);
   const c = prepCounts(rota);
-  if (c.tasks === 0 && c.items === 0) return task(base, "empty", "עוד אין משימות או קניות");
+  if (c.tasks === 0) return task(base, "empty", "עוד אין משימות");
+  return task(base, c.tasksDone === c.tasks ? "done" : "open", `${c.tasksDone}/${c.tasks} משימות בוצעו`);
+}
+
+/**
+ * v24 «יציאות קניות»: the runs, and of their lists (shoppingOf — the page's own model) the lines not computable yet
+ * (TBD), the cooked meals before the first run and the lines bought of all; done when every line is bought and none is
+ * TBD or left out. Counts only, no date.
+ */
+function shoppingTask(rota: RotaData | null, week: Week): Task {
+  const base: Base = { key: "shopping", title: "יציאות קניות", page: "rota/food" };
+  if (!rota) return task(base, "unknown", NOT_LOADED);
+  const sh = shoppingOf(rota, week.edition, week.rows);
+  if (sh.runs.length === 0) return task(base, "empty", "עוד אין יציאות קניות");
+  const lines = sh.runs.flatMap((r) => [...r.lines.map((l) => r.bought.has(l.key)), ...r.own.map((x) => x.bought)]);
+  const bought = lines.filter(Boolean).length;
+  const tbd = sh.runs.filter((r) => r.lines.some((l) => l.qty == null)).length;
   const parts = [
-    ...(c.tasks > 0 ? [`${c.tasksDone}/${c.tasks} משימות בוצעו`] : []),
-    ...(c.items > 0 ? [`${c.itemsBought}/${c.items} פריטים נקנו`] : []),
+    `יציאות קניות: ${sh.runs.length}`,
+    lines.length === 0 ? "עוד אין פריטים ברשימות" : `נקנו ${bought} מתוך ${lines.length}`,
+    ...(tbd > 0 ? [count(tbd, "ברשימה אחת חסרים נתונים (TBD)", (n) => `ב-${n} רשימות חסרים נתונים (TBD)`)] : []),
+    ...(sh.before.length > 0 ? [count(sh.before.length, "ארוחה אחת לפני היציאה הראשונה", (n) => `${n} ארוחות לפני היציאה הראשונה`)] : []),
   ];
-  return task(base, c.tasksDone === c.tasks && c.itemsBought === c.items ? "done" : "open", parts.join(" · "));
+  const done = lines.length > 0 && bought === lines.length && tbd === 0 && sh.before.length === 0;
+  return task(base, done ? "done" : "open", parts.join(" · "));
+}
+
+/**
+ * v24 «קייטרינג»: during the week (today is one of its days, todayColumn — a night's hours are the day before's), today's
+ * caterer's meals: each marked «נשלח», or «לא נשלח היום». Before it (or while its date is TBD) nothing is sent yet — how
+ * many meals are the caterer's; after it, nothing to do.
+ */
+function cateringTask(rota: RotaData | null, week: Week, nowIso: string): Task {
+  const base: Base = { key: "catering", title: "קייטרינג", page: "rota/food" };
+  if (!rota) return task(base, "unknown", NOT_LOADED);
+  const catering = shoppingOf(rota, week.edition, week.rows).meals.filter((m) => m.kind === "catering");
+  if (catering.length === 0) return task(base, "empty", "אין ארוחות בקייטרינג");
+  const today = todayColumn(week.edition.start_date, nowIso);
+  if (today == null) {
+    const days = daysToWeek(week.edition.start_date, nowIso);
+    if (days != null && days < 0) return task(base, "empty", "השבוע הסתיים");
+    return task(base, "empty", `${count(catering.length, "ארוחה אחת בקייטרינג", (n) => `${n} ארוחות בקייטרינג`)} · שולחים את המספרים בכל יום`);
+  }
+  const ofToday = catering.filter((m) => m.day === today);
+  if (ofToday.length === 0) return task(base, "done", "אין קייטרינג היום");
+  const unsent = ofToday.filter((m) => m.sentAt == null);
+  if (unsent.length > 0) return task(base, "open", "לא נשלח היום");
+  const last = ofToday.map((m) => m.sentAt!).sort().at(-1)!;
+  return task(base, "done", `נשלח היום ב-${israelMoment(last).split(" ")[1]}`);
 }
 
 /**
@@ -289,6 +333,8 @@ export function logisticsTasks(input: TasksInput, nowIso: string): { line: strin
     presenceTask(rota),
     assignTask(rota, week),
     prepTask(rota),
+    shoppingTask(rota, week),
+    cateringTask(rota, week, nowIso),
     escortsTask(week),
     signupsTask(week, kk),
     booksTask(week, kk, nowMs),

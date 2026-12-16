@@ -23,6 +23,14 @@
 // the trainees'; a Saturday-night task is a cohort's: `addPrepFor` — one insert of rows of `kind` given to `cohort` (a ref,
 // or null), `setPrepCohort` — one row of `kind` («פריט לדוגמה», written before the case as `updatePrep`'s) given to
 // `cohort`; on an "ok", `cohorts` is the cohort of each of the edition's rows afterwards, in order (an item's always null).
+//
+// v24 (the food): the fixture has Monday's dinner cooked for 50 (its settings), an item of its menu (MI), a shopping run
+// «מוצ״ש» (R) with a line of its own (L) and a «נקנה» mark of a computed line — ROTA_FIXTURE.food. The new ops send what
+// the Supabase port sends (raw on the database: the guards are the backstop) — `setMeal` (an UPDATE by the meal's key,
+// then an INSERT when none was there; `sent` as any time, which the guard replaces with its own), `addMealItems`,
+// `updateMealItem` (MI), `addShopRun`, `updateShopRun` (R), `addShopLines`, `updateShopLine` (L), `setBought` (a mark
+// upserted, or deleted) — and on an "ok", `food` is the edition's food afterwards, each list in load_rota's order (only
+// the lists given are compared). A Saturday-night item is refused since v24 (`bad_value`): the shopping list is a run's.
 import type { NewAssignment, NewCohort, NewDuty, NewGroup, NewStaffShift, PrepKind, RotaShiftsSetting } from "../data/rota";
 
 /** The id no row has, for a ref «MISSING». */
@@ -58,7 +66,33 @@ export const ROTA_FIXTURE = {
     { cohort: "A", duty: "D2" },
     { cohort: "N", duty: "D1" },
   ],
+  /** v24: Monday's dinner (the template's 19:00 row) cooked for 50, an item of its menu, a run «מוצ״ש» with a line of its own and a mark. */
+  food: {
+    meal: { day: 1, start_min: 1140, kind: "cook", base_n: 50 },
+    item: { ref: "MI", day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 6, unit: 'ק"ג', diet: null },
+    run: { ref: "R", name: "מוצ״ש", day: -1, time_min: 1260 },
+    line: { ref: "L", name: "פריט נוסף לדוגמה", qty: "2", unit: null },
+    mark: 'פריט לדוגמה|ק"ג',
+  },
 } as const;
+
+/** v24: the edition's food after a case, each list in load_rota's order — only the lists a case gives are compared. */
+export interface FoodState {
+  /** day, start, kind, base N, «נשלח» (whether set). */
+  meals?: [number, number, string | null, number | null, boolean][];
+  /** day, start, name, quantity, unit, diet. */
+  items?: [number, number, string, number, string | null, string | null][];
+  /** name, day, time. */
+  runs?: [string, number, number][];
+  /** a line's name, quantity, unit, «נקנה». */
+  lines?: [string, string | null, string | null, boolean][];
+  /** the marks' keys. */
+  marks?: string[];
+}
+
+const DINNER = { day: 1, start_min: 1140 } as const;
+const LUNCH = { day: 1, start_min: 795 } as const;
+const MI: [number, number, string, number, string | null, string | null] = [1, 1140, "פריט לדוגמה", 6, 'ק"ג', null];
 
 /** A reference into the fixture («A», «G1», «D2»…) where an id goes. */
 export type Ref = string;
@@ -81,7 +115,7 @@ export type RotaCase =
       expect: string;
       prep?: { text: string; kind: PrepKind; qty: string | null }[];
     }
-  | { name: string; op: "updatePrep"; kind: PrepKind; args: { qty: string | null }; expect: string; prep?: { text: string; kind: PrepKind; qty: string | null }[] }
+  | { name: string; op: "updatePrep"; kind: PrepKind; args: { qty?: string | null; kind?: unknown }; expect: string; prep?: { text: string; kind: PrepKind; qty: string | null }[] }
   | { name: string; op: "setShifts"; args: RotaShiftsSetting | null; expect: string }
   | { name: string; op: "setContact"; ref: Ref; args: string | null; expect: string }
   // v20
@@ -90,7 +124,16 @@ export type RotaCase =
   | { name: string; op: "setCohortContact"; ref: Ref; args: string | null; expect: string }
   // v23
   | { name: string; op: "addPrepFor"; kind: PrepKind; cohort: Ref | null; args: string[]; expect: string; cohorts?: (Ref | null)[] }
-  | { name: string; op: "setPrepCohort"; kind: PrepKind; cohort: Ref | null; expect: string; cohorts?: (Ref | null)[] };
+  | { name: string; op: "setPrepCohort"; kind: PrepKind; cohort: Ref | null; expect: string; cohorts?: (Ref | null)[] }
+  // v24
+  | { name: string; op: "setMeal"; meal: { day: number; start_min: number }; args: { kind?: unknown; base_n?: unknown; sent?: boolean }; expect: string; food?: FoodState }
+  | { name: string; op: "addMealItems"; meal: { day: number; start_min: number }; args: Record<string, unknown>[]; expect: string; food?: FoodState }
+  | { name: string; op: "updateMealItem"; args: Record<string, unknown>; expect: string; food?: FoodState }
+  | { name: string; op: "addShopRun"; args: Record<string, unknown>; expect: string; food?: FoodState }
+  | { name: string; op: "updateShopRun"; args: Record<string, unknown>; expect: string; food?: FoodState }
+  | { name: string; op: "addShopLines"; run: Ref; args: Record<string, unknown>[]; expect: string; food?: FoodState }
+  | { name: string; op: "updateShopLine"; args: Record<string, unknown>; expect: string; food?: FoodState }
+  | { name: string; op: "setBought"; run: Ref; key: string; bought: boolean; expect: string; food?: FoodState };
 
 const staff = (over: Partial<NewStaffShift> = {}): Omit<NewStaffShift, "cohort_id"> => ({
   day: 1, start_min: 510, end_min: 780, member_id: null, name: "איש/אשת צוות לדוגמה", note: null, ...over,
@@ -226,34 +269,90 @@ export const ROTA_CASES: RotaCase[] = [
   // preparations
   { name: "a pasted list", op: "addPrepTasks", args: ["חדר צוות לדוגמה", "פינת קפה לדוגמה לסדר"], expect: "ok" },
   { name: "a phone in a task", op: "addPrepTasks", args: ["להתקשר ל-000-000-0055"], expect: "rota_contact_in_text" },
-  // v19: tasks and a shopping list
-  {
-    name: "a shopping list with quantities", op: "addPrepRows", kind: "item", args: [{ text: "פריט לדוגמה 1", qty: "2 (לדוגמה)" }, { text: "פריט לדוגמה 2" }], expect: "ok",
-    prep: [{ text: "פריט לדוגמה 1", kind: "item", qty: "2 (לדוגמה)" }, { text: "פריט לדוגמה 2", kind: "item", qty: null }],
-  },
+  // v19: tasks and a shopping list — v24: the shopping list is a run's, an item refused
+  { name: "a shopping list with quantities (v24: refused — the runs' now)", op: "addPrepRows", kind: "item", args: [{ text: "פריט לדוגמה 1", qty: "2 (לדוגמה)" }, { text: "פריט לדוגמה 2" }], expect: "bad_value" },
   {
     name: "a task's quantity is dropped", op: "addPrepRows", kind: "task", args: [{ text: "משימה לדוגמה", qty: "3" }], expect: "ok",
     prep: [{ text: "משימה לדוגמה", kind: "task", qty: null }],
   },
   { name: "a phone in a task's quantity", op: "addPrepRows", kind: "task", args: [{ text: "משימה לדוגמה", qty: "הקפצת מרצה, טל' 1234567" }], expect: "rota_contact_in_text" },
-  { name: "an item's quantity, updated", op: "updatePrep", kind: "item", args: { qty: " 4 " }, expect: "ok", prep: [{ text: "פריט לדוגמה", kind: "item", qty: "4" }] },
+  { name: "a task made an item (v24: refused)", op: "updatePrep", kind: "task", args: { kind: "item" }, expect: "bad_value" },
   { name: "a task's quantity, updated: dropped", op: "updatePrep", kind: "task", args: { qty: "3" }, expect: "ok", prep: [{ text: "פריט לדוגמה", kind: "task", qty: null }] },
   { name: "a phone in a task's quantity, updated", op: "updatePrep", kind: "task", args: { qty: "טל' 1234567" }, expect: "rota_contact_in_text" },
   { name: "an unknown kind", op: "addPrepRows", kind: "thing", args: [{ text: "פריט לדוגמה" }], expect: "bad_value" },
   { name: "no kind", op: "addPrepRows", kind: null, args: [{ text: "פריט לדוגמה" }], expect: "bad_value" },
   { name: "an empty row before an unknown kind (the text first)", op: "addPrepRows", kind: "thing", args: [{ text: "   " }], expect: "name_required" },
-  { name: "a quantity too long", op: "addPrepRows", kind: "item", args: [{ text: "פריט לדוגמה", qty: "א".repeat(41) }], expect: "bad_value" },
-  { name: "a phone in a quantity", op: "addPrepRows", kind: "item", args: [{ text: "פריט לדוגמה", qty: "טל' 1234567" }], expect: "rota_contact_in_text" },
-  { name: "a phone in an item", op: "addPrepRows", kind: "item", args: [{ text: "להתקשר ל-000-000-0055", qty: "1" }], expect: "rota_contact_in_text" },
+  { name: "a quantity too long, cleaned whatever the kind", op: "addPrepRows", kind: "task", args: [{ text: "משימה לדוגמה", qty: "א".repeat(41) }], expect: "bad_value" },
+  { name: "a phone in an item's text, before its kind", op: "addPrepRows", kind: "item", args: [{ text: "להתקשר ל-000-000-0055", qty: "1" }], expect: "rota_contact_in_text" },
   // v23: a task is a cohort's
   { name: "tasks given to a cohort", op: "addPrepFor", kind: "task", cohort: "A", args: ["משימה לדוגמה 1", "משימה לדוגמה 2"], expect: "ok", cohorts: ["A", "A"] },
   { name: "tasks with no cohort yet", op: "addPrepFor", kind: "task", cohort: null, args: ["משימה לדוגמה"], expect: "ok", cohorts: [null] },
-  { name: "an item keeps no cohort", op: "addPrepFor", kind: "item", cohort: "A", args: ["פריט לדוגמה"], expect: "ok", cohorts: [null] },
+  { name: "an item given to a cohort (v24: refused)", op: "addPrepFor", kind: "item", cohort: "A", args: ["פריט לדוגמה"], expect: "bad_value" },
   { name: "tasks for a cohort that is not there", op: "addPrepFor", kind: "task", cohort: "MISSING", args: ["משימה לדוגמה"], expect: "stale" },
   { name: "a task moved to a cohort", op: "setPrepCohort", kind: "task", cohort: "N", expect: "ok", cohorts: ["N"] },
   { name: "a task's cohort taken off", op: "setPrepCohort", kind: "task", cohort: null, expect: "ok", cohorts: [null] },
-  { name: "an item given a cohort keeps none", op: "setPrepCohort", kind: "item", cohort: "A", expect: "ok", cohorts: [null] },
   { name: "a task moved to a cohort that is not there", op: "setPrepCohort", kind: "task", cohort: "MISSING", expect: "stale" },
+  // v24: a meal's settings — the row made on its first write; a key that is no meal of the edition's grid refused
+  { name: "a meal back to the suggestion", op: "setMeal", meal: DINNER, args: { kind: null }, expect: "ok", food: { meals: [[1, 1140, null, 50, false]] } },
+  { name: "a meal's base N", op: "setMeal", meal: DINNER, args: { base_n: 60 }, expect: "ok", food: { meals: [[1, 1140, "cook", 60, false]] } },
+  { name: "a base N back to TBD", op: "setMeal", meal: DINNER, args: { base_n: null }, expect: "ok", food: { meals: [[1, 1140, "cook", null, false]] } },
+  { name: "a lunch sent to the caterer: its row made", op: "setMeal", meal: LUNCH, args: { sent: true }, expect: "ok", food: { meals: [[1, 795, null, null, true], [1, 1140, "cook", 50, false]] } },
+  { name: "a lunch made a meal cooked here", op: "setMeal", meal: LUNCH, args: { kind: "cook", base_n: 40 }, expect: "ok", food: { meals: [[1, 795, "cook", 40, false], [1, 1140, "cook", 50, false]] } },
+  { name: "«נשלח» cleared", op: "setMeal", meal: DINNER, args: { sent: false }, expect: "ok", food: { meals: [[1, 1140, "cook", 50, false]] } },
+  { name: "Thursday's dinner, after the close: still a meal of the grid", op: "setMeal", meal: { day: 4, start_min: 1140 }, args: { base_n: 10 }, expect: "ok" },
+  { name: "a lesson's row is no meal", op: "setMeal", meal: { day: 1, start_min: 510 }, args: { base_n: 10 }, expect: "bad_value" },
+  { name: "a day out of the week", op: "setMeal", meal: { day: 5, start_min: 1140 }, args: { base_n: 10 }, expect: "bad_value" },
+  { name: "a base N of 0", op: "setMeal", meal: DINNER, args: { base_n: 0 }, expect: "bad_value" },
+  { name: "a base N over 1000", op: "setMeal", meal: DINNER, args: { base_n: 1001 }, expect: "bad_value" },
+  { name: "an unknown kind of meal", op: "setMeal", meal: DINNER, args: { kind: "buffet" }, expect: "bad_value" },
+  // v24: a meal's menu
+  {
+    name: "a menu's items, after the meal's last", op: "addMealItems", meal: DINNER,
+    args: [{ name: " עגבניות ", qty: 2.5, unit: ' ק"ג ' }, { name: "לחם ללא גלוטן", qty: 1, unit: null, diet: "gf" }], expect: "ok",
+    food: { items: [MI, [1, 1140, "עגבניות", 2.5, 'ק"ג', null], [1, 1140, "לחם ללא גלוטן", 1, null, "gf"]] },
+  },
+  { name: "a menu item of a lunch", op: "addMealItems", meal: LUNCH, args: [{ name: "פריט לדוגמה", qty: 1 }], expect: "ok", food: { items: [[1, 795, "פריט לדוגמה", 1, null, null], MI] } },
+  { name: "a menu item of no meal", op: "addMealItems", meal: { day: 1, start_min: 600 }, args: [{ name: "פריט לדוגמה", qty: 1 }], expect: "bad_value" },
+  { name: "a quantity of 0", op: "addMealItems", meal: DINNER, args: [{ name: "פריט לדוגמה", qty: 0 }], expect: "bad_value" },
+  { name: "a quantity of three decimals", op: "addMealItems", meal: DINNER, args: [{ name: "פריט לדוגמה", qty: 1.234 }], expect: "bad_value" },
+  { name: "a quantity over 100000", op: "addMealItems", meal: DINNER, args: [{ name: "פריט לדוגמה", qty: 100000.5 }], expect: "bad_value" },
+  { name: "an item with no name", op: "addMealItems", meal: DINNER, args: [{ name: "  ", qty: 1 }], expect: "name_required" },
+  { name: "an item's name too long", op: "addMealItems", meal: DINNER, args: [{ name: "א".repeat(81), qty: 1 }], expect: "bad_value" },
+  { name: "a phone in an item", op: "addMealItems", meal: DINNER, args: [{ name: "פריט 000-000-0055", qty: 1 }], expect: "rota_contact_in_text" },
+  { name: "a unit too long", op: "addMealItems", meal: DINNER, args: [{ name: "פריט לדוגמה", qty: 1, unit: "א".repeat(21) }], expect: "bad_value" },
+  { name: "an unknown diet", op: "addMealItems", meal: DINNER, args: [{ name: "פריט לדוגמה", qty: 1, diet: "vegan" }], expect: "bad_value" },
+  { name: "a menu item's quantity and unit", op: "updateMealItem", args: { qty: 2.25, unit: " יח׳ ", diet: "veg" }, expect: "ok", food: { items: [[1, 1140, "פריט לדוגמה", 2.25, "יח׳", "veg"]] } },
+  { name: "a menu item's quantity below 0", op: "updateMealItem", args: { qty: -1 }, expect: "bad_value" },
+  { name: "a menu item's name emptied", op: "updateMealItem", args: { name: " " }, expect: "name_required" },
+  // v24: the shopping runs
+  { name: "a run", op: "addShopRun", args: { name: " שני ", day: 1, time_min: 600 }, expect: "ok", food: { runs: [["מוצ״ש", -1, 1260], ["שני", 1, 600]] } },
+  { name: "a run after midnight (the night of a day)", op: "addShopRun", args: { name: "לילה", day: 2, time_min: 1500 }, expect: "ok", food: { runs: [["מוצ״ש", -1, 1260], ["לילה", 2, 1500]] } },
+  { name: "a run with no name", op: "addShopRun", args: { name: " ", day: 1, time_min: 600 }, expect: "name_required" },
+  { name: "a run before מוצ״ש", op: "addShopRun", args: { name: "יציאה", day: -2, time_min: 600 }, expect: "bad_value" },
+  { name: "a run after the week", op: "addShopRun", args: { name: "יציאה", day: 5, time_min: 600 }, expect: "bad_value" },
+  { name: "a run's time not a multiple of 5", op: "addShopRun", args: { name: "יציאה", day: 1, time_min: 602 }, expect: "bad_value" },
+  { name: "a run's time past the next morning", op: "addShopRun", args: { name: "יציאה", day: 1, time_min: 1835 }, expect: "bad_value" },
+  { name: "a phone in a run's name", op: "addShopRun", args: { name: "טל' 1234567", day: 1, time_min: 600 }, expect: "rota_contact_in_text" },
+  { name: "a run moved", op: "updateShopRun", args: { day: 0, time_min: 1260 }, expect: "ok", food: { runs: [["מוצ״ש", 0, 1260]] } },
+  { name: "a run moved before 06:30", op: "updateShopRun", args: { time_min: 385 }, expect: "bad_value" },
+  // v24: a run's own lines and «נקנה»
+  {
+    name: "a run's own lines", op: "addShopLines", run: "R", args: [{ name: " שקיות ", qty: " 2 חבילות ", unit: null }, { name: "כוסות" }], expect: "ok",
+    food: { lines: [["פריט נוסף לדוגמה", "2", null, false], ["שקיות", "2 חבילות", null, false], ["כוסות", null, null, false]] },
+  },
+  { name: "a line of 200 characters (v19's items moved here are)", op: "addShopLines", run: "R", args: [{ name: "א".repeat(200) }], expect: "ok" },
+  { name: "a line too long", op: "addShopLines", run: "R", args: [{ name: "א".repeat(201) }], expect: "bad_value" },
+  { name: "a line with no name", op: "addShopLines", run: "R", args: [{ name: "" }], expect: "name_required" },
+  { name: "a phone in a line's quantity", op: "addShopLines", run: "R", args: [{ name: "פריט", qty: "טל' 1234567" }], expect: "rota_contact_in_text" },
+  { name: "a line of a run that is not there", op: "addShopLines", run: "MISSING", args: [{ name: "פריט" }], expect: "stale" },
+  { name: "a line bought", op: "updateShopLine", args: { bought: true }, expect: "ok", food: { lines: [["פריט נוסף לדוגמה", "2", null, true]] } },
+  { name: "a line's name emptied", op: "updateShopLine", args: { name: "" }, expect: "name_required" },
+  { name: "a computed line bought", op: "setBought", run: "R", key: "עגבניות|ק\"ג", bought: true, expect: "ok", food: { marks: ['פריט לדוגמה|ק"ג', 'עגבניות|ק"ג'] } },
+  { name: "a mark again changes nothing", op: "setBought", run: "R", key: 'פריט לדוגמה|ק"ג', bought: true, expect: "ok", food: { marks: ['פריט לדוגמה|ק"ג'] } },
+  { name: "a mark taken off", op: "setBought", run: "R", key: 'פריט לדוגמה|ק"ג', bought: false, expect: "ok", food: { marks: [] } },
+  { name: "a mark of a run that is not there", op: "setBought", run: "MISSING", key: "פריט|", bought: true, expect: "stale" },
+  { name: "a mark with no key", op: "setBought", run: "R", key: " ", bought: true, expect: "name_required" },
+  { name: "a mark's key too long", op: "setBought", run: "R", key: "א".repeat(121), bought: true, expect: "bad_value" },
   // the shifts
   { name: "other cuts and names", op: "setShifts", args: { cuts: [840, 1320], labels: ["בוקר", "צהריים", "לילה"] }, expect: "forbidden" },
   { name: "back to last year's", op: "setShifts", args: null, expect: "forbidden" },

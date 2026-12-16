@@ -11,9 +11,13 @@
 // cohort's staff contact's phone (`rotaCohortContacts`, the heads' phones' rule).
 // v23: a cohort's staff numbers (checkStaffCounts, after the trainees' rule), and a Saturday-night task is a cohort's
 // (`cohort_id`: an item's always null; the cohort deleted leaves it without one).
+// v24: the food — a meal's settings (made on its first write; a key no meal of the edition's grid — isMealOf ≡
+// app.rota_is_meal — bad_value; «נשלח» the demo's clock), its menu, the shopping runs and their own lines and «נקנה»
+// marks (a run's go with it); an item of Saturday night's is refused (bad_value).
 // The demo's cohorts, groups and heads are synthetic and say «לדוגמה» (seedDemoRota); its phones are «טלפון לדוגמה».
 import { nameKey } from "../domain/nameKey";
 import { rotaShiftActive, rotaSlots } from "../domain/rota";
+import { isMealOf } from "../domain/shopping";
 import type { Day } from "../domain/time";
 import type { Edition } from "../domain/types";
 import { CommandError } from "./commands";
@@ -25,6 +29,10 @@ import {
   type NewAssignment, type NewCohort, type NewDuty, type NewGroup, type NewPrepRow, type NewStaffShift, type PrepKind, type PrepPatch, type PresenceScope,
   type RotaCohort, type RotaContactRow, type RotaContactTarget, type RotaData, type RotaDuty, type RotaGroup, type RotaPort, type RotaPrepTask,
   type RotaShiftsSetting, type RotaStaffShift, STAFF_NUMBERS, staffCountsOf, type StaffPatch,
+  // v24
+  cleanBaseN, cleanDiet, cleanItemName, cleanItemQty, cleanLineKey, cleanLineName, cleanLineQty, cleanMealItem, cleanMealKey, cleanMealKind, cleanRunDay, cleanRunName,
+  cleanRunTime, cleanShopLine, cleanShopRun, cleanUnit, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun, ROTA_LIMITS,
+  type RotaMealItem, type RotaMealSetting, type RotaShopExtra, type RotaShopRun, type ShopLinePatch, type ShopRunPatch,
 } from "./rota";
 import type { MemberRow } from "./settings";
 import { isLogisticsRole } from "./types";
@@ -74,6 +82,11 @@ function ordered(t: RotaStore, editionId: number): RotaData {
     prep: mine(t.prep)
       .sort((a, b) => a.sort - b.sort || a.id - b.id)
       .map((p) => ({ ...p, cohort_id: p.kind === "item" ? null : (p.cohort_id ?? null), kind: p.kind === "item" ? ("item" as const) : ("task" as const), qty: p.kind === "item" ? (p.qty ?? null) : null })),
+    // v24: the food, in load_rota's orders (a store the demo made before them reads as empty)
+    meals: mine(t.meals ?? []).sort((a, b) => a.day - b.day || a.start_min - b.start_min),
+    mealItems: mine(t.mealItems ?? []).sort((a, b) => a.day - b.day || a.start_min - b.start_min || a.sort - b.sort || a.id - b.id),
+    shopRuns: mine(t.shopRuns ?? []).sort((a, b) => a.day - b.day || a.time_min - b.time_min || a.id - b.id),
+    shopExtras: mine(t.shopExtras ?? []).sort((a, b) => a.run_id - b.run_id || a.sort - b.sort || a.id - b.id),
   });
 }
 
@@ -534,6 +547,160 @@ export class DemoRota implements RotaPort {
     }
     this.done();
   }
+
+  // ------------------------------------------------------------------ v24: אוכל וקניות
+
+  /** The food's tables (a store the demo made before v24 has none yet). */
+  private get food(): Pick<RotaStore, "meals" | "mealItems" | "shopRuns" | "shopExtras"> {
+    const t = this.t;
+    t.meals ??= [];
+    t.mealItems ??= [];
+    t.shopRuns ??= [];
+    t.shopExtras ??= [];
+    return t;
+  }
+
+  /** app.rota_is_meal: a meal of the edition's grid (its engine's rows) — else bad_value (the guard's, before RLS). */
+  private meal(editionId: number, key: MealKey): void {
+    if (!isMealOf(this.s.engines.get(editionId)?.week.rows ?? [], key.day, key.start_min)) fail("bad_value");
+  }
+
+  async setMeal(editionId: number, meal: MealKey, patch: MealPatch): Promise<void> {
+    const key = cleanMealKey(meal);
+    const p: Partial<RotaMealSetting> = {};
+    if (patch.kind !== undefined) p.kind = cleanMealKind(patch.kind);
+    if (patch.base_n !== undefined) p.base_n = cleanBaseN(patch.base_n);
+    // «נשלח»: the guard's moment — the demo's clock
+    if (patch.sent !== undefined) p.catering_sent_at = cleanBool(patch.sent) ? new Date().toISOString() : null;
+    if (Object.keys(p).length === 0) return;
+    const f = this.food;
+    const there = f.meals.find((m) => m.edition_id === editionId && m.day === key.day && m.start_min === key.start_min);
+    if (there) {
+      if (!this.mayWrite(this.editionOf(editionId))) fail("forbidden");
+      Object.assign(there, p);
+    } else {
+      this.meal(editionId, key);
+      this.writable(editionId);
+      f.meals.push({ id: nextId(f.meals), edition_id: editionId, ...key, kind: p.kind ?? null, base_n: p.base_n ?? null, catering_sent_at: p.catering_sent_at ?? null });
+    }
+    this.done();
+  }
+
+  async addMealItems(editionId: number, meal: MealKey, items: NewMealItem[]): Promise<void> {
+    const key = cleanMealKey(meal);
+    if (items.length > ROTA_LIMITS.menuPaste) fail("bad_value");
+    const vs = items.map(cleanMealItem);
+    if (vs.length === 0) return;
+    this.meal(editionId, key);
+    this.writable(editionId);
+    const f = this.food;
+    const last = f.mealItems.filter((i) => i.edition_id === editionId && i.day === key.day && i.start_min === key.start_min).reduce((m, i) => Math.max(m, i.sort), 0);
+    let id = nextId(f.mealItems);
+    vs.forEach((v, i) => f.mealItems.push({ id: id++, edition_id: editionId, ...key, ...v, sort: last + 1 + i }));
+    this.done();
+  }
+
+  async updateMealItem(id: number, patch: MealItemPatch): Promise<void> {
+    const p: Partial<RotaMealItem> = {};
+    if (patch.name !== undefined) p.name = cleanItemName(patch.name);
+    if (patch.qty !== undefined) p.qty = cleanItemQty(patch.qty);
+    if (patch.unit !== undefined) p.unit = cleanUnit(patch.unit);
+    if (patch.diet !== undefined) p.diet = cleanDiet(patch.diet);
+    if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
+    Object.assign(this.row(this.food.mealItems, id), p);
+    this.done();
+  }
+
+  async deleteMealItem(id: number): Promise<void> {
+    const r = this.row(this.food.mealItems, id);
+    this.t.mealItems = this.food.mealItems.filter((x) => x.id !== r.id);
+    this.done();
+  }
+
+  async addShopRun(editionId: number, r: NewShopRun): Promise<number> {
+    const v = cleanShopRun(r);
+    this.writable(editionId);
+    const f = this.food;
+    const id = nextId(f.shopRuns);
+    f.shopRuns.push({ id, edition_id: editionId, ...v });
+    this.done();
+    return id;
+  }
+
+  async updateShopRun(id: number, patch: ShopRunPatch): Promise<void> {
+    const p: Partial<RotaShopRun> = {};
+    if (patch.name !== undefined) p.name = cleanRunName(patch.name);
+    if (patch.day !== undefined) p.day = cleanRunDay(patch.day);
+    if (patch.time_min !== undefined) p.time_min = cleanRunTime(patch.time_min);
+    Object.assign(this.row(this.food.shopRuns, id), p);
+    this.done();
+  }
+
+  async deleteShopRun(id: number): Promise<void> {
+    const r = this.row(this.food.shopRuns, id);
+    const f = this.food;
+    this.t.shopRuns = f.shopRuns.filter((x) => x.id !== r.id);
+    this.t.shopExtras = f.shopExtras.filter((x) => x.run_id !== r.id); // cascade: its lines and marks
+    this.done();
+  }
+
+  async addShopLines(editionId: number, runId: number, lines: NewShopLine[]): Promise<void> {
+    if (lines.length > ROTA_LIMITS.menuPaste) fail("bad_value");
+    const vs = lines.map(cleanShopLine);
+    if (vs.length === 0) return;
+    this.writable(editionId);
+    const f = this.food;
+    this.parent(f.shopRuns, runId, editionId);
+    const last = f.shopExtras.filter((x) => x.run_id === runId && x.kind === "line").reduce((m, x) => Math.max(m, x.sort), 0);
+    let id = nextId(f.shopExtras);
+    vs.forEach((v, i) => f.shopExtras.push({ id: id++, edition_id: editionId, run_id: runId, kind: "line", ...v, line_key: null, bought: false, sort: last + 1 + i }));
+    this.done();
+  }
+
+  /** A run's own line by id: a mark (or a row the caller may not write) matches nothing → forbidden. */
+  private line(id: number): RotaShopExtra {
+    const r = this.food.shopExtras.find((x) => x.id === id && x.kind === "line");
+    return r && this.mayWrite(this.editionOf(r.edition_id)) ? r : fail("forbidden");
+  }
+
+  async updateShopLine(id: number, patch: ShopLinePatch): Promise<void> {
+    const p: Partial<RotaShopExtra> = {};
+    if (patch.name !== undefined) p.name = cleanLineName(patch.name);
+    if (patch.qty !== undefined) p.qty = cleanLineQty(patch.qty);
+    if (patch.unit !== undefined) p.unit = cleanUnit(patch.unit);
+    if (patch.bought !== undefined) p.bought = cleanBool(patch.bought);
+    if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
+    Object.assign(this.line(id), p);
+    this.done();
+  }
+
+  async deleteShopLine(id: number): Promise<void> {
+    const r = this.line(id);
+    this.t.shopExtras = this.food.shopExtras.filter((x) => x.id !== r.id);
+    this.done();
+  }
+
+  async setBought(editionId: number, runId: number, lineKey: string, bought: boolean): Promise<void> {
+    const key = cleanLineKey(lineKey);
+    const on = cleanBool(bought);
+    if (!on) {
+      // ONE delete under RLS, as the real port's: a member who may not write (or cannot see the edition) deletes nothing,
+      // without an error — a delete cannot tell «may not» from «not there» (v24's review: the twins answer alike; the
+      // screens never offer the box to a non-writer)
+      if (!this.mayWrite(this.editionOf(editionId))) return;
+      this.t.shopExtras = this.food.shopExtras.filter((x) => !(x.edition_id === editionId && x.run_id === runId && x.kind === "mark" && x.line_key === key));
+      this.done();
+      return;
+    }
+    this.writable(editionId);
+    const f = this.food;
+    this.parent(f.shopRuns, runId, editionId);
+    // ON CONFLICT DO NOTHING: a mark already there stays as it is
+    if (!f.shopExtras.some((x) => x.run_id === runId && x.kind === "mark" && x.line_key === key)) {
+      f.shopExtras.push({ id: nextId(f.shopExtras), edition_id: editionId, run_id: runId, kind: "mark", name: null, qty: null, unit: null, line_key: key, bought: true, sort: 0 });
+    }
+    this.done();
+  }
 }
 
 /**
@@ -544,8 +711,10 @@ export class DemoRota implements RotaPort {
  * week and «נ» on Monday and Tuesday only, last year's four duties — «א» and «ב» help in all four, «נ» (v20) only in
  * «בית מדרש» —, a few staff shifts and preparations, and NO assignments, so the demo opens on «הצעה הוגנת». The staff
  * member is a team member's id and name (the demo's logistics member). v23: each cohort's staff (how many, their diets,
- * who needs lodging) and the preparations by cohort — two of «א», one of «ב», one with no cohort yet. Synthetic only: no
- * real name, phone or place.
+ * who needs lodging) and the preparations by cohort — two of «א», one of «ב», one with no cohort yet. v24: one meal's base
+ * menu — Monday's dinner, for 50: three items «פריט לדוגמה …» with made-up quantities, one of them «ללא גלוטן» — to show the
+ * multiplication; no shopping run (the page starts by asking for one). Synthetic only: no real name, phone, place or
+ * menu.
  */
 export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: Pick<MemberRow, "id" | "display_name"> | null): void {
   const t = shared.rota;
@@ -607,4 +776,15 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
   for (let i = 1; i <= 4; i++) {
     t.prep.push({ id: nextId(t.prep), edition_id: edition.id, text: `משימת הכנה לדוגמה ${i}`, cohort_id: owners[i - 1], done: false, sort: i, kind: "task", qty: null });
   }
+  // v24: Monday's dinner (the template's 19:00 row), its base N and a synthetic menu — quantities made up for the demo
+  t.meals ??= [];
+  t.mealItems ??= [];
+  const dinner = { day: 1 as Day, start_min: 1140 };
+  t.meals.push({ id: nextId(t.meals), edition_id: edition.id, ...dinner, kind: null, base_n: 50, catering_sent_at: null });
+  const menu: [string, number, string, "gf" | null][] = [
+    ["פריט לדוגמה א", 5, "ק״ג", null],
+    ["פריט לדוגמה ב", 10, "יח׳", null],
+    ["פריט לדוגמה ללא גלוטן", 2, "יח׳", "gf"],
+  ];
+  menu.forEach(([name, qty, unit, diet], i) => t.mealItems.push({ id: nextId(t.mealItems), edition_id: edition.id, ...dinner, name, qty, unit, diet, sort: i + 1 }));
 }

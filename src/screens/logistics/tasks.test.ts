@@ -95,6 +95,7 @@ describe("the five areas", () => {
           ["תורנויות", []],
           ["לוח השיבוץ", [["assign", "שיבוץ התורנויות"]]],
           ["מוצ״ש", [["prep", "מוצ״ש"]]],
+          ["אוכל וקניות", [["shopping", "יציאות קניות"], ["catering", "קייטרינג"]]], // v24
         ],
         [["משמרות הצוות", []]],
         [
@@ -123,6 +124,8 @@ describe("the five areas", () => {
       ["presence", "empty"],
       ["assign", "empty"],
       ["prep", "empty"],
+      ["shopping", "empty"],
+      ["catering", "empty"], // before the week: nothing sent yet
       ["escorts", "empty"],
       ["signups", "empty"],
       ["books", "empty"],
@@ -166,10 +169,10 @@ describe("the week's line (daysToWeek, Israel's calendar days)", () => {
 });
 
 describe("a read that failed (null) turns only its own tasks «לא נטען»", () => {
-  it("the rota: «נוכחות המכינות», «שיבוץ התורנויות» and «מוצ״ש» — nothing else", () => {
+  it("the rota: «נוכחות המכינות», «שיבוץ התורנויות», «מוצ״ש» and (v24) «יציאות קניות» and «קייטרינג» — nothing else", () => {
     const t = tasksOf(input({ rota: null }));
-    for (const k of ["presence", "assign", "prep"] as const) expect(stateLine(t.get(k)!)).toEqual(["unknown", NOT_LOADED]);
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "prep"]);
+    for (const k of ["presence", "assign", "prep", "shopping", "catering"] as const) expect(stateLine(t.get(k)!)).toEqual(["unknown", NOT_LOADED]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "prep", "shopping", "catering"]);
     expect(NOT_LOADED).toBe("לא נטען");
   });
 
@@ -188,7 +191,7 @@ describe("a read that failed (null) turns only its own tasks «לא נטען»",
 
   it("all three at once: the Week's own tasks still say what stands", () => {
     const t = tasksOf(input({ rota: null, kk: null, transports: null }));
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["drivers", "presence", "assign", "prep", "signups", "books"]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["drivers", "presence", "assign", "prep", "shopping", "catering", "signups", "books"]);
     expect(["requests", "prints", "payments", "reader", "escorts"].map((k) => t.get(k as TaskKey)!.state)).toEqual(["empty", "empty", "empty", "empty", "empty"]);
   });
 });
@@ -530,22 +533,86 @@ describe("«המקראה לדפוס»", () => {
 });
 
 describe("«מוצ״ש»", () => {
-  it("empty: no task and no item", () => {
-    expect(stateLine(one("prep", input()))).toEqual(["empty", "עוד אין משימות או קניות"]);
+  it("empty: no task", () => {
+    expect(stateLine(one("prep", input()))).toEqual(["empty", "עוד אין משימות"]);
   });
 
-  it("open: tasks done and items bought counted apart (absent kind = a task); a list with no rows is left out", () => {
-    const both: RotaData = { ...EMPTY_ROTA, prep: [prep(1, true), prep(2, false, { kind: "task" }), prep(3, true, { kind: "item", qty: "2 (לדוגמה)" }), prep(4, false, { kind: "item" }), prep(5, false, { kind: "item" })] };
-    expect(stateLine(one("prep", input({ rota: both })))).toEqual(["open", "1/2 משימות בוצעו · 1/3 פריטים נקנו"]);
-    const tasksOnly: RotaData = { ...EMPTY_ROTA, prep: [prep(1, false), prep(2, true)] };
-    expect(stateLine(one("prep", input({ rota: tasksOnly })))).toEqual(["open", "1/2 משימות בוצעו"]);
-    const itemsOnly: RotaData = { ...EMPTY_ROTA, prep: [prep(1, false, { kind: "item" })] };
-    expect(stateLine(one("prep", input({ rota: itemsOnly })))).toEqual(["open", "0/1 פריטים נקנו"]);
+  it("open: the tasks done of all (absent kind = a task; v24: an old item is no task of it)", () => {
+    const some: RotaData = { ...EMPTY_ROTA, prep: [prep(1, true), prep(2, false, { kind: "task" }), prep(3, false, { kind: "item", qty: "2 (לדוגמה)" })] };
+    expect(stateLine(one("prep", input({ rota: some })))).toEqual(["open", "1/2 משימות בוצעו"]);
   });
 
-  it("done: every task done and every item bought", () => {
-    const all: RotaData = { ...EMPTY_ROTA, prep: [prep(1, true), prep(2, true, { kind: "item" })] };
-    expect(stateLine(one("prep", input({ rota: all })))).toEqual(["done", "1/1 משימות בוצעו · 1/1 פריטים נקנו"]);
+  it("done: every task done", () => {
+    expect(stateLine(one("prep", input({ rota: { ...EMPTY_ROTA, prep: [prep(1, true)] } })))).toEqual(["done", "1/1 משימות בוצעו"]);
+  });
+});
+
+/** v24: Sunday's dinner (cooked) for 10 — an item «פריט לדוגמה» 1 per 10 — and the run «מוצ״ש» 21:00. */
+function foodRota(extra: Partial<RotaData> = {}): RotaData {
+  return {
+    ...readyRota(),
+    presence: [at(1, 0, 1)], // «א» (10 trainees, no staff) on campus Sunday afternoon: Sunday's dinner eats 10 and the staff on shift (leads: 1)
+    meals: [{ id: 1, edition_id: 1, day: 0, start_min: 1140, kind: null, base_n: 10, catering_sent_at: null }],
+    mealItems: [{ id: 1, edition_id: 1, day: 0, start_min: 1140, name: "פריט לדוגמה", qty: 1, unit: null, diet: null, sort: 1 }],
+    shopRuns: [{ id: 1, edition_id: 1, name: "מוצ״ש", day: -1, time_min: 1260 }],
+    shopExtras: [],
+    ...extra,
+  };
+}
+const mark = (id: number, run_id: number, line_key: string): RotaData["shopExtras"][number] => ({ id, edition_id: 1, run_id, kind: "mark", name: null, qty: null, unit: null, line_key, bought: true, sort: 0 });
+const line = (id: number, run_id: number, bought: boolean): RotaData["shopExtras"][number] => ({ id, edition_id: 1, run_id, kind: "line", name: `שורה לדוגמה ${id}`, qty: null, unit: null, line_key: null, bought, sort: id });
+
+describe("v24 «יציאות קניות»", () => {
+  it("empty: no run yet", () => {
+    expect(stateLine(one("shopping", input()))).toEqual(["empty", "עוד אין יציאות קניות"]);
+  });
+
+  it("open: the runs, the lines bought of all — computed and typed —, the lists with a TBD line, the cooked meals before the first run", () => {
+    expect(stateLine(one("shopping", input({ rota: foodRota() })))).toEqual(["open", "יציאות קניות: 1 · נקנו 0 מתוך 1"]);
+    const two = foodRota({ shopExtras: [mark(1, 1, "פריט לדוגמה|"), line(2, 1, false)] });
+    expect(stateLine(one("shopping", input({ rota: two })))).toEqual(["open", "יציאות קניות: 1 · נקנו 1 מתוך 2"]);
+    // a run on Monday 10:00: Sunday's dinner and night meal and Monday's breakfast before it (Sunday's breakfast ends before the
+    // 08:30 opening); Monday's dinner's item with no base N: TBD
+    const tbd = foodRota({
+      meals: [],
+      mealItems: [{ id: 1, edition_id: 1, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 1, unit: null, diet: null, sort: 1 }],
+      shopRuns: [{ id: 1, edition_id: 1, name: "שני", day: 1, time_min: 600 }],
+    });
+    expect(stateLine(one("shopping", input({ rota: tbd })))).toEqual(["open", "יציאות קניות: 1 · נקנו 0 מתוך 1 · ברשימה אחת חסרים נתונים (TBD) · 3 ארוחות לפני היציאה הראשונה"]);
+    // runs with no menu yet: nothing to buy
+    expect(stateLine(one("shopping", input({ rota: foodRota({ mealItems: [] }) })))).toEqual(["open", "יציאות קניות: 1 · עוד אין פריטים ברשימות"]);
+  });
+
+  it("done: every line bought, none TBD, none left out", () => {
+    const all = foodRota({ shopExtras: [mark(1, 1, "פריט לדוגמה|"), line(2, 1, true)] });
+    expect(stateLine(one("shopping", input({ rota: all })))).toEqual(["done", "יציאות קניות: 1 · נקנו 2 מתוך 2"]);
+  });
+});
+
+describe("v24 «קייטרינג»", () => {
+  const MONDAY = "2027-02-15T09:00:00Z"; // 11:00 in Israel, the week's Monday
+  it("before the week (or its date TBD): nothing sent yet — how many meals are the caterer's; none: said so", () => {
+    expect(stateLine(one("catering", input({ rota: foodRota() })))).toEqual(["empty", "5 ארוחות בקייטרינג · שולחים את המספרים בכל יום"]);
+    const w = emptyWeek();
+    w.edition.start_date = null;
+    expect(stateLine(one("catering", input({ week: w, rota: foodRota() }), MONDAY))).toEqual(["empty", "5 ארוחות בקייטרינג · שולחים את המספרים בכל יום"]);
+    const cooked = foodRota({ meals: [0, 1, 2, 3, 4].map((day, i) => ({ id: 10 + i, edition_id: 1, day: day as Day, start_min: 795, kind: "cook" as const, base_n: null, catering_sent_at: null })) });
+    expect(stateLine(one("catering", input({ rota: cooked })))).toEqual(["empty", "אין ארוחות בקייטרינג"]);
+  });
+
+  it("during the week: today's caterer's meal not sent — open; sent — done, at its time in Israel; none today — done", () => {
+    expect(stateLine(one("catering", input({ rota: foodRota() }), MONDAY))).toEqual(["open", "לא נשלח היום"]);
+    const sent = foodRota({ meals: [{ id: 2, edition_id: 1, day: 1, start_min: 795, kind: null, base_n: null, catering_sent_at: "2027-02-15T08:05:00.000Z" }] });
+    expect(stateLine(one("catering", input({ rota: sent }), MONDAY))).toEqual(["done", "נשלח היום ב-10:05"]);
+    // yesterday's sent is not today's
+    const yesterday = foodRota({ meals: [{ id: 2, edition_id: 1, day: 0, start_min: 795, kind: null, base_n: null, catering_sent_at: "2027-02-14T08:05:00.000Z" }] });
+    expect(stateLine(one("catering", input({ rota: yesterday }), MONDAY))).toEqual(["open", "לא נשלח היום"]);
+    const noneToday = foodRota({ meals: [{ id: 2, edition_id: 1, day: 1, start_min: 795, kind: "cook", base_n: null, catering_sent_at: null }] });
+    expect(stateLine(one("catering", input({ rota: noneToday }), MONDAY))).toEqual(["done", "אין קייטרינג היום"]);
+  });
+
+  it("after the week: nothing to do", () => {
+    expect(stateLine(one("catering", input({ rota: foodRota() }), "2027-02-25T09:00:00Z"))).toEqual(["empty", "השבוע הסתיים"]);
   });
 });
 
@@ -607,7 +674,7 @@ describe("«ההרשמה» to מכריכה לכריכה (kkStatus)", () => {
 });
 
 describe("one week with every task done", () => {
-  it("eleven «done»s", () => {
+  it("thirteen «done»s — on the week's Monday (v24: today's caterer's meal sent, the run's list bought)", () => {
     const w = emptyWeek();
     w.edition.kind = "real";
     w.edition.settings = { reader_sent: { at: "2027-02-10T10:00:00.000Z", by: 5 } };
@@ -616,10 +683,11 @@ describe("one week with every task done", () => {
     const l = closeWith(w, addLesson(w, 0, 510, 600, { approval: "approved", pay_amount: 300, transport: "one_way", paid_at: "2027-02-09T10:00:00Z", print_when: "before", in_reader: true, sources_kind: "sheet", escort_roster_id: escort.id }), s);
     closeWith(w, addLesson(w, 1, 510, 600, { approval: "rejected", pay_amount: 900, escort_roster_id: escort.id }), s);
     addFile(w, l.id, s.id);
-    const rota = readyRota();
+    const rota = foodRota({ shopExtras: [mark(1, 1, "פריט לדוגמה|")] });
     rota.prep = [prep(1, true)];
+    rota.meals = [...rota.meals, { id: 2, edition_id: 1, day: 1, start_min: 795, kind: null, base_n: null, catering_sent_at: "2027-02-15T08:05:00.000Z" }];
     const kk = kkOf([kkGroup(1, "ספר לדוגמה")], [{ group_id: 1, copies: 3, ordered_at: "2027-02-01T10:00:00Z" }], [signup(1, 1, escort.id)]);
-    const t = tasksOf({ week: w, rota, kk, transports: [transport(l.id, true)], seesTransports: true });
+    const t = tasksOf({ week: w, rota, kk, transports: [transport(l.id, true)], seesTransports: true }, "2027-02-15T09:00:00Z");
     expect([...t.values()].map((x) => [x.key, x.state])).toEqual([
       ["requests", "done"],
       ["drivers", "done"],
@@ -627,6 +695,8 @@ describe("one week with every task done", () => {
       ["presence", "done"],
       ["assign", "done"],
       ["prep", "done"],
+      ["shopping", "done"],
+      ["catering", "done"],
       ["escorts", "done"],
       ["signups", "done"],
       ["books", "done"],

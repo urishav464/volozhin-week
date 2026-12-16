@@ -74,7 +74,9 @@ import {
 } from "./importRules";
 import { cleanReview, type LessonReview, type ReturningSpeaker, type ReviewFields, type SpeakerReview } from "./reviews";
 import type { PurgeReport } from "./settings";
-import type { RotaAssignment, RotaCohort, RotaCohortDuty, RotaDuty, RotaGroup, RotaPrepTask, RotaPresence, RotaStaffShift } from "./rota";
+import type {
+  RotaAssignment, RotaCohort, RotaCohortDuty, RotaDuty, RotaGroup, RotaMealItem, RotaMealSetting, RotaPrepTask, RotaPresence, RotaShopExtra, RotaShopRun, RotaStaffShift,
+} from "./rota";
 import { arrived, BUCKET_MIMES, cleanDisplayName, DOCX, MAX_SOURCE_BYTES, mimeMatches, pagesFor, parseSourcePath, PPTX } from "./sourceRules";
 import {
   cleanAmount, cleanDutyPhrases, cleanPublicNote, cleanTransportDetails, cleanTransportDriver, cleanTransportRequest, cleanUrl, EMPTY_TRANSPORT, pickPrintWhen, pickSourcesKind,
@@ -123,9 +125,16 @@ export interface RotaStore {
   assignments: RotaAssignment[];
   staff: RotaStaffShift[];
   prep: RotaPrepTask[];
+  /** v24: rota_meal_settings, rota_meal_items, rota_shop_runs, rota_shop_extras. */
+  meals: RotaMealSetting[];
+  mealItems: RotaMealItem[];
+  shopRuns: RotaShopRun[];
+  shopExtras: RotaShopExtra[];
 }
 
-export const emptyRota = (): RotaStore => ({ cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [] });
+export const emptyRota = (): RotaStore => ({
+  cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
+});
 
 /** What the database keeps outside a Week, shared by every edition's engine in the demo. */
 export interface PoolShared {

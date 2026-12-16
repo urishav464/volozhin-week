@@ -2,7 +2,8 @@
 // beside the lessons, for the edition's logistics team (the administrator, «לוגיסטיקה») and its admins — one page at a
 // time, the page given by LogisticsScreen's tree (areas.ts): «מכינות» (the cohorts, the meals, when each is on campus),
 // «קבוצות», «תורנויות» (the duties and the shifts' hours), «לוח השיבוץ» (the board, the fair suggestion, the warnings,
-// the loads), «מוצ״ש» (the Saturday-night preparations) and «צוות» (the staff's shifts). Everything is read once on
+// the loads), «מוצ״ש» (the Saturday-night preparations), v24 «אוכל וקניות» (the meals' menus, the shopping runs, the
+// caterer) and «צוות» (the staff's shifts). Everything is read once on
 // entry (port.rota.load — never a phone) and again after every write: the rota is not in Realtime; moving between its
 // pages keeps this one read. The edition's admins write, its logistics team while it is not archived
 // (app.may_write_rota); anyone else here reads. The pages to print are «תוצרים ← תורנויות» (/print/rota), every member's.
@@ -18,13 +19,14 @@ import type { Actor } from "../../weekStore";
 import { Board } from "./Board";
 import { CohortsPage } from "./CohortsPage";
 import { DutiesPage } from "./DutiesPage";
+import { FoodPage } from "./FoodPage";
 import { Groups } from "./GroupsPage";
 import type { Act, RotaCtx } from "./parts";
 import { PrepTasks } from "./PrepTasks";
 import { StaffShifts } from "./StaffShifts";
 
-/** The rota's pages: the area «מכינות ותורנויות»'s five, and «צוות»'s one (areas.ts). */
-export type RotaPage = "cohorts" | "groups" | "duties" | "board" | "prep" | "staff";
+/** The rota's pages: the area «מכינות ותורנויות»'s six (v24: «אוכל וקניות»), and «צוות»'s one (areas.ts). */
+export type RotaPage = "cohorts" | "groups" | "duties" | "board" | "prep" | "food" | "staff";
 
 /** app.may_write_rota in the browser: an admin of the edition, or its logistics team while it is neither an archive nor archived. */
 export function mayWriteRota(actor: Pick<Actor, "isAdmin" | "role">, week: Week): boolean {
@@ -70,6 +72,7 @@ export function RotaTab({ port, week, actor, notify, clear, reloadWeek, page }: 
       {page === "duties" && <DutiesPage ctx={ctx} />}
       {page === "board" && <Board ctx={ctx} />}
       {page === "prep" && <PrepTasks ctx={ctx} />}
+      {page === "food" && <FoodPage ctx={ctx} />}
       {page === "staff" && <StaffShifts ctx={ctx} />}
     </div>
   );

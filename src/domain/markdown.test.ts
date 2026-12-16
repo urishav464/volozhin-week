@@ -134,10 +134,18 @@ describe("markdown-lite", () => {
     expect(helps).toContain("נספרת רק בכמויות האוכל");
     expect(line("- **«הצוות שלה יכול להסיע»:**")).toContain("בלוח ההסעות");
     expect(line("- **הסעות וצוות — לוח ההסעות:**")).toContain("«מכינות שהצוות שלהן יכול להסיע»");
-    // Saturday night: two lists, «נקנה», the quantity after a tab (PrepTasks.tsx); both carry over with the quantities
-    const prep = line('- **מוצ"ש–ראשון: שתי רשימות.**');
-    for (const w of ["**«משימות»:**", "**«רשימת קניות»:**", "«נקנה»", "«הדבקת רשימת קניות»", "אחרי טאב"]) expect(prep).toContain(w);
-    expect(line("- **לשנה הבאה**")).toContain("עם הכמויות");
+    // Saturday night: the tasks (PrepTasks.tsx) — v24: its shopping list is a run's, and no line asks anyone to press Tab
+    const prep = line('- **מוצ"ש–ראשון: המשימות.**');
+    for (const w of ["**«מכינה»**", "**«העתקה»**", "«הדבקת רשימה»", "יציאת קניות ב«אוכל וקניות»"]) expect(prep).toContain(w);
+    expect(guide).not.toMatch(/(?<![א-ת])טאב(?![א-ת])/); // the word alone — «טאבלט» is a tablet
+    // v24 «אוכל וקניות» (FoodPage.tsx): the three parts, the three visible fields, the paste's forms, the multiplication and its rounding, TBD, the caterer's message
+    expect(line("- **אוכל וקניות**")).toContain("קייטרינג, יציאות קניות, ארוחות ותפריטים");
+    const meals = line("- **ארוחות ותפריטים:**");
+    for (const w of ["**«לכמה אנשים הכמויות»**", "שלושה שדות גלויים — פריט, כמות, יחידה", "«עגבניות — 6 ק״ג»", "«עגבניות, 6 ק״ג»", "«עגבניות 6 ק״ג»", "«קריאת הרשימה»", "(«הצעה»)"]) expect(meals).toContain(w);
+    const runs = line("- **יציאות קניות:**");
+    for (const w of ["הכמות × מספר הסועדים בארוחה ÷ N", "ק״ג וליטר לעשירית", "TBD", "«נקנה»", "«מוצ״ש» (21:00 — הצעה"]) expect(runs).toContain(w);
+    expect(line("- **קייטרינג:**")).toContain("«ארוחת צהריים, יום שני 15.2: 63 סועדים — צמחוני/טבעוני 5 · ללא גלוטן 2 · גם וגם 1 · רגיל 55»");
+    expect(line("- **לשנה הבאה**")).toContain("בלי «נשלח» ו«נקנה»");
     // the reader is every member's; logistics builds it and marks «נשלח לדפוס» (ReaderScreen.tsx, sent.ts)
     expect(line("- **«מקראה»** נמצאת ב«תוצרים»")).toContain("לכל הצוות");
     expect(line("- **הצוות הלוגיסטי** בונה ומוריד את המקראה")).toContain("בלי השער, הכותרות הרצות, ההעלאה וההסרה");

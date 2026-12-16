@@ -7,7 +7,7 @@ import {
   checkCohortCounts, cleanCohortFields, cleanCohortName, cleanContactName, cleanCount, cleanDay, cleanDescription, cleanDutyIds, cleanDutyName, cleanGroupNumber,
   cleanGroupSize, cleanHeadName, cleanHeadPhone, cleanLetter, cleanMinPeople, cleanNeed, cleanNote, cleanPrepText, cleanShift, cleanShifts, cleanSplitSizes, cleanStaffName,
   cleanStaffTimes, cleanStaffWho, isCohortContact, isHeadContact, LAST_YEAR_DUTIES, parsePrepList, ROTA_LIMITS, cleanFlag, cleanPrepKind, cleanPrepRows, cleanQty,
-  checkStaffCounts, parsePrepItems, prepKindOf, staffCountsOf,
+  checkStaffCounts, cleanItemQty, cleanLineKey, cleanMealItem, cleanMealKey, cleanMealKind, cleanBaseN, cleanShopLine, cleanShopRun, prepKindOf, staffCountsOf,
 } from "./rota";
 
 const code = (f: () => unknown) => {
@@ -249,12 +249,11 @@ describe("v19: a cohort's two flags, and Saturday night's two lists", () => {
     for (const v of [null, undefined, "true", 1, 0]) expect(code(() => cleanFlag(v)), String(v)).toBe("bad_value");
   });
 
-  it("a row's kind: a task or an item; as stored, an absent kind is a task", () => {
+  it("a row's kind: v24 a task alone (an item refused, as the guard refuses it); as stored, an absent kind is a task", () => {
     expect(cleanPrepKind("task")).toBe("task");
-    expect(cleanPrepKind("item")).toBe("item");
-    for (const v of [null, undefined, "", "Item", "thing"]) expect(code(() => cleanPrepKind(v)), String(v)).toBe("bad_value");
+    for (const v of ["item", null, undefined, "", "Item", "thing"]) expect(code(() => cleanPrepKind(v)), String(v)).toBe("bad_value");
     expect(prepKindOf({})).toBe("task");
-    expect(prepKindOf({ kind: "item" })).toBe("item");
+    expect(prepKindOf({ kind: "item" })).toBe("item"); // a row of v19–v23 as it was read (v24 moved them to a shopping run)
   });
 
   it("a quantity: one line of up to 40, no contact; blank → null", () => {
@@ -268,32 +267,59 @@ describe("v19: a cohort's two flags, and Saturday night's two lists", () => {
   });
 
   it("the rows of one insert, each in the guard's order — the text, the kind, the quantity; a task's quantity is null whatever was sent", () => {
-    expect(cleanPrepRows([" פריט לדוגמה ", { text: "פריט לדוגמה 2", qty: " 3 " }], "item")).toEqual([
-      { text: "פריט לדוגמה", kind: "item", qty: null },
-      { text: "פריט לדוגמה 2", kind: "item", qty: "3" },
-    ]);
     // a task keeps no quantity, but a phone sent in one refuses all the same (≡ the guard)
-    expect(cleanPrepRows([{ text: "משימה לדוגמה", qty: " 3 " }], "task")).toEqual([{ text: "משימה לדוגמה", kind: "task", qty: null }]);
+    expect(cleanPrepRows([" משימה לדוגמה ", { text: "משימה לדוגמה 2", qty: " 3 " }], "task")).toEqual([
+      { text: "משימה לדוגמה", kind: "task", qty: null },
+      { text: "משימה לדוגמה 2", kind: "task", qty: null },
+    ]);
     expect(code(() => cleanPrepRows([{ text: "משימה לדוגמה", qty: "טל' 1234567" }], "task"))).toBe("rota_contact_in_text");
     expect(code(() => cleanPrepRows([{ text: "  " }], "thing"))).toBe("name_required"); // the text first
     expect(code(() => cleanPrepRows([{ text: "פריט" }], "thing"))).toBe("bad_value");
-    expect(code(() => cleanPrepRows([{ text: "פריט", qty: "טל' 1234567" }], "item"))).toBe("rota_contact_in_text");
+    // v24: an item is refused — the shopping list is a shopping run's
+    expect(code(() => cleanPrepRows([{ text: "פריט", qty: "2" }], "item"))).toBe("bad_value");
     expect(cleanPrepRows([], "item")).toEqual([]);
   });
+});
 
-  it("a pasted shopping list: the numbering off as in a task list, then the quantity after the first tab (a spreadsheet's second column)", () => {
-    expect(parsePrepItems("1. פריט לדוגמה\t2 (לדוגמה)\r\n2) פריט בלי כמות\n\n3\tפריט ממספור של גיליון\t5\nפריט\t  \n")).toEqual([
-      { text: "פריט לדוגמה", qty: "2 (לדוגמה)" },
-      { text: "פריט בלי כמות", qty: null },
-      { text: "פריט ממספור של גיליון", qty: "5" },
-      { text: "פריט", qty: null },
-    ]);
-    // a number that is the item's own stays; so does a second tab's text, in the quantity
-    expect(parsePrepItems("40 כוסות\t2 שקיות\tהערה")).toEqual([{ text: "40 כוסות", qty: "2 שקיות הערה" }]);
-    expect(parsePrepItems("\n \n")).toEqual([]);
-    expect(code(() => parsePrepItems("פריט\tטל' 1234567"))).toBe("rota_contact_in_text");
-    expect(code(() => parsePrepItems(`פריט\t${"א".repeat(41)}`))).toBe("bad_value");
-    expect(code(() => parsePrepItems(Array.from({ length: 201 }, (_, i) => `פריט ${i}`).join("\n")))).toBe("bad_value");
+describe("v24: the food's cleaners (≡ the four guards)", () => {
+  it("a meal's key, kind and base N", () => {
+    expect(cleanMealKey({ day: 1, start_min: 1140 })).toEqual({ day: 1, start_min: 1140 });
+    for (const k of [{ day: 5, start_min: 1140 }, { day: 1, start_min: 389 }, { day: 1, start_min: 1831 }, { day: -1, start_min: 600 }, { day: 1.5, start_min: 600 }]) {
+      expect(code(() => cleanMealKey(k as never)), JSON.stringify(k)).toBe("bad_value");
+    }
+    expect([cleanMealKind(null), cleanMealKind(undefined), cleanMealKind("catering"), cleanMealKind("cook")]).toEqual([null, null, "catering", "cook"]);
+    expect(code(() => cleanMealKind("Cook"))).toBe("bad_value");
+    expect([cleanBaseN(null), cleanBaseN(1), cleanBaseN(1000)]).toEqual([null, 1, 1000]);
+    for (const v of [0, 1001, 2.5, "50"]) expect(code(() => cleanBaseN(v)), String(v)).toBe("bad_value");
+  });
+
+  it("a menu item: the name (≤ 80, required), the quantity (> 0, ≤ 100000, two decimals — a float's dust taken off), the unit (≤ 20), the diet — in that order", () => {
+    expect(cleanMealItem({ name: " עגבניות ", qty: 6, unit: ' ק"ג ', diet: null })).toEqual({ name: "עגבניות", qty: 6, unit: 'ק"ג', diet: null });
+    expect(cleanItemQty(0.1 + 0.2)).toBe(0.3);
+    expect(cleanItemQty(2.25)).toBe(2.25);
+    expect(cleanItemQty(100000)).toBe(100000);
+    for (const v of [0, -1, 100000.01, 1.234, Number.NaN, Number.POSITIVE_INFINITY, "3"]) expect(code(() => cleanItemQty(v)), String(v)).toBe("bad_value");
+    expect(code(() => cleanMealItem({ name: "  ", qty: 0 }))).toBe("name_required"); // the name first
+    expect(code(() => cleanMealItem({ name: "א".repeat(81), qty: 1 }))).toBe("bad_value");
+    expect(code(() => cleanMealItem({ name: "פריט 000-000-0055", qty: 1 }))).toBe("rota_contact_in_text");
+    expect(code(() => cleanMealItem({ name: "פריט", qty: 1, unit: "א".repeat(21) }))).toBe("bad_value");
+    expect(code(() => cleanMealItem({ name: "פריט", qty: 1, diet: "vegan" as never }))).toBe("bad_value");
+    expect(cleanMealItem({ name: "פריט", qty: 1, unit: "  ", diet: "gf" })).toEqual({ name: "פריט", qty: 1, unit: null, diet: "gf" });
+  });
+
+  it("a run: its name (≤ 40, required), its day (−1 מוצ״ש to 4) and time (390–1830, a multiple of 5); a line and a mark", () => {
+    expect(cleanShopRun({ name: " מוצ״ש ", day: -1, time_min: 1260 })).toEqual({ name: "מוצ״ש", day: -1, time_min: 1260 });
+    expect(code(() => cleanShopRun({ name: "", day: -1, time_min: 1260 }))).toBe("name_required");
+    for (const [day, time_min] of [[-2, 1260], [5, 600], [0, 385], [0, 1835], [0, 602]]) {
+      expect(code(() => cleanShopRun({ name: "יציאה", day: day as never, time_min })), `${day} ${time_min}`).toBe("bad_value");
+    }
+    expect(cleanShopLine({ name: " שקיות ", qty: " 2 (חבילות) ", unit: "" })).toEqual({ name: "שקיות", qty: "2 (חבילות)", unit: null });
+    expect(code(() => cleanShopLine({ name: "א".repeat(201) }))).toBe("bad_value");
+    expect(cleanShopLine({ name: "א".repeat(200) }).name).toHaveLength(200); // v19's items moved here are up to 200
+    expect(code(() => cleanShopLine({ name: "פריט", qty: "טל' 1234567" }))).toBe("rota_contact_in_text");
+    expect(cleanLineKey(' עגבניות|ק"ג ')).toBe('עגבניות|ק"ג');
+    expect(code(() => cleanLineKey(" "))).toBe("name_required");
+    expect(code(() => cleanLineKey("א".repeat(121)))).toBe("bad_value");
   });
 });
 

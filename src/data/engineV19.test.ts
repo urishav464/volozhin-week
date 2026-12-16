@@ -299,18 +299,32 @@ describe("the demo", () => {
     }
   });
 
-  it("start_edition carries the tasks and the items with their quantities — «בוצע»/«נקנה» start over", async () => {
+  it("start_edition carries the tasks — «בוצע» starts over — and (v24) the food without its day's marks: a meal's kind and N, never «נשלח»; the menus; the runs and their own lines, never «נקנה»", async () => {
     const port = new DemoPort();
     const first = await port.settings.startEdition({ label: "מחזור לדוגמה", start_date: null, first_day_from: null });
     await port.rota.addPrepTasks(first, ["משימה לדוגמה"]);
-    await port.rota.addPrepTasks(first, [{ text: "פריט לדוגמה", qty: "3" }], "item");
-    const item = (await port.rota.load(first)).prep.find((p) => p.kind === "item")!;
-    await port.rota.updatePrepTask(item.id, { done: true });
+    const task = (await port.rota.load(first)).prep[0];
+    await port.rota.updatePrepTask(task.id, { done: true });
+    // v24: an item of Saturday night is refused — its shopping is a run's
+    expect(await codeOf(port.rota.addPrepTasks(first, [{ text: "פריט לדוגמה", qty: "3" }], "item"))).toBe("bad_value");
+    await port.rota.setMeal(first, { day: 1, start_min: 1140 }, { kind: "cook", base_n: 40 });
+    await port.rota.setMeal(first, { day: 1, start_min: 795 }, { sent: true }); // a lunch, the caterer's: «נשלח» only — nothing to carry
+    await port.rota.addMealItems(first, { day: 1, start_min: 1140 }, [{ name: "פריט לדוגמה", qty: 2.5, unit: "ק״ג", diet: "gf" }]);
+    const run = await port.rota.addShopRun(first, { name: "מוצ״ש", day: -1, time_min: 1260 });
+    await port.rota.addShopLines(first, run, [{ name: "פריט נוסף לדוגמה", qty: "2" }]);
+    const line = (await port.rota.load(first)).shopExtras[0];
+    await port.rota.updateShopLine(line.id, { bought: true });
+    await port.rota.setBought(first, run, "פריט לדוגמה|ק\"ג", true);
     const next = await port.settings.startEdition({ label: "מחזור לדוגמה ב", start_date: null, first_day_from: null });
-    expect((await port.rota.load(next)).prep.map((p) => [p.text, p.kind, p.qty, p.done])).toEqual([
-      ["משימה לדוגמה", "task", null, false],
-      ["פריט לדוגמה", "item", "3", false],
-    ]);
+    const d = await port.rota.load(next);
+    expect(d.prep.map((p) => [p.text, p.kind, p.qty, p.done])).toEqual([["משימה לדוגמה", "task", null, false]]);
+    expect(d.meals.map((m) => [m.day, m.start_min, m.kind, m.base_n, m.catering_sent_at])).toEqual([[1, 1140, "cook", 40, null]]);
+    expect(d.mealItems.map((i) => [i.day, i.start_min, i.name, i.qty, i.unit, i.diet])).toEqual([[1, 1140, "פריט לדוגמה", 2.5, "ק״ג", "gf"]]);
+    expect(d.shopRuns.map((r) => [r.name, r.day, r.time_min])).toEqual([["מוצ״ש", -1, 1260]]);
+    expect(d.shopExtras.map((x) => [x.kind, x.name, x.qty, x.bought, x.run_id])).toEqual([["line", "פריט נוסף לדוגמה", "2", false, d.shopRuns[0].id]]);
+    // last year's stays as it was
+    expect((await port.rota.load(first)).shopExtras.map((x) => [x.kind, x.bought])).toEqual([["mark", true], ["line", true]]); // by run, then order (a mark's is 0)
+    expect((await port.settings.previewStart(false))).toMatchObject({ rota_meal_items: 1, rota_shop_runs: 1 });
   });
 
   it("a photo is a member's history (app.member_has_history counts speaker_photos.uploaded_by)", async () => {

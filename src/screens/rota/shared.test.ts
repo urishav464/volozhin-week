@@ -43,7 +43,7 @@ describe("a group's page", () => {
     duties: [{ id: 1, edition_id: 1, name: "מטבח", description: null, need_morning: 1, need_afternoon: 1, need_night: 1, min_people: null, sort: 1 }],
     assignments: [{ id: 1, edition_id: 1, day: 0, shift: 0, duty_id: 1, group_id: 11, source: "hand" }],
     staff: [],
-    prep: [],
+    prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
   };
   const [a, b] = groupScheduleInputs(w, data);
   const html = (g: typeof a, first: boolean) => renderToStaticMarkup(createElement(GroupSheet, { week: groupWeek(g.input), first, printed: "הודפס ב-5.11.2026" }));

@@ -77,10 +77,19 @@ create schema if not exists app;
 -- are — rota_staff_diets_exceed, rota_lodging_exceed), and a Saturday-night task
 -- is a cohort's (rota_prep_tasks.cohort_id replaces group_id: each task moved to
 -- its group's cohort, once). No new function for a browser, no new table.
+-- v24: meals, the caterer, base quantities and shopping runs through the week —
+-- four tables of «תורנויות» (the rota's model: direct writes under RLS, a guard
+-- each, app.may_write_rota writes, the edition's team reads): rota_meal_settings
+-- (a meal's kind — catering or cooked here — its base N and «נשלח» to the
+-- caterer), rota_meal_items (a meal's base menu: an item, a quantity for N, a
+-- unit, a diet), rota_shop_runs (when someone goes shopping) and rota_shop_extras
+-- (a run's own lines and its «נקנה» marks); v19's Saturday-night shopping list
+-- (rota_prep_tasks of kind 'item') moved into a run «מוצ״ש» as its lines, once —
+-- a Saturday-night row is a task again. No new function for a browser.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 23 $$;
+  as $$ select 24 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -1354,6 +1363,8 @@ create or replace function public.start_edition(
     v       bigint;
     v_prev  jsonb;
     v_from  bigint;
+    v_old   record;   -- v24: a shopping run of the edition carried from
+    v_run   bigint;   -- v24: its copy
   begin
     if not app.is_global_admin() then perform app.refuse('forbidden'); end if;
     -- v7: the confirmation template and the escorts' duty phrases are the
@@ -1379,6 +1390,11 @@ create or replace function public.start_edition(
     -- is on campus. v23: never its staff's numbers either; a Saturday-night task
     -- keeps its cohort, by the cohort's letter (the cohorts first, then the
     -- preparations; an item has none).
+    -- v24: and the food — each meal's kind and base N (never «נשלח», the
+    -- caterer's day), its base menu, the shopping runs (a name, a day, a time)
+    -- and each run's own lines (never «נקנה» — neither a line's nor a computed
+    -- line's mark): a meal by its day and its row's start, only where the new
+    -- edition's grid has that meal (the grid is the template's again).
     select id, settings into v_from, v_prev from public.editions where kind = 'real' order by (status <> 'archived') desc, id desc limit 1;
     if coalesce(p_deactivate_team, false) then
       update public.members set active = false
@@ -1418,6 +1434,24 @@ create or replace function public.start_edition(
       join public.rota_duties nd on nd.edition_id = v and nd.name_key = od.name_key
      where cd.edition_id = v_from
      order by nc.id, nd.id;
+    insert into public.rota_meal_settings (edition_id, day, start_min, kind, base_n)
+    select v, m.day, m.start_min, m.kind, m.base_n
+      from public.rota_meal_settings m
+     where m.edition_id = v_from and app.rota_is_meal(v, m.day, m.start_min) and (m.kind is not null or m.base_n is not null)
+     order by m.day, m.start_min;
+    insert into public.rota_meal_items (edition_id, day, start_min, name, qty, unit, diet, sort)
+    select v, i.day, i.start_min, i.name, i.qty, i.unit, i.diet, i.sort
+      from public.rota_meal_items i
+     where i.edition_id = v_from and app.rota_is_meal(v, i.day, i.start_min)
+     order by i.day, i.start_min, i.sort, i.id;
+    for v_old in select r.id, r.name, r.day, r.time_min from public.rota_shop_runs r where r.edition_id = v_from order by r.day, r.time_min, r.id loop
+      insert into public.rota_shop_runs (edition_id, name, day, time_min) values (v, v_old.name, v_old.day, v_old.time_min) returning id into v_run;
+      insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, unit, bought, sort)
+      select v, v_run, 'line', x.name, x.qty, x.unit, false, x.sort
+        from public.rota_shop_extras x
+       where x.run_id = v_old.id and x.kind = 'line'
+       order by x.sort, x.id;
+    end loop;
     return v;
   end
   $$;
@@ -6685,8 +6719,9 @@ create or replace function public.purge_edition_private(p_edition bigint, p_conf
 -- what stays across the years as it is. v16: how many duties and preparations
 -- of «תורנויות» it would copy, and whether the shifts' own cuts and names come
 -- too. v17: whether the edition's own title list comes too. v20: how many
--- cohorts it would copy, and how many of their duties. Counts and labels;
--- never an address.
+-- cohorts it would copy, and how many of their duties. v24: how many items of
+-- the meals' base menus and how many shopping runs (each with its own lines).
+-- Counts and labels; never an address.
 -- STABLE: PL/pgSQL runs it read-only, so it cannot write.
 create or replace function public.start_edition_preview(p_deactivate_team boolean default true) returns jsonb
   language plpgsql stable security definer set search_path = ''
@@ -6710,6 +6745,8 @@ create or replace function public.start_edition_preview(p_deactivate_team boolea
       'rota_shifts', coalesce(v_from.settings ? 'rota_shifts', false),
       'rota_cohorts', (select count(*) from public.rota_cohorts c where c.edition_id = v_from.id)::integer,          -- v20
       'rota_cohort_duties', (select count(*) from public.rota_cohort_duties x where x.edition_id = v_from.id)::integer,
+      'rota_meal_items', (select count(*) from public.rota_meal_items i where i.edition_id = v_from.id)::integer,     -- v24
+      'rota_shop_runs', (select count(*) from public.rota_shop_runs r where r.edition_id = v_from.id)::integer,
       'titles', coalesce(jsonb_typeof(v_from.settings -> 'titles') = 'array' and jsonb_array_length(v_from.settings -> 'titles') > 0, false),   -- v17
       'deactivate', case when coalesce(p_deactivate_team, false) then
                       (select count(*) from public.members m
@@ -7022,6 +7059,79 @@ begin
 end $$;
 alter table public.rota_cohorts drop column if exists diets;
 
+-- v24 «אוכל וקניות» (the owner: «לתת כמות בסיסית למס' אנשים מסוים לארוחה מסוימת, לתת את רשימת
+-- הקניות, להגיד מתי היא צריכה לצאת, ושהמערכת תדע להכפיל לפי כמות האנשים מול הכמות הבסיסית»; lunch is
+-- a caterer's, told each day how many eat). A meal is a fixed row of the edition's grid whose label is a
+-- meal's («ארוח…», src/exports/rota.ts mealCounts) on a day — kept by its day and its row's start, which
+-- stay the same from year to year (the grid is the template's), never by the row's id: app.rota_is_meal.
+--   rota_meal_settings  a meal's kind — 'catering' or 'cook' (NULL: not set, the screens derive it: a
+--                       lunch is the caterer's, «הצעה», any other meal cooked here) —, its base N (how many
+--                       people its menu's quantities are for; NULL = TBD) and «נשלח» to the caterer
+--                       (catering_sent_at: the guard stamps the moment; never carried to next year).
+--   rota_meal_items     a meal's base menu: an item, a quantity for N people (> 0, two decimals at most), a
+--                       unit as typed (NULL: none), a diet (NULL: everyone; 'veg' / 'gf': multiplied by that
+--                       diet's diners — «צמחוני/טבעוני» or «ללא גלוטן», «גם וגם» counted in both).
+--   rota_shop_runs      when someone goes shopping: a name, a day (−1 = מוצ"ש, the Saturday night before;
+--                       0–4 the week's days) and a time (the day's minutes, 06:30 … 06:30 the next morning).
+--                       A run covers the cooked meals from its time to the next run's (the last: to the
+--                       week's end) — computed in the browser (src/domain/shopping.ts), never stored.
+--   rota_shop_extras    a run's own rows: a line typed by hand ('line': an item, a quantity as typed, a unit,
+--                       «נקנה») or a «נקנה» mark of a computed line ('mark': its key — the line's item and unit
+--                       as src/domain/shopping.ts shopLineKey folds them; one per run and key).
+create table if not exists public.rota_meal_settings (
+  id               bigint generated always as identity primary key,
+  edition_id       bigint not null references public.editions (id) on delete cascade,
+  day              integer not null check (day between 0 and 4),
+  start_min        integer not null check (start_min between 390 and 1830),
+  kind             text check (kind in ('catering', 'cook')),
+  base_n           integer check (base_n between 1 and 1000),
+  catering_sent_at timestamptz,
+  unique (edition_id, day, start_min)
+);
+alter table public.rota_meal_settings enable row level security;
+
+create table if not exists public.rota_meal_items (
+  id         bigint generated always as identity primary key,
+  edition_id bigint not null references public.editions (id) on delete cascade,
+  day        integer not null check (day between 0 and 4),
+  start_min  integer not null check (start_min between 390 and 1830),
+  name       text not null check (btrim(name) <> '' and char_length(name) <= 80),
+  qty        numeric not null check (qty > 0 and qty <= 100000),
+  unit       text check (char_length(unit) <= 20),
+  diet       text check (diet in ('veg', 'gf')),
+  sort       integer not null default 0
+);
+create index if not exists rota_meal_items_meal on public.rota_meal_items (edition_id, day, start_min);
+alter table public.rota_meal_items enable row level security;
+
+create table if not exists public.rota_shop_runs (
+  id         bigint generated always as identity primary key,
+  edition_id bigint not null references public.editions (id) on delete cascade,
+  name       text not null check (btrim(name) <> '' and char_length(name) <= 40),
+  day        integer not null check (day between -1 and 4),
+  time_min   integer not null check (time_min between 390 and 1830),
+  unique (id, edition_id)
+);
+create index if not exists rota_shop_runs_edition on public.rota_shop_runs (edition_id);
+alter table public.rota_shop_runs enable row level security;
+
+create table if not exists public.rota_shop_extras (
+  id         bigint generated always as identity primary key,
+  edition_id bigint not null,
+  run_id     bigint not null,
+  kind       text not null check (kind in ('line', 'mark')),
+  name       text check (char_length(name) <= 200),
+  qty        text check (char_length(qty) <= 40),
+  unit       text check (char_length(unit) <= 20),
+  line_key   text check (char_length(line_key) <= 120),
+  bought     boolean not null default false,
+  sort       integer not null default 0,
+  unique (run_id, line_key),
+  foreign key (run_id, edition_id) references public.rota_shop_runs (id, edition_id) on delete cascade
+);
+create index if not exists rota_shop_extras_edition on public.rota_shop_extras (edition_id);
+alter table public.rota_shop_extras enable row level security;
+
 -- ------------------------------------------------------------- who
 
 -- Who writes an edition's rota: an admin of it (a global admin too), or a
@@ -7320,8 +7430,9 @@ create or replace function app.rota_prep_guard() returns trigger
     new.text := app.rota_no_contact(app.clean_line(new.text, 200));
     if new.text is null then perform app.refuse('name_required'); end if;
     -- v19: a task or an item; the quantity is cleaned whatever the kind (one line ≤ 40, no phone or e-mail), and only
-    -- an item keeps it
-    if new.kind is null or new.kind not in ('task', 'item') then perform app.refuse('bad_value'); end if;
+    -- an item keeps it. v24: a task alone — the shopping list is the shopping runs' (rota_shop_extras; v19's items
+    -- moved there once, below), so an item is refused as an unknown kind is (the column's check still names it)
+    if new.kind is null or new.kind <> 'task' then perform app.refuse('bad_value'); end if;
     new.qty := app.rota_no_contact(app.clean_line(new.qty, 40));
     if new.kind = 'task' then new.qty := null; end if;
     -- v23: a cohort is a task's only (an item keeps none: the shopping list is the edition's); one not the edition's is
@@ -7335,6 +7446,128 @@ create or replace function app.rota_prep_guard() returns trigger
 drop trigger if exists rota_prep_tasks_guard on public.rota_prep_tasks;
 create trigger rota_prep_tasks_guard before insert or update on public.rota_prep_tasks
   for each row execute function app.rota_prep_guard();
+
+-- v24: is (day, start) a meal of the edition — a fixed row of its grid whose label is a meal's (strpos ≡ mealCounts'
+-- /ארוח/), starting then, with that day among its days (src/domain/shopping.ts isMealOf ≡ it)? Not whether the week
+-- has it that day (the opening and the close move; rowActive is the screens'): a meal outside them is kept and not
+-- shown. Run inside the guards and start_edition only (no browser role executes it).
+create or replace function app.rota_is_meal(p_edition bigint, p_day integer, p_start integer) returns boolean
+  language sql stable security definer set search_path = ''
+  as $$
+    select exists (select 1 from public.grid_rows r
+                    where r.edition_id = p_edition and r.kind = 'fixed' and strpos(r.label, 'ארוח') > 0
+                      and r.start_min = p_start and p_day = any (r.days))
+  $$;
+
+-- v24: a meal's settings, in this order (src/data/rota.ts cleanMealKey / cleanMealFields): the row stays in its
+-- edition, on its meal (day and start: no grant updates them); a day 0–4 and a start 390–1830, then the meal must be
+-- the edition's (app.rota_is_meal) — else `bad_value`; the kind NULL, 'catering' or 'cook'; base N NULL or 1–1000
+-- (`bad_value`). «נשלח»: the moment is the database's — set (from none, or changed) it is now(), kept as it was while
+-- the same, NULL clears it; a browser never writes a time of its own.
+create or replace function app.rota_meal_settings_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if tg_op = 'UPDATE' and (new.edition_id is distinct from old.edition_id or new.day is distinct from old.day or new.start_min is distinct from old.start_min) then
+      perform app.refuse('bad_value');
+    end if;
+    if new.day is null or new.day not between 0 and 4 or new.start_min is null or new.start_min not between 390 and 1830 then perform app.refuse('bad_value'); end if;
+    if tg_op = 'INSERT' and not app.rota_is_meal(new.edition_id, new.day, new.start_min) then perform app.refuse('bad_value'); end if;
+    if new.kind is not null and new.kind not in ('catering', 'cook') then perform app.refuse('bad_value'); end if;
+    if new.base_n is not null and new.base_n not between 1 and 1000 then perform app.refuse('bad_value'); end if;
+    if new.catering_sent_at is not null and (tg_op = 'INSERT' or old.catering_sent_at is null or new.catering_sent_at is distinct from old.catering_sent_at) then
+      new.catering_sent_at := now();
+    end if;
+    return new;
+  end
+  $$;
+drop trigger if exists rota_meal_settings_guard on public.rota_meal_settings;
+create trigger rota_meal_settings_guard before insert or update on public.rota_meal_settings
+  for each row execute function app.rota_meal_settings_guard();
+
+-- v24: a menu item, in this order (src/data/rota.ts cleanMealItem): the row stays in its edition and its meal; the
+-- meal checked as the settings' (`bad_value`); the item one line ≤ 80, required (`name_required`), no phone or
+-- e-mail; the quantity > 0, ≤ 100000, two decimals at most (`bad_value`); the unit one line ≤ 20, no phone or e-mail
+-- (blank: none); the diet NULL, 'veg' or 'gf' (`bad_value`).
+create or replace function app.rota_meal_items_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if tg_op = 'UPDATE' and (new.edition_id is distinct from old.edition_id or new.day is distinct from old.day or new.start_min is distinct from old.start_min) then
+      perform app.refuse('bad_value');
+    end if;
+    if new.day is null or new.day not between 0 and 4 or new.start_min is null or new.start_min not between 390 and 1830 then perform app.refuse('bad_value'); end if;
+    if tg_op = 'INSERT' and not app.rota_is_meal(new.edition_id, new.day, new.start_min) then perform app.refuse('bad_value'); end if;
+    new.name := app.rota_no_contact(app.clean_line(new.name, 80));
+    if new.name is null then perform app.refuse('name_required'); end if;
+    if new.qty is null or new.qty <= 0 or new.qty > 100000 or new.qty <> round(new.qty, 2) then perform app.refuse('bad_value'); end if;
+    new.unit := app.rota_no_contact(app.clean_line(new.unit, 20));
+    if new.diet is not null and new.diet not in ('veg', 'gf') then perform app.refuse('bad_value'); end if;
+    new.sort := coalesce(new.sort, 0);
+    return new;
+  end
+  $$;
+drop trigger if exists rota_meal_items_guard on public.rota_meal_items;
+create trigger rota_meal_items_guard before insert or update on public.rota_meal_items
+  for each row execute function app.rota_meal_items_guard();
+
+-- v24: a shopping run (src/data/rota.ts cleanShopRun): the row stays in its edition; its name one line ≤ 40,
+-- required (`name_required`), no phone or e-mail; a day −1 (מוצ"ש) to 4 and a time 390–1830, a multiple of 5
+-- (`bad_value`).
+create or replace function app.rota_shop_runs_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if tg_op = 'UPDATE' and new.edition_id is distinct from old.edition_id then perform app.refuse('bad_value'); end if;
+    new.name := app.rota_no_contact(app.clean_line(new.name, 40));
+    if new.name is null then perform app.refuse('name_required'); end if;
+    if new.day is null or new.day not between -1 and 4 or new.time_min is null or new.time_min not between 390 and 1830 or new.time_min % 5 <> 0 then
+      perform app.refuse('bad_value');
+    end if;
+    return new;
+  end
+  $$;
+drop trigger if exists rota_shop_runs_guard on public.rota_shop_runs;
+create trigger rota_shop_runs_guard before insert or update on public.rota_shop_runs
+  for each row execute function app.rota_shop_runs_guard();
+
+-- v24: a run's own row (src/data/rota.ts cleanShopLine / cleanLineKey): it stays in its edition and its run (no
+-- grant moves it; a run not the edition's is the foreign key's, `stale`) and keeps its kind ('line' or 'mark', else
+-- `bad_value`). A line: the item one line ≤ 200 (v19's items moved here are up to 200), required (`name_required`),
+-- its quantity as typed one line ≤ 40 and its unit ≤ 20 (blank: none), no phone or e-mail in any; «נקנה» true or
+-- false. A mark: its key one line ≤ 120 (required: `name_required`), no phone or e-mail; nothing else — no item,
+-- quantity or unit — and «נקנה» always (a mark is the tick; untick deletes it). One mark per run and key (the unique
+-- index: `duplicate`).
+create or replace function app.rota_shop_extras_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if tg_op = 'UPDATE' and (new.edition_id is distinct from old.edition_id or new.run_id is distinct from old.run_id or new.kind is distinct from old.kind) then
+      perform app.refuse('bad_value');
+    end if;
+    if new.kind is null or new.kind not in ('line', 'mark') then perform app.refuse('bad_value'); end if;
+    if new.kind = 'line' then
+      new.name := app.rota_no_contact(app.clean_line(new.name, 200));
+      if new.name is null then perform app.refuse('name_required'); end if;
+      new.qty := app.rota_no_contact(app.clean_line(new.qty, 40));
+      new.unit := app.rota_no_contact(app.clean_line(new.unit, 20));
+      new.line_key := null;
+      if new.bought is null then perform app.refuse('bad_value'); end if;
+    else
+      new.line_key := app.rota_no_contact(app.clean_line(new.line_key, 120));
+      if new.line_key is null then perform app.refuse('name_required'); end if;
+      new.name := null;
+      new.qty := null;
+      new.unit := null;
+      new.bought := true;
+    end if;
+    new.sort := coalesce(new.sort, 0);
+    return new;
+  end
+  $$;
+drop trigger if exists rota_shop_extras_guard on public.rota_shop_extras;
+create trigger rota_shop_extras_guard before insert or update on public.rota_shop_extras
+  for each row execute function app.rota_shop_extras_guard();
 
 -- ------------------------------------------------------------- policies
 
@@ -7417,6 +7650,68 @@ create policy rota_cohort_duties_delete on public.rota_cohort_duties for delete 
 drop policy if exists rota_cohort_contacts_read on public.rota_cohort_contacts;
 create policy rota_cohort_contacts_read on public.rota_cohort_contacts for select to authenticated
   using (app.may_see_cohort_contacts(rota_cohort_contacts.cohort_id));
+-- v24: the food's four tables — the edition's team reads, app.may_write_rota writes (as the seven above)
+drop policy if exists rota_meal_settings_read on public.rota_meal_settings;
+create policy rota_meal_settings_read on public.rota_meal_settings for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists rota_meal_settings_insert on public.rota_meal_settings;
+create policy rota_meal_settings_insert on public.rota_meal_settings for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists rota_meal_settings_update on public.rota_meal_settings;
+create policy rota_meal_settings_update on public.rota_meal_settings for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists rota_meal_settings_delete on public.rota_meal_settings;
+create policy rota_meal_settings_delete on public.rota_meal_settings for delete to authenticated using (app.may_write_rota(edition_id));
+drop policy if exists rota_meal_items_read on public.rota_meal_items;
+create policy rota_meal_items_read on public.rota_meal_items for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists rota_meal_items_insert on public.rota_meal_items;
+create policy rota_meal_items_insert on public.rota_meal_items for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists rota_meal_items_update on public.rota_meal_items;
+create policy rota_meal_items_update on public.rota_meal_items for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists rota_meal_items_delete on public.rota_meal_items;
+create policy rota_meal_items_delete on public.rota_meal_items for delete to authenticated using (app.may_write_rota(edition_id));
+drop policy if exists rota_shop_runs_read on public.rota_shop_runs;
+create policy rota_shop_runs_read on public.rota_shop_runs for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists rota_shop_runs_insert on public.rota_shop_runs;
+create policy rota_shop_runs_insert on public.rota_shop_runs for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists rota_shop_runs_update on public.rota_shop_runs;
+create policy rota_shop_runs_update on public.rota_shop_runs for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists rota_shop_runs_delete on public.rota_shop_runs;
+create policy rota_shop_runs_delete on public.rota_shop_runs for delete to authenticated using (app.may_write_rota(edition_id));
+drop policy if exists rota_shop_extras_read on public.rota_shop_extras;
+create policy rota_shop_extras_read on public.rota_shop_extras for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists rota_shop_extras_insert on public.rota_shop_extras;
+create policy rota_shop_extras_insert on public.rota_shop_extras for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists rota_shop_extras_update on public.rota_shop_extras;
+create policy rota_shop_extras_update on public.rota_shop_extras for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists rota_shop_extras_delete on public.rota_shop_extras;
+create policy rota_shop_extras_delete on public.rota_shop_extras for delete to authenticated using (app.may_write_rota(edition_id));
+
+-- v24: v19's Saturday-night shopping list moves to the shopping runs, once: in every edition that still has an item
+-- (rota_prep_tasks of kind 'item'), its run on Saturday night — the first of the edition's runs on day −1 (מוצ"ש),
+-- else a new one, «מוצ״ש» at 21:00 (a time of ours: «הצעה», said in the GUIDE; changed on the page) — gets each item
+-- as a line of its own: the item, its quantity as typed, «נקנה» as it was, in the list's order; then the items are
+-- deleted. The guard refuses an item since (above), so a second run finds none and moves nothing.
+do $$
+declare
+  v_ed  bigint;
+  v_run bigint;
+begin
+  for v_ed in select distinct t.edition_id from public.rota_prep_tasks t where t.kind = 'item' order by 1 loop
+    select r.id into v_run from public.rota_shop_runs r where r.edition_id = v_ed and r.day = -1 order by r.time_min, r.id limit 1;
+    if v_run is null then
+      insert into public.rota_shop_runs (edition_id, name, day, time_min) values (v_ed, 'מוצ״ש', -1, 1260) returning id into v_run;
+    end if;
+    insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, bought, sort)
+    select v_ed, v_run, 'line', t.text, t.qty, t.done,
+           coalesce((select max(x.sort) from public.rota_shop_extras x where x.run_id = v_run), 0) + row_number() over (order by t.sort, t.id)
+      from public.rota_prep_tasks t
+     where t.edition_id = v_ed and t.kind = 'item'
+     order by t.sort, t.id;
+    delete from public.rota_prep_tasks where edition_id = v_ed and kind = 'item';
+  end loop;
+end $$;
 
 -- ------------------------------------------------------------- reads
 
@@ -7425,7 +7720,9 @@ create policy rota_cohort_contacts_read on public.rota_cohort_contacts for selec
 -- not read here). v20: a cohort's trainees, diet numbers and staff contact's
 -- name; `cohortDuties`, the duties each cohort helps in; a staff shift's kind gone.
 -- v23: a cohort's staff numbers (lodging among them); a preparation's cohort, never
--- a group. NULL for an edition the caller cannot see. The orders are the
+-- a group. v24: the food — `meals` (each meal's settings, by day and start),
+-- `mealItems` (the base menus, by meal and their order), `shopRuns` (by day and
+-- time) and `shopExtras` (by run and order). NULL for an edition the caller cannot see. The orders are the
 -- contract's (cohorts by sort and letter, compared by code point as JavaScript
 -- compares strings; groups by cohort and number; …), so DemoRota gives the same.
 create or replace function public.load_rota(p_edition bigint) returns jsonb
@@ -7460,7 +7757,20 @@ create or replace function public.load_rota(p_edition bigint) returns jsonb
                            from public.rota_staff_shifts s where s.edition_id = p_edition), '[]'::jsonb),
       'prep', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'edition_id', t.edition_id, 'text', t.text, 'cohort_id', t.cohort_id,
                                                             'done', t.done, 'sort', t.sort, 'kind', t.kind, 'qty', t.qty) order by t.sort, t.id)
-                          from public.rota_prep_tasks t where t.edition_id = p_edition), '[]'::jsonb)
+                          from public.rota_prep_tasks t where t.edition_id = p_edition), '[]'::jsonb),
+      'meals', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'edition_id', m.edition_id, 'day', m.day, 'start_min', m.start_min, 'kind', m.kind,
+                                                             'base_n', m.base_n, 'catering_sent_at', m.catering_sent_at) order by m.day, m.start_min)
+                           from public.rota_meal_settings m where m.edition_id = p_edition), '[]'::jsonb),
+      'mealItems', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'edition_id', i.edition_id, 'day', i.day, 'start_min', i.start_min, 'name', i.name,
+                                                                 'qty', i.qty, 'unit', i.unit, 'diet', i.diet, 'sort', i.sort) order by i.day, i.start_min, i.sort, i.id)
+                               from public.rota_meal_items i where i.edition_id = p_edition), '[]'::jsonb),
+      'shopRuns', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'edition_id', r.edition_id, 'name', r.name, 'day', r.day, 'time_min', r.time_min)
+                                             order by r.day, r.time_min, r.id)
+                              from public.rota_shop_runs r where r.edition_id = p_edition), '[]'::jsonb),
+      'shopExtras', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'edition_id', x.edition_id, 'run_id', x.run_id, 'kind', x.kind, 'name', x.name,
+                                                                  'qty', x.qty, 'unit', x.unit, 'line_key', x.line_key, 'bought', x.bought, 'sort', x.sort)
+                                               order by x.run_id, x.sort, x.id)
+                                from public.rota_shop_extras x where x.edition_id = p_edition), '[]'::jsonb)
     )
     where app.can_see_edition(p_edition)
   $$;
@@ -7845,6 +8155,16 @@ grant insert (edition_id, day, start_min, end_min, member_id, name, cohort_id, n
       update (day, start_min, end_min, member_id, name, cohort_id, note) on public.rota_staff_shifts to authenticated;   -- v20: no kind
 grant insert (edition_id, text, cohort_id, done, sort, kind, qty),
       update (text, cohort_id, done, sort, kind, qty) on public.rota_prep_tasks to authenticated;               -- v19: tasks and items; v23: a task's cohort
+-- v24: the food — a meal's settings and items never move to another meal (no update of day or start), a run's row
+-- never to another run or kind; «נשלח» written as any time, the guard stamps now()
+grant select, delete on public.rota_meal_settings, public.rota_meal_items, public.rota_shop_runs, public.rota_shop_extras to authenticated;
+grant insert (edition_id, day, start_min, kind, base_n, catering_sent_at),
+      update (kind, base_n, catering_sent_at) on public.rota_meal_settings to authenticated;
+grant insert (edition_id, day, start_min, name, qty, unit, diet, sort),
+      update (name, qty, unit, diet, sort) on public.rota_meal_items to authenticated;
+grant insert (edition_id, name, day, time_min), update (name, day, time_min) on public.rota_shop_runs to authenticated;
+grant insert (edition_id, run_id, kind, name, qty, unit, line_key, bought, sort),
+      update (name, qty, unit, bought, sort) on public.rota_shop_extras to authenticated;
 grant select on public.rota_group_contacts, public.rota_cohort_contacts to authenticated;
 grant execute on function app.may_write_rota(bigint) to authenticated;
 grant execute on function app.may_see_rota_contacts(bigint) to authenticated;
@@ -7895,7 +8215,7 @@ grant execute on function public.set_public_ok(bigint, integer, boolean) to auth
 -- after the write; nobody needs «ראיתי» live); v19 the speakers' photos (bytes a
 -- guest may see only through the schedule link, and only with public_ok); v20 the
 -- duties a cohort helps in and the cohorts' staff contacts' phones (the screens
--- reload after each write).
+-- reload after each write); v24 the food's four tables (the same).
 -- speakers and approaches stay published: their new columns (public_bio, public_ok)
 -- are the team's to read anyway.
 -- -----------------------------------------------------------------------------
@@ -7917,7 +8237,8 @@ begin
                            'share_links', 'share_link_hits', 'escort_ticks', 'kk_groups', 'kk_leaders', 'kk_signups', 'book_orders',
                            'source_files', 'fallen', 'fallen_contacts', 'memorial_plans', 'lesson_reviews', 'lesson_import_notes',
                            'rota_cohorts', 'rota_presence', 'rota_groups', 'rota_group_contacts', 'rota_duties', 'rota_assignments',
-                           'rota_staff_shifts', 'rota_prep_tasks', 'day_owners', 'speaker_photos', 'rota_cohort_duties', 'rota_cohort_contacts'] loop
+                           'rota_staff_shifts', 'rota_prep_tasks', 'day_owners', 'speaker_photos', 'rota_cohort_duties', 'rota_cohort_contacts',
+                           'rota_meal_settings', 'rota_meal_items', 'rota_shop_runs', 'rota_shop_extras'] loop
     if exists (select 1 from pg_publication_tables
                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime drop table public.%I', t);

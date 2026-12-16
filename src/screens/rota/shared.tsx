@@ -198,5 +198,8 @@ export function RotaLoadFailed({ code, onRetry }: { code: string; onRetry: () =>
 }
 
 /** Nothing set up yet: an empty rota. */
-export const isEmptyRota = (d: RotaData) => d.cohorts.length === 0 && d.groups.length === 0 && d.duties.length === 0 && d.staff.length === 0 && d.prep.length === 0;
+export const isEmptyRota = (d: RotaData) =>
+  d.cohorts.length === 0 && d.groups.length === 0 && d.duties.length === 0 && d.staff.length === 0 && d.prep.length === 0
+  // v24: the food — a menu or a shopping run is something to print
+  && (d.mealItems ?? []).length === 0 && (d.shopRuns ?? []).length === 0;
 

@@ -79,6 +79,9 @@ const PEER_ADMIN = "peer.admin@example.org";
 // v22 («צוות לוגיסטיקה») changed who passes inside existing functions and policies — decide_payments above all — and
 // added app.is_logistics_role, run inside definer functions only (the policies write the two roles out): no list here
 // changed (tests/sql/v22.test.ts).
+// v24 (meals, the caterer and shopping runs) added four tables of «תורנויות» written directly under RLS, and
+// app.rota_is_meal, run inside their guards and start_edition only: no list of functions here changed — the tables'
+// grants are below (tests/sql/rota.test.ts, tests/sql/food.test.ts).
 const ANON_FUNCTIONS = ["escort_pickup", "escort_tick", "escort_view", "kk_form", "kk_signup", "ping", "schedule_view"];
 const AUTH_PUBLIC_FUNCTIONS = [
   "add_memorial_plan", "add_memorial_slot", "answer_handover", "claim_speaker", "close_lesson", "create_speaker", "decide_payments", "delete_fallen",
@@ -178,7 +181,9 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
           // v16: every table of «תורנויות» — the group heads' phones among them
           "public.rota_cohorts, public.rota_presence, public.rota_groups, public.rota_group_contacts, public.rota_duties, public.rota_assignments, " +
           // v18: the days' owners; v19: the speakers' photos; v20: the cohorts' duties and their contacts' phones
-          "public.rota_staff_shifts, public.rota_prep_tasks, public.day_owners, public.speaker_photos, public.rota_cohort_duties, public.rota_cohort_contacts",
+          "public.rota_staff_shifts, public.rota_prep_tasks, public.day_owners, public.speaker_photos, public.rota_cohort_duties, public.rota_cohort_contacts, " +
+          // v24: the food's four
+          "public.rota_meal_settings, public.rota_meal_items, public.rota_shop_runs, public.rota_shop_extras",
       );
       await db.query(SCHEMA);
       const rows = (
@@ -268,6 +273,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         for (const t of ["share_links", "share_link_hits", "escort_ticks", "kk_groups", "kk_leaders", "kk_signups", "book_orders", "roster", "lessons", "fallen", "fallen_contacts", "memorial_plans", "lesson_reviews", "lesson_import_notes", "slot_availability",
                          "rota_cohorts", "rota_presence", "rota_groups", "rota_group_contacts", "rota_duties", "rota_assignments", "rota_staff_shifts", "rota_prep_tasks",
                          "rota_cohort_duties", "rota_cohort_contacts",
+                         "rota_meal_settings", "rota_meal_items", "rota_shop_runs", "rota_shop_extras", // v24
                          "day_owners", "transport_details", "speaker_photos"]) {
           expect(await sqlstate(q(`select * from public.${t}`)), t).toBe("42501");
         }
@@ -323,7 +329,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(23);
+        expect(w.schema_version).toBe(24);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );
@@ -409,7 +415,8 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
     // UPDATE by column — never an id, a row's edition once written, a presence
     // row's update or an assignment's source on an update); the group heads'
     // phones SELECT only (set_rota_contact writes them). v20: the cohorts' duties read, inserted and deleted — never
-    // updated — and the cohorts' contacts' phones SELECT only (set_rota_contact writes them too).
+    // updated — and the cohorts' contacts' phones SELECT only (set_rota_contact writes them too). v24: the food's four
+    // likewise — a meal's settings and items never moved to another meal, a run's row never to another run or kind.
     const TABLE_WRITES: Record<string, string> = {
       editions: "DELETE,INSERT,SELECT,UPDATE",
       members: "DELETE,SELECT",
@@ -426,6 +433,10 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       rota_staff_shifts: "DELETE,SELECT",
       rota_prep_tasks: "DELETE,SELECT",
       rota_cohort_duties: "DELETE,SELECT",
+      rota_meal_settings: "DELETE,SELECT",
+      rota_meal_items: "DELETE,SELECT",
+      rota_shop_runs: "DELETE,SELECT",
+      rota_shop_extras: "DELETE,SELECT",
     };
     const COLUMN_WRITES = [
       "categories.active:INSERT,UPDATE", "categories.color:INSERT,UPDATE", "categories.name:INSERT,UPDATE", "categories.sort:INSERT,UPDATE",
@@ -449,9 +460,18 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       "rota_duties.need_afternoon:INSERT,UPDATE", "rota_duties.need_morning:INSERT,UPDATE", "rota_duties.need_night:INSERT,UPDATE", "rota_duties.sort:INSERT,UPDATE",
       "rota_groups.cohort_id:INSERT,UPDATE", "rota_groups.edition_id:INSERT", "rota_groups.head_name:INSERT,UPDATE", "rota_groups.number:INSERT,UPDATE",
       "rota_groups.size:INSERT,UPDATE",
+      // v24: the food
+      "rota_meal_items.day:INSERT", "rota_meal_items.diet:INSERT,UPDATE", "rota_meal_items.edition_id:INSERT", "rota_meal_items.name:INSERT,UPDATE",
+      "rota_meal_items.qty:INSERT,UPDATE", "rota_meal_items.sort:INSERT,UPDATE", "rota_meal_items.start_min:INSERT", "rota_meal_items.unit:INSERT,UPDATE",
+      "rota_meal_settings.base_n:INSERT,UPDATE", "rota_meal_settings.catering_sent_at:INSERT,UPDATE", "rota_meal_settings.day:INSERT",
+      "rota_meal_settings.edition_id:INSERT", "rota_meal_settings.kind:INSERT,UPDATE", "rota_meal_settings.start_min:INSERT",
       "rota_prep_tasks.cohort_id:INSERT,UPDATE", "rota_prep_tasks.done:INSERT,UPDATE", "rota_prep_tasks.edition_id:INSERT", "rota_prep_tasks.kind:INSERT,UPDATE", // v23: a cohort, no group
       "rota_prep_tasks.qty:INSERT,UPDATE", "rota_prep_tasks.sort:INSERT,UPDATE", "rota_prep_tasks.text:INSERT,UPDATE",
       "rota_presence.cohort_id:INSERT", "rota_presence.day:INSERT", "rota_presence.edition_id:INSERT", "rota_presence.shift:INSERT",
+      "rota_shop_extras.bought:INSERT,UPDATE", "rota_shop_extras.edition_id:INSERT", "rota_shop_extras.kind:INSERT", "rota_shop_extras.line_key:INSERT",
+      "rota_shop_extras.name:INSERT,UPDATE", "rota_shop_extras.qty:INSERT,UPDATE", "rota_shop_extras.run_id:INSERT", "rota_shop_extras.sort:INSERT,UPDATE",
+      "rota_shop_extras.unit:INSERT,UPDATE",
+      "rota_shop_runs.day:INSERT,UPDATE", "rota_shop_runs.edition_id:INSERT", "rota_shop_runs.name:INSERT,UPDATE", "rota_shop_runs.time_min:INSERT,UPDATE",
       "rota_staff_shifts.cohort_id:INSERT,UPDATE", "rota_staff_shifts.day:INSERT,UPDATE", "rota_staff_shifts.edition_id:INSERT",
       "rota_staff_shifts.end_min:INSERT,UPDATE", "rota_staff_shifts.member_id:INSERT,UPDATE",
       "rota_staff_shifts.name:INSERT,UPDATE", "rota_staff_shifts.note:INSERT,UPDATE", "rota_staff_shifts.start_min:INSERT,UPDATE",

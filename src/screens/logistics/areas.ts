@@ -35,6 +35,8 @@ export const LOGISTICS_AREAS = [
       { key: "duties", label: "תורנויות" },
       { key: "board", label: "לוח השיבוץ" },
       { key: "prep", label: "מוצ״ש" },
+      // v24: the meals, the caterer and the shopping runs through the week
+      { key: "food", label: "אוכל וקניות" },
     ],
     aside: { to: "/print/rota", label: "דפים להדפסה" },
   },

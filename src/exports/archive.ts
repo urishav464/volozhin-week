@@ -26,7 +26,10 @@
 //                    diets or staff kind; format 8, v23: every cohort with its
 //                    staff's six numbers — staff, staff_diet_*, staff_lodge_m/f,
 //                    null = TBD —, and a preparation's cohort_id in place of
-//                    its group_id)
+//                    its group_id; format 9, v24: the food — meals (each meal's
+//                    kind, base N and «נשלח»), mealItems (the base menus),
+//                    shopRuns and shopExtras (each run's own lines and «נקנה»
+//                    marks); the preparations are tasks alone)
 //   sources/<day>/   the files themselves — only when «כולל קבצי המקורות» was
 //                    asked for; a file that could not be read is listed in
 //                    sources.json and README.txt, not silently left out
@@ -149,7 +152,7 @@ function readme(input: ArchiveInput, more: ArchiveMore, personal: boolean): stri
     "- sources.json: רשימת קבצי המקורות — מה כל קובץ, של איזה שיעור, ואיפה הוא בזיפ.",
     more.reviews ? "- reviews.json: «איך עבר» לכל שיעור שנכתב לו — דעות על המרצים. לשמור במקום מוגן, כמו כל הארכיון." : "- «איך עבר» לא נקרא בייצוא הזה.",
     more.rota
-      ? "- rota.json: התורנויות — המכינות (מספרי החניכים והתזונה, צוות המכינה — כמה, התזונה שלו ומי צריך לינה —, איש/אשת הקשר מהצוות, באילו תורנויות כל אחת עוזרת) ומתי כל אחת בקמפוס, הקבוצות ושמות ראשי הקבוצות, התורנויות, השיבוצים, משמרות הצוות, ומשימות מוצ״ש–ראשון (כל משימה והמכינה שלה) ורשימת הקניות עם הכמויות (בלי טלפונים)."
+      ? "- rota.json: התורנויות — המכינות (מספרי החניכים והתזונה, צוות המכינה — כמה, התזונה שלו ומי צריך לינה —, איש/אשת הקשר מהצוות, באילו תורנויות כל אחת עוזרת) ומתי כל אחת בקמפוס, הקבוצות ושמות ראשי הקבוצות, התורנויות, השיבוצים, משמרות הצוות, משימות מוצ״ש–ראשון (כל משימה והמכינה שלה), והאוכל: לכל ארוחה קייטרינג או מכינים, לכמה אנשים הכמויות והתפריט, ויציאות הקניות עם הפריטים שנוספו להן וסימוני «נקנה» (בלי טלפונים)."
       : "- התורנויות לא נקראו בייצוא הזה.",
     more.sources
       ? `- sources/: קבצי המקורות עצמם, בתיקייה לכל יום.${skipped.length ? ` ${skipped.length} קבצים לא נקראו ולא נכללו: ${skipped.map((x) => x.name).join(", ")}.` : ""}`
@@ -176,7 +179,7 @@ export function archiveFiles(input: ArchiveInput): Record<string, Uint8Array> {
   const rosterName = new Map(week.roster.map((r) => [r.id, r.full_name]));
   const edition = {
     format: ARCHIVE_FORMAT,
-    format_version: 8, // v23: rota.json's cohorts carry staff/staff_diet_*/staff_lodge_m/f, a preparation its cohort_id (no group_id); v20: rota.json's cohorts carry trainees/diet_*/contact_name and cohortDuties, no helps_rota/diets/staff kind; the cohorts' contacts' phones in the personal file; v19: can_drive, prep kind/qty; v16: rota.json; v15: kk.json without tracks (a group is the week's); v14: slot_availability in place of availability
+    format_version: 9, // v24: rota.json carries meals, mealItems, shopRuns and shopExtras (the preparations are tasks alone); v23: rota.json's cohorts carry staff/staff_diet_*/staff_lodge_m/f, a preparation its cohort_id (no group_id); v20: rota.json's cohorts carry trainees/diet_*/contact_name and cohortDuties, no helps_rota/diets/staff kind; the cohorts' contacts' phones in the personal file; v19: can_drive, prep kind/qty; v16: rota.json; v15: kk.json without tracks (a group is the week's); v14: slot_availability in place of availability
     schema_version: input.schemaVersion,
     exported_at: input.exportedAt,
     edition: week.edition,
@@ -233,7 +236,9 @@ export function archiveFiles(input: ArchiveInput): Record<string, Uint8Array> {
     // v19's keys are written out even when a port left them out (absent reads as the column's default); v20 (format 7):
     // the cohorts' numbers and staff contact's name, and the duties each helps in — never the contact's phone. v23 (format
     // 8): the staff's six numbers written out on every cohort (absent: null, TBD), a preparation's cohort (an item's null).
+    // v24 (format 9): the food's four lists, as load_rota answered them (absent: none).
     const { presence, groups, duties, assignments, staff } = more.rota;
+    const food = { meals: more.rota.meals ?? [], mealItems: more.rota.mealItems ?? [], shopRuns: more.rota.shopRuns ?? [], shopExtras: more.rota.shopExtras ?? [] };
     const cohortDuties = more.rota.cohortDuties ?? [];
     const cohorts = more.rota.cohorts.map((c) => ({ ...c, ...staffCountsOf(c), can_drive: canDrive(c) }));
     const prep = more.rota.prep.map((t) => ({
@@ -241,7 +246,7 @@ export function archiveFiles(input: ArchiveInput): Record<string, Uint8Array> {
     }));
     files["rota.json"] = strToU8(
       JSON.stringify(
-        { format: ARCHIVE_FORMAT, exported_at: input.exportedAt, shifts: week.edition.settings?.rota_shifts ?? null, cohorts, cohortDuties, presence, groups, duties, assignments, staff, prep },
+        { format: ARCHIVE_FORMAT, exported_at: input.exportedAt, shifts: week.edition.settings?.rota_shifts ?? null, cohorts, cohortDuties, presence, groups, duties, assignments, staff, prep, ...food },
         (k, v) => (k === "head_phone" || k === "phone" ? undefined : v),
         2,
       ),

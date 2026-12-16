@@ -10,6 +10,11 @@
 // v23: a cohort's own staff («צוות המכינה»: how many, their three diet numbers, the men and the women who need lodging —
 // `checkStaffCounts`), and a Saturday-night task is a cohort's (`cohort_id`; v16–v22 gave it a group).
 //
+// v24 «אוכל וקניות»: each meal's settings (its kind — the caterer's or cooked here —, its base N, «נשלח» to the caterer),
+// its base menu (an item, a quantity for N, a unit, a diet), the shopping runs (when someone goes) and each run's own
+// rows (a line typed by hand, or a «נקנה» mark of a computed line). The computing is src/domain/shopping.ts's. A
+// Saturday-night row is a task alone again: v19's shopping list moved to a run «מוצ״ש» (cleanPrepKind refuses an item).
+//
 // Two implementations, as every port: SupabaseRota (src/data/supabaseRota.ts — direct writes under RLS with guard
 // triggers, the knowledge notes' way; the heads' phones through two functions) and DemoRota (src/data/demoRota.ts — in
 // memory, the same refusals). The edition's logistics team and its admins write; every member of the edition reads.
@@ -154,6 +159,99 @@ export interface RotaPrepTask {
 /** What `addPrepTasks` takes: a text, or (an item) a text and its quantity. */
 export type NewPrepRow = string | { text: string; qty?: string | null };
 
+// ------------------------------------------------------------------ v24: אוכל וקניות
+
+/**
+ * v24: a meal's kind — the caterer's («קייטרינג») or cooked here («מכינים»). Not set (null): derived — a lunch is the
+ * caterer's («הצעה»), any other meal cooked here (src/domain/shopping.ts mealKindOf).
+ */
+export type MealKind = "catering" | "cook";
+
+/** v24: a menu item for one diet — «צמחוני/טבעוני» (veg) or «ללא גלוטן» (gf), multiplied by that diet's diners («גם וגם» in both); null: everyone. */
+export type MealDiet = "veg" | "gf";
+
+/**
+ * v24: a meal of the week — a fixed row of the grid whose label is a meal's («ארוח…», mealCounts') on a day — by its day
+ * and its row's start: the same from year to year (the grid is the template's), never the row's id.
+ */
+export interface MealKey {
+  day: Day;
+  start_min: number;
+}
+
+/** v24: a meal's settings (one per meal, made on its first write). */
+export interface RotaMealSetting {
+  id: number;
+  edition_id: number;
+  day: Day;
+  start_min: number;
+  /** null: not set — derived (mealKindOf). */
+  kind: MealKind | null;
+  /** How many people the meal's base quantities are for; null = TBD. */
+  base_n: number | null;
+  /** «נשלח» to the caterer: when (the database's clock); null = not yet. Never carried to next year. */
+  catering_sent_at: string | null;
+}
+
+/** v24: an item of a meal's base menu — its quantity for the meal's base N. */
+export interface RotaMealItem {
+  id: number;
+  edition_id: number;
+  day: Day;
+  start_min: number;
+  name: string;
+  /** > 0, two decimals at most. */
+  qty: number;
+  /** As typed («ק״ג», «יח׳»); null: none. */
+  unit: string | null;
+  /** null: everyone. */
+  diet: MealDiet | null;
+  sort: number;
+}
+
+/** v24: a shopping run's day — −1 is «מוצ״ש» (the Saturday night before the week), 0–4 the week's days. */
+export type RunDay = -1 | Day;
+
+/** v24: a shopping run («יציאת קניות»): it covers the cooked meals from its time to the next run's (computed, never stored). */
+export interface RotaShopRun {
+  id: number;
+  edition_id: number;
+  name: string;
+  day: RunDay;
+  /** The day's minutes, 06:30 … 06:30 the next morning (390–1830), a multiple of 5. */
+  time_min: number;
+}
+
+/**
+ * v24: a run's own row — a line typed by hand (`line`: an item, its quantity as typed, a unit, «נקנה») or the «נקנה» mark
+ * of a computed line (`mark`: its key — shopLineKey —, always bought; unticking deletes it). One mark per run and key.
+ */
+export interface RotaShopExtra {
+  id: number;
+  edition_id: number;
+  run_id: number;
+  kind: "line" | "mark";
+  name: string | null;
+  qty: string | null;
+  unit: string | null;
+  line_key: string | null;
+  bought: boolean;
+  sort: number;
+}
+
+/** v24: a meal's settings to write — the kind (null: back to the suggestion), base N (null: TBD), «נשלח» (true: now; false: cleared). */
+export interface MealPatch {
+  kind?: MealKind | null;
+  base_n?: number | null;
+  sent?: boolean;
+}
+export type NewMealItem = { name: string; qty: number; unit?: string | null; diet?: MealDiet | null };
+export type MealItemPatch = Partial<NewMealItem & { sort: number }>;
+export type NewShopRun = Pick<RotaShopRun, "name" | "day" | "time_min">;
+export type ShopRunPatch = Partial<NewShopRun>;
+export type NewShopLine = { name: string; qty?: string | null; unit?: string | null };
+export type ShopLinePatch = Partial<NewShopLine & { bought: boolean; sort: number }>;
+
 /** Everything the rota screens read (public.load_rota) — never a phone. */
 export interface RotaData {
   cohorts: RotaCohort[];
@@ -165,9 +263,19 @@ export interface RotaData {
   assignments: RotaAssignment[];
   staff: RotaStaffShift[];
   prep: RotaPrepTask[];
+  /** v24: each meal's settings, by day and start. */
+  meals: RotaMealSetting[];
+  /** v24: the meals' base menus, by meal and their order. */
+  mealItems: RotaMealItem[];
+  /** v24: the shopping runs, by day and time. */
+  shopRuns: RotaShopRun[];
+  /** v24: the runs' own lines and «נקנה» marks, by run and order. */
+  shopExtras: RotaShopExtra[];
 }
 
-export const EMPTY_ROTA: RotaData = { cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [] };
+export const EMPTY_ROTA: RotaData = {
+  cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
+};
 
 /** A group head's phone (public.get_rota_contacts) — only for those who may see it. */
 export interface RotaContact {
@@ -268,7 +376,8 @@ export interface RotaPort {
   /**
    * One or more (a pasted list) of one kind — ONE insert, appended after the last of the edition (both kinds share the
    * numbering), in order. A task's quantity is dropped (null); `kind` absent = "task". v23: `cohortId` — the cohort the
-   * tasks are given to (absent or null: none yet; an item's is always null); one not the edition's → stale.
+   * tasks are given to (absent or null: none yet; an item's is always null); one not the edition's → stale. v24: an item
+   * → bad_value (the shopping list is the runs').
    */
   addPrepTasks(editionId: number, rows: NewPrepRow[], kind?: PrepKind, cohortId?: number | null): Promise<void>;
   /** v23: a task's cohort (null: none); an item's is always null (the guard clears it); a cohort not the edition's → stale. */
@@ -285,6 +394,29 @@ export interface RotaPort {
   contacts(editionId: number): Promise<RotaContactRow[]>;
   /** A head's phone, or (v20) a cohort's contact's (public.set_rota_contact); null or blank removes it. Not allowed → rota_contact_hidden. */
   setContact(target: RotaContactTarget, phone: string | null): Promise<void>;
+
+  // v24: אוכל וקניות
+  /**
+   * A meal's settings (the row made on its first write): its kind (null: back to the suggestion), its base N (null: TBD),
+   * «נשלח» (true: the database stamps now; false: cleared). A key that is not one of the edition's meals → bad_value.
+   */
+  setMeal(editionId: number, meal: MealKey, patch: MealPatch): Promise<void>;
+  /** One or more items of a meal's menu (a paste) — ONE insert, after the meal's last, in order. */
+  addMealItems(editionId: number, meal: MealKey, rows: NewMealItem[]): Promise<void>;
+  updateMealItem(id: number, patch: MealItemPatch): Promise<void>;
+  deleteMealItem(id: number): Promise<void>;
+  /** Answers the new run's id. */
+  addShopRun(editionId: number, r: NewShopRun): Promise<number>;
+  updateShopRun(id: number, patch: ShopRunPatch): Promise<void>;
+  /** Its own lines and marks go with it. */
+  deleteShopRun(id: number): Promise<void>;
+  /** One or more lines typed into a run — ONE insert, after the run's last, in order; a run not the edition's → stale. */
+  addShopLines(editionId: number, runId: number, rows: NewShopLine[]): Promise<void>;
+  /** A line's fields or «נקנה» (a mark is never updated: setBought). */
+  updateShopLine(id: number, patch: ShopLinePatch): Promise<void>;
+  deleteShopLine(id: number): Promise<void>;
+  /** «נקנה» of a computed line (its key, shopLineKey): true writes the run's mark (once — again changes nothing), false deletes it. */
+  setBought(editionId: number, runId: number, lineKey: string, bought: boolean): Promise<void>;
 }
 
 /** Characters and ranges, as the database's CHECKs and guard triggers count them (schema.sql «תורנויות»). */
@@ -308,6 +440,16 @@ export const ROTA_LIMITS = {
   qty: 40,
   shiftLabel: 20,
   phone: 40,
+  /** v24: a menu item's name and unit, its quantity's ceiling, a meal's base N, a run's name, a run's own line and its quantity, a mark's key, a pasted menu's lines. */
+  itemName: 80,
+  unit: 20,
+  itemQty: 100000,
+  baseN: 1000,
+  runName: 40,
+  lineName: 200,
+  lineQty: 40,
+  lineKey: 120,
+  menuPaste: 200,
 } as const;
 
 const fail = (code: string): never => {
@@ -485,8 +627,11 @@ export function cleanPrepText(v: string | null | undefined): string {
 /** v19: a cohort's flag (can_drive) — a boolean; anything else, null included → bad_value (the column is NOT NULL). */
 export const cleanFlag = (v: unknown): boolean => (typeof v === "boolean" ? v : fail("bad_value"));
 
-/** v19: a Saturday-night row's kind; anything else, null included → bad_value. */
-export const cleanPrepKind = (v: unknown): PrepKind => (v === "task" || v === "item" ? v : fail("bad_value"));
+/**
+ * A Saturday-night row's kind — v24: a task alone (v19's shopping list is the shopping runs' now); an item, anything else,
+ * null included → bad_value (app.rota_prep_guard).
+ */
+export const cleanPrepKind = (v: unknown): PrepKind => (v === "task" ? v : fail("bad_value"));
 
 /** v19: a row's quantity — one line ≤ 40, no phone or e-mail; blank → null. Cleaned whatever the kind (a task keeps none). */
 export function cleanQty(v: string | null | undefined): string | null {
@@ -528,15 +673,90 @@ function pastedLines(text: string): string[] {
   return lines.length > ROTA_LIMITS.prepPaste ? fail("bad_value") : lines;
 }
 
+// ------------------------------------------------------------------ v24: the food's cleaners (≡ the four guards)
+
+/** v24: a meal's key — a day 0–4 and a start 390–1830 (whether it is one of the edition's meals is the guard's: isMealOf). */
+export function cleanMealKey(m: MealKey): MealKey {
+  return { day: cleanDay(m?.day), start_min: intIn(m?.start_min, 390, 1830) };
+}
+
+/** v24: a meal's kind — null (not set: derived), «catering» or «cook»; anything else → bad_value. */
+export const cleanMealKind = (v: unknown): MealKind | null => (v == null ? null : v === "catering" || v === "cook" ? v : fail("bad_value"));
+
+/** v24: a meal's base N — a whole number 1–1000, or null (TBD). */
+export const cleanBaseN = (v: unknown): number | null => intOrNull(v, 1, ROTA_LIMITS.baseN);
+
+/** v24: a menu item's name — one line ≤ 80, required, no phone or e-mail. */
+export function cleanItemName(v: string | null | undefined): string {
+  return noContact(cleanLine(v, ROTA_LIMITS.itemName)) ?? fail("name_required");
+}
+
 /**
- * v19: a pasted shopping list — parsePrepList's numbering rule, then each line split at its first tab: the item, and
- * its quantity (a spreadsheet's second column; blank → null). A phone or an e-mail in either refuses the whole paste.
+ * v24: a menu item's quantity — a number > 0 and ≤ 100000 with two decimals at most (the column is numeric: what a float
+ * adds past them, 0.1 + 0.2, is taken off — the value sent is the two decimals'); anything else → bad_value.
  */
-export function parsePrepItems(text: string): { text: string; qty: string | null }[] {
-  return pastedLines(text).map((l) => {
-    const tab = l.indexOf("\t");
-    return tab < 0 ? { text: cleanPrepText(l), qty: null } : { text: cleanPrepText(l.slice(0, tab)), qty: cleanQty(l.slice(tab + 1)) };
-  });
+export function cleanItemQty(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0 || v > ROTA_LIMITS.itemQty) return fail("bad_value");
+  const cents = Math.round(v * 100);
+  return Math.abs(v * 100 - cents) < 1e-6 ? cents / 100 : fail("bad_value");
+}
+
+/** v24: a unit as typed — one line ≤ 20, no phone or e-mail; blank → null (none). */
+export function cleanUnit(v: string | null | undefined): string | null {
+  return noContact(cleanLine(v, ROTA_LIMITS.unit));
+}
+
+/** v24: a menu item's diet — null (everyone), «veg» or «gf»; anything else → bad_value. */
+export const cleanDiet = (v: unknown): MealDiet | null => (v == null ? null : v === "veg" || v === "gf" ? v : fail("bad_value"));
+
+/** v24: a menu item as the guard writes it, in its order: the name, the quantity, the unit, the diet. */
+export function cleanMealItem(r: NewMealItem): { name: string; qty: number; unit: string | null; diet: MealDiet | null } {
+  const name = cleanItemName(r?.name);
+  const qty = cleanItemQty(r?.qty);
+  const unit = cleanUnit(r?.unit ?? null);
+  return { name, qty, unit, diet: cleanDiet(r?.diet ?? null) };
+}
+
+/** v24: a run's name — one line ≤ 40, required, no phone or e-mail. */
+export function cleanRunName(v: string | null | undefined): string {
+  return noContact(cleanLine(v, ROTA_LIMITS.runName)) ?? fail("name_required");
+}
+
+/** v24: a run's day — −1 (מוצ״ש) to 4. */
+export const cleanRunDay = (v: unknown): RunDay => intIn(v, -1, 4) as RunDay;
+
+/** v24: a run's time — the day's minutes 390–1830, a multiple of 5. */
+export function cleanRunTime(v: unknown): number {
+  const t = intIn(v, 390, 1830);
+  return t % 5 === 0 ? t : fail("bad_value");
+}
+
+/** v24: a run as the guard writes it: the name, then the day and the time. */
+export function cleanShopRun(r: NewShopRun): NewShopRun {
+  const name = cleanRunName(r?.name);
+  return { name, day: cleanRunDay(r?.day), time_min: cleanRunTime(r?.time_min) };
+}
+
+/** v24: a run's own line's item — one line ≤ 200 (v19's items moved there are up to 200), required, no phone or e-mail. */
+export function cleanLineName(v: string | null | undefined): string {
+  return noContact(cleanLine(v, ROTA_LIMITS.lineName)) ?? fail("name_required");
+}
+
+/** v24: a run's own line's quantity as typed — one line ≤ 40, no phone or e-mail; blank → null. */
+export function cleanLineQty(v: string | null | undefined): string | null {
+  return noContact(cleanLine(v, ROTA_LIMITS.lineQty));
+}
+
+/** v24: a run's own line, in the guard's order: the item, its quantity as typed, its unit (≤ 20) — no phone or e-mail in any. */
+export function cleanShopLine(r: NewShopLine): { name: string; qty: string | null; unit: string | null } {
+  const name = cleanLineName(r?.name);
+  const qty = cleanLineQty(r?.qty ?? null);
+  return { name, qty, unit: cleanUnit(r?.unit ?? null) };
+}
+
+/** v24: a «נקנה» mark's key — one line ≤ 120, required, no phone or e-mail. */
+export function cleanLineKey(v: string | null | undefined): string {
+  return noContact(cleanLine(v, ROTA_LIMITS.lineKey)) ?? fail("name_required");
 }
 
 /** settings.rota_shifts: 390 < first cut < second cut < 1830, multiples of 5; three names, one line each. */

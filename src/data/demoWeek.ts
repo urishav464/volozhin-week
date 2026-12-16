@@ -303,8 +303,8 @@ export function demoLogisticsStart(nowIso: string): string {
  * the board's 06:30; Wednesday's 10:00, approved, not arranged: a pickup row of its own at 08:45, no driver yet), and two
  * more staff shifts — Monday morning a name as typed, Wednesday the logistics member's. Placeholder words only («כתובת
  * לדוגמה»), never a number or an address that could be someone's.
- * Phase 4 (v19) adds: cohort «ב»'s staff can drive; and two items to buy («פריט לדוגמה 1/2», «2 (לדוגמה)» each) after
- * the tasks. v20: a fourth cohort, «ד», that helps in no duty — so it has no groups — but is on campus Wednesday and
+ * Phase 4 (v19) adds: cohort «ב»'s staff can drive; and two items to buy («פריט לדוגמה 1/2», «2 (לדוגמה)» each) — v24:
+ * as the lines of a shopping run «מוצ״ש» (Saturday night, 21:00), where v24 moved v19's shopping list. v20: a fourth cohort, «ד», that helps in no duty — so it has no groups — but is on campus Wednesday and
  * Thursday for the meals (its trainees, diets and staff contact synthetic). (Its guests' sample — Sunday's 08:30 lead
  * approved, with a description and the photo — is every demo's since phase 5: seedDemoGuests.)
  */
@@ -342,11 +342,15 @@ export function seedDemoLogistics(
   t.cohorts.push(dalet);
   shared.rotaCohortContacts[dalet.id] = "טלפון לדוגמה";
   for (const s of rotaSlots(week.edition).filter((x) => x.day === 3 || x.day === 4)) t.presence.push({ edition_id: week.edition.id, cohort_id: dalet.id, day: s.day, shift: s.shift });
-  const last = t.prep.filter((p) => p.edition_id === week.edition.id).reduce((m, p) => Math.max(m, p.sort), 0);
+  // v24: Saturday night's shopping is a run's — «מוצ״ש» 21:00, the two items its own lines
+  t.shopRuns ??= [];
+  t.shopExtras ??= [];
+  const run = t.shopRuns.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+  t.shopRuns.push({ id: run, edition_id: week.edition.id, name: "מוצ״ש", day: -1, time_min: 1260 });
   for (const i of [1, 2]) {
-    t.prep.push({
-      id: t.prep.reduce((m, p) => Math.max(m, p.id), 0) + 1, edition_id: week.edition.id, text: `פריט לדוגמה ${i}`, cohort_id: null, done: false, sort: last + i,
-      kind: "item", qty: "2 (לדוגמה)",
+    t.shopExtras.push({
+      id: t.shopExtras.reduce((m, x) => Math.max(m, x.id), 0) + 1, edition_id: week.edition.id, run_id: run, kind: "line", name: `פריט לדוגמה ${i}`, qty: "2 (לדוגמה)",
+      unit: null, line_key: null, bought: false, sort: i,
     });
   }
 }

@@ -175,7 +175,7 @@ async function signedIn(page: Page) {
     { lesson_id: at(0, 510).id, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true, approval: "approved", pickup_min: 435 },
   ];
   const rota: RotaData = {
-    cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], prep: [],
+    cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
     staff: [{ id: 1, edition_id: 7, day: 0, start_min: 510, end_min: 870, member_id: null, name: "איש/אשת צוות לדוגמה", cohort_id: null, note: null }],
   };
   sb.answers.set("editions", [week.edition]);

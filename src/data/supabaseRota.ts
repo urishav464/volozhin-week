@@ -16,6 +16,13 @@
 // v23: a cohort's staff numbers by their columns (the six; the rule between them on a whole set before the wire, the
 // guard's otherwise), and a preparation's cohort (`cohort_id` — the tasks of one insert given to one cohort) in place of
 // its group.
+//
+// v24 «אוכל וקניות»: a meal's settings by its key (the edition, the day, the start): an UPDATE first — no row back is
+// none there yet (or not the caller's: the INSERT that follows is then RLS's 42501, `forbidden`) — then the INSERT, and
+// an INSERT another device made meanwhile (23505) is updated after all. A menu's items and a run's own lines are one
+// insert each after the last of their meal or run (its `sort` read once); a run's «נקנה» mark is ONE upsert that skips a
+// mark already there, unticking ONE delete (none there: nothing). A run gone or another edition's is the foreign key's
+// (23503 → stale).
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { rotaSlots } from "../domain/rota";
 import type { Edition } from "../domain/types";
@@ -27,6 +34,10 @@ import {
   type NewAssignment, type NewCohort, type NewDuty, type NewGroup, type NewPrepRow, type NewStaffShift, type PrepKind, type PrepPatch, type PresenceScope,
   type RotaContactRow, type RotaContactTarget, type RotaData, type RotaGroup, type RotaPort, type RotaShiftsSetting, type ShiftIndex, STAFF_NUMBERS,
   type StaffCounts, type StaffPatch,
+  // v24
+  cleanBaseN, cleanDiet, cleanItemName, cleanItemQty, cleanLineKey, cleanLineName, cleanLineQty, cleanMealItem, cleanMealKey, cleanMealKind, cleanRunDay, cleanRunName, cleanRunTime, cleanShopLine,
+  cleanShopRun, cleanUnit, type MealDiet, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun,
+  ROTA_LIMITS, type RunDay, type ShopLinePatch, type ShopRunPatch,
 } from "./rota";
 import { callRpc } from "./supabaseCommands";
 import { refusal } from "./supabaseSettings";
@@ -99,6 +110,20 @@ function readRota(d: Record<string, unknown[] | undefined>): RotaData {
     prep: rows("prep").map((t) => ({
       id: num(t.id), edition_id: num(t.edition_id), text: String(t.text), cohort_id: numOrNull(t.cohort_id), done: t.done === true, sort: num(t.sort ?? 0),
       kind: t.kind === "item" ? "item" : "task", qty: strOrNull(t.qty),
+    })),
+    // v24: the food (a quantity is numeric: it may arrive as a string)
+    meals: rows("meals").map((m) => ({
+      id: num(m.id), edition_id: num(m.edition_id), day: num(m.day) as Day, start_min: num(m.start_min),
+      kind: m.kind === "catering" || m.kind === "cook" ? m.kind : null, base_n: numOrNull(m.base_n), catering_sent_at: strOrNull(m.catering_sent_at),
+    })),
+    mealItems: rows("mealItems").map((i) => ({
+      id: num(i.id), edition_id: num(i.edition_id), day: num(i.day) as Day, start_min: num(i.start_min), name: String(i.name), qty: num(i.qty), unit: strOrNull(i.unit),
+      diet: i.diet === "veg" || i.diet === "gf" ? (i.diet as MealDiet) : null, sort: num(i.sort ?? 0),
+    })),
+    shopRuns: rows("shopRuns").map((r) => ({ id: num(r.id), edition_id: num(r.edition_id), name: String(r.name), day: num(r.day) as RunDay, time_min: num(r.time_min) })),
+    shopExtras: rows("shopExtras").map((x) => ({
+      id: num(x.id), edition_id: num(x.edition_id), run_id: num(x.run_id), kind: x.kind === "mark" ? "mark" : "line", name: strOrNull(x.name), qty: strOrNull(x.qty),
+      unit: strOrNull(x.unit), line_key: strOrNull(x.line_key), bought: x.bought === true, sort: num(x.sort ?? 0),
     })),
   };
 }
@@ -374,5 +399,110 @@ export class SupabaseRota implements RotaPort {
     const v = cleanHeadPhone(phone);
     const [kind, id] = "group" in target ? ["group", target.group] : ["cohort", target.cohort];
     await callRpc(this.sb, "set_rota_contact", { p_kind: kind, p_id: id, p_phone: v });
+  }
+
+  // ------------------------------------------------------------------ v24: אוכל וקניות
+
+  /** The meal's row, updated — or, none there, made (a key no meal of the edition's: the guard's bad_value). */
+  async setMeal(editionId: number, meal: MealKey, patch: MealPatch): Promise<void> {
+    const key = cleanMealKey(meal);
+    const p: Record<string, unknown> = {};
+    if (patch.kind !== undefined) p.kind = cleanMealKind(patch.kind);
+    if (patch.base_n !== undefined) p.base_n = cleanBaseN(patch.base_n);
+    // «נשלח»: any time — the guard stamps the database's own
+    if (patch.sent !== undefined) p.catering_sent_at = cleanBool(patch.sent) ? new Date().toISOString() : null;
+    if (Object.keys(p).length === 0) return;
+    const update = () => this.sb.from("rota_meal_settings").update(p).eq("edition_id", editionId).eq("day", key.day).eq("start_min", key.start_min).select("id");
+    const u = await update();
+    if (u.error) throw rotaRefusal(u.error, "duplicate", "stale");
+    if (Array.isArray(u.data) && u.data.length > 0) return;
+    const { error } = await this.sb.from("rota_meal_settings").insert({ edition_id: editionId, ...key, ...p }).select("id");
+    if (!error) return;
+    // made by another device meanwhile: this write is an update of it after all
+    if (error.code === "23505") await one(update());
+    else throw rotaRefusal(error, "duplicate", "stale");
+  }
+
+  async addMealItems(editionId: number, meal: MealKey, items: NewMealItem[]): Promise<void> {
+    const key = cleanMealKey(meal);
+    if (items.length > ROTA_LIMITS.menuPaste) fail("bad_value");
+    const vs = items.map(cleanMealItem);
+    if (vs.length === 0) return;
+    const { data, error } = await this.sb.from("rota_meal_items").select("sort").eq("edition_id", editionId).eq("day", key.day).eq("start_min", key.start_min)
+      .order("sort", { ascending: false }).limit(1);
+    if (error) throw refusal(error);
+    const last = Number((data as { sort: unknown }[] | null)?.[0]?.sort ?? 0);
+    const rows = vs.map((v, i) => ({ edition_id: editionId, ...key, ...v, sort: last + 1 + i }));
+    const { error: e2 } = await this.sb.from("rota_meal_items").insert(rows).select("id");
+    if (e2) throw rotaRefusal(e2, "duplicate", "stale");
+  }
+
+  async updateMealItem(id: number, patch: MealItemPatch): Promise<void> {
+    const p: Record<string, unknown> = {};
+    if (patch.name !== undefined) p.name = cleanItemName(patch.name);
+    if (patch.qty !== undefined) p.qty = cleanItemQty(patch.qty);
+    if (patch.unit !== undefined) p.unit = cleanUnit(patch.unit);
+    if (patch.diet !== undefined) p.diet = cleanDiet(patch.diet);
+    if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
+    await one(this.sb.from("rota_meal_items").update(p).eq("id", id).select("id"));
+  }
+
+  async deleteMealItem(id: number): Promise<void> {
+    await one(this.sb.from("rota_meal_items").delete().eq("id", id).select("id"), "duplicate", "in_use");
+  }
+
+  async addShopRun(editionId: number, r: NewShopRun): Promise<number> {
+    return one(this.sb.from("rota_shop_runs").insert({ edition_id: editionId, ...cleanShopRun(r) }).select("id"));
+  }
+
+  async updateShopRun(id: number, patch: ShopRunPatch): Promise<void> {
+    const p: Record<string, unknown> = {};
+    if (patch.name !== undefined) p.name = cleanRunName(patch.name);
+    if (patch.day !== undefined) p.day = cleanRunDay(patch.day);
+    if (patch.time_min !== undefined) p.time_min = cleanRunTime(patch.time_min);
+    await one(this.sb.from("rota_shop_runs").update(p).eq("id", id).select("id"));
+  }
+
+  async deleteShopRun(id: number): Promise<void> {
+    await one(this.sb.from("rota_shop_runs").delete().eq("id", id).select("id"), "duplicate", "in_use");
+  }
+
+  async addShopLines(editionId: number, runId: number, lines: NewShopLine[]): Promise<void> {
+    if (lines.length > ROTA_LIMITS.menuPaste) fail("bad_value");
+    const vs = lines.map(cleanShopLine);
+    if (vs.length === 0) return;
+    const { data, error } = await this.sb.from("rota_shop_extras").select("sort").eq("run_id", runId).eq("kind", "line").order("sort", { ascending: false }).limit(1);
+    if (error) throw refusal(error);
+    const last = Number((data as { sort: unknown }[] | null)?.[0]?.sort ?? 0);
+    const rows = vs.map((v, i) => ({ edition_id: editionId, run_id: runId, kind: "line", ...v, bought: false, sort: last + 1 + i }));
+    const { error: e2 } = await this.sb.from("rota_shop_extras").insert(rows).select("id");
+    if (e2) throw rotaRefusal(e2, "duplicate", "stale");
+  }
+
+  async updateShopLine(id: number, patch: ShopLinePatch): Promise<void> {
+    const p: Record<string, unknown> = {};
+    if (patch.name !== undefined) p.name = cleanLineName(patch.name);
+    if (patch.qty !== undefined) p.qty = cleanLineQty(patch.qty);
+    if (patch.unit !== undefined) p.unit = cleanUnit(patch.unit);
+    if (patch.bought !== undefined) p.bought = cleanBool(patch.bought);
+    if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
+    // a line only — a mark matches nothing (forbidden): it is ticked and unticked by setBought
+    await one(this.sb.from("rota_shop_extras").update(p).eq("id", id).eq("kind", "line").select("id"));
+  }
+
+  async deleteShopLine(id: number): Promise<void> {
+    await one(this.sb.from("rota_shop_extras").delete().eq("id", id).eq("kind", "line").select("id"), "duplicate", "in_use");
+  }
+
+  async setBought(editionId: number, runId: number, lineKey: string, bought: boolean): Promise<void> {
+    const key = cleanLineKey(lineKey);
+    if (cleanBool(bought)) {
+      // ONE upsert: a mark already there is skipped (ON CONFLICT DO NOTHING — no UPDATE of a mark's key)
+      const { error } = await this.sb.from("rota_shop_extras").upsert({ edition_id: editionId, run_id: runId, kind: "mark", line_key: key, bought: true }, { onConflict: "run_id,line_key", ignoreDuplicates: true });
+      if (error) throw rotaRefusal(error, "duplicate", "stale");
+      return;
+    }
+    const { error } = await this.sb.from("rota_shop_extras").delete().eq("edition_id", editionId).eq("run_id", runId).eq("kind", "mark").eq("line_key", key);
+    if (error) throw refusal(error);
   }
 }
