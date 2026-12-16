@@ -1,7 +1,9 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from twelve bases read from git history — v13 (PR #6), v14 (PR #8), v15
-// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19), v20 (PR #20), v21 (987334c), v22 (f9e49f2), v23 (abea5fc) and v24 (eb03132) — under both default-privilege regimes the
+// that, from the last three versions' bases read from git history — v22 (f9e49f2), v23 (abea5fc) and
+// v24 (eb03132); each new version adds the commit production runs and drops the oldest (CLAUDE.md;
+// v13–v21 were dropped once production ran v25, and their branches below stay as the record of what
+// each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
 // in every shape the conversion meets; v14's and v15's per slot) and מכריכה
@@ -49,16 +51,8 @@ interface Base {
   version: number;
 }
 
+/** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "c6d6012", version: 13 }, // PR #6, as merged: availability by part of a day
-  { commit: "fe55f7c", version: 14 }, // PR #8, as merged: availability per slot
-  { commit: "baf3cbe", version: 15 }, // PR #9, as merged: מכריכה לכריכה by the week
-  { commit: "bcab571", version: 16 }, // PR #11: «תורנויות»
-  { commit: "035f6fa", version: 17 }, // PR #14: titles
-  { commit: "512ae35", version: 18 }, // PR #15: the reset's data foundation
-  { commit: "9952be4", version: 19 }, // PR #19: the logistics home, the guests' site, presentations
-  { commit: "a028dcb", version: 20 }, // PR #20: the logistics and presentations feedback
-  { commit: "987334c", version: 21 }, // what production runs: the logistics areas' permissions
   { commit: "f9e49f2", version: 22 }, // «צוות לוגיסטיקה»
   { commit: "abea5fc", version: 23 }, // the cohorts' staff, lodging, Saturday night by cohort
   { commit: "eb03132", version: 24 }, // meals, the caterer, shopping runs — what production runs before v25

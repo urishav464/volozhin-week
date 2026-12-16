@@ -93,7 +93,8 @@ folders). CI installs its own browser and runs the whole suite.
   refusal `link_invalid`. The Security Advisor shows 82 warnings; a new SECURITY DEFINER function
   adds one, so say so in the PR.
 - **Every schema version** adds a base to `tests/sql/upgrade.test.ts` (the commit production
-  runs), and an archive file that changes shape bumps the archive's `format_version`.
+  runs) and drops the oldest, so three remain; an archive file that changes shape bumps the
+  archive's `format_version`.
 - **Who sees which screen:** `src/data/gate.ts` (from `public.whoami()` alone); what a member may
   do: `actorIn` in `src/screens/weekStore.tsx`. Every screen's kit: `Button`, `Confirm`, `useFocusBack`,
   `Fold` in `src/screens/settings/kit.tsx`; a panel is a `Sheet` of `Section`s (`src/grid/Panels.tsx`). The design
@@ -127,8 +128,9 @@ The bar for quality is the same for every change; the process around it scales w
 and its risk. A short note from the owner gets a small change, not a project.
 
 - **Scope first.** Do what was asked. A plan marks what the owner asked for and what you would
-  add; additions wait unless the owner says now. What needs no schema change ships first; a
-  schema change goes in its own PR.
+  add; additions wait unless the owner says now. Everything a round of the owner's notes needs
+  from the database goes into ONE schema version and one PR (one merge, one run of the file); what
+  needs no schema change may ship before it.
 - **The checks are never skipped.** Typecheck, unit tests, the SQL tests when SQL changed, build,
   `scan:pii`; locally the e2e specs the change touches, and CI runs the whole suite.
 - **Depth follows risk, not the size of the diff.** Personal data, permissions, the anon surface,
@@ -137,4 +139,10 @@ and its risk. A short note from the owner gets a small change, not a project.
 - **Agents only where they pay:** parallel builders only when the work splits into separate
   files; one review round, each finding verified before it is fixed; the fixes are reviewed again
   only when they touch one of the risky areas above. No screenshots unless asked.
+- **Docs in proportion:** DECISIONS takes a few lines per real decision; CONTRACT changes with a
+  command's behaviour, GUIDE with what the team sees, SETUP with the owner's step, CODEMAP only
+  with a new area or file pattern.
+- **Skills** (`.claude/skills/`): `quick` — a small change, or whenever the owner says «מהיר»;
+  `schema-change` — the checklist for a schema version; `rota-table` — every place a rota table
+  is wired; `ship` — checks, the e2e specs per area, the PR, and the production check.
 - The owner can always ask for more («יסודי») or less («מהיר»).
