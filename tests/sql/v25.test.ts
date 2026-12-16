@@ -398,35 +398,51 @@ describe("v25 — the transports are logistics' own; the approval is the payment
     const logs = async (run: Run, id: number) =>
       (await run("owner", "select detail from public.activity where kind = 'transport' and entity_id = $1 order by id", [id])).rows.map((r) => r.detail);
 
-    it("M1: an arranged lesson moved to another day or start goes back to «התבקשה» — the driver cleared, the address and the time kept, the version once, one log line; a room-only move keeps it", async () => {
+    it("M1 (second review): the lock holds on a move — the handler, and a practice week's, are refused `transport_arranged` before anything is written; a room-only move is anyone's", async () => {
       await inTx(async (run) => {
         await arrangeByHand(run, lesson.req); // H's, Monday 10:00
         const room = await roomOf(run, lesson.req);
         const other = Number((await run("owner", "insert into public.rooms (edition_id, name) values ($1, 'חדר לבדיקה') returning id", [ed])).rows[0].id);
-        // another room, the same time: still arranged, nothing logged
+        const before = Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version);
+        // another day, another start: refused — nothing moved, the driver kept, nothing logged
+        expect(await code(run(H, "select public.move_lesson($1, 3, 510, 600, $2)", [lesson.req, room]))).toBe("transport_arranged");
+        expect(await code(run(H, "select public.move_lesson($1, 1, 690, 780, $2)", [lesson.req, room]))).toBe("transport_arranged");
+        // away and back is no way round it: the first leg is refused
+        expect(await code(run(H, "select public.move_lesson($1, 1, 600, 690, $2)", [lesson.req, room]))).toBe("ok"); // where it is: a room-only move
+        expect((await run("owner", "select day, start_min, version from public.lessons where id = $1", [lesson.req])).rows[0]).toEqual({ day: 1, start_min: 600, version: before + 1 });
+        expect(await state(run, lesson.req)).toMatchObject({ arranged: true, driver_name: DRIVER, driver_phone: PHONE });
+        // another room, the same time: the handler's, still arranged, nothing logged
         expect(await code(run(H, "select public.move_lesson($1, 1, 600, 690, $2)", [lesson.req, other]))).toBe("ok");
         expect(await state(run, lesson.req)).toMatchObject({ arranged: true, driver_name: DRIVER, driver_phone: PHONE });
         expect(await logs(run, lesson.req)).toEqual([]);
-        // another day: «התבקשה»
-        const before = Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version);
-        expect(await code(run(H, "select public.move_lesson($1, 3, 510, 600, $2)", [lesson.req, room]))).toBe("ok");
-        expect(await state(run, lesson.req)).toEqual({
-          transport: "round_trip", arranged: false, approval: "none", driver_name: null, driver_phone: null, pickup_time: "07:15", pickup_min: 435, pickup_address: ADDRESS,
-        });
-        expect(Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version)).toBe(before + 1);
-        expect(await logs(run, lesson.req)).toEqual([{ fields: ["driver_name", "driver_phone", "arranged"], via: "move" }]);
-        // the handler's to change again; logistics' to arrange again
-        expect(await code(run(H, "select public.set_transport_request($1, '{\"pickup_min\": 420, \"pickup_time\": \"07:00\"}'::jsonb)", [lesson.req]))).toBe("ok");
+        // and the request side stays shut
+        expect(await code(run(H, "select public.set_transport_request($1, '{\"transport\": \"none\"}'::jsonb)", [lesson.req]))).toBe("transport_arranged");
       });
       await inTx(async (run) => {
-        // the start alone, the same day: also «התבקשה»
-        await arrangeByHand(run, lesson.req);
-        expect(await code(run(H, "select public.move_lesson($1, 1, 690, 780, $2)", [lesson.req, await roomOf(run, lesson.req)]))).toBe("ok");
-        expect(await state(run, lesson.req)).toMatchObject({ arranged: false, driver_name: null, driver_phone: null, pickup_address: ADDRESS });
-        // a requested one moves as before: nothing logged
-        expect(await code(run(H, "select public.move_lesson($1, 3, 510, 600, $2)", [lesson.req, await roomOf(run, lesson.req)]))).toBe("ok");
-        expect(await logs(run, lesson.req)).toEqual([{ fields: ["driver_name", "driver_phone", "arranged"], via: "move" }]);
+        // a practice week's handler: a driver the global admin arranged is not wiped by a drag
+        await run(ADMIN, "select public.set_transport_driver($1, $2::jsonb)", [lesson.practice, json({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
+        expect(await code(run(P_H, "select public.move_lesson($1, 2, 510, 600, $2)", [lesson.practice, await roomOf(run, lesson.practice)]))).toBe("transport_arranged");
+        expect(await state(run, lesson.practice)).toMatchObject({ arranged: true, driver_name: DRIVER, driver_phone: PHONE });
       });
+    });
+
+    it("M1: an admin's move — the edition's or the global — to another day or start un-arranges: «התבקשה», the driver cleared, the address and the time kept, the version once, one log line", async () => {
+      for (const [who, day, start] of [[ED_ADMIN, 3, 510], [ADMIN, 1, 690]] as const) {
+        await inTx(async (run) => {
+          await arrangeByHand(run, lesson.req);
+          const before = Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version);
+          expect(await code(run(who, "select public.move_lesson($1, $2, $3, $3 + 90, $4)", [lesson.req, day, start, await roomOf(run, lesson.req)])), who).toBe("ok");
+          expect(await state(run, lesson.req)).toEqual({
+            transport: "round_trip", arranged: false, approval: "none", driver_name: null, driver_phone: null, pickup_time: "07:15", pickup_min: 435, pickup_address: ADDRESS,
+          });
+          expect(Number((await run("owner", "select version from public.lessons where id = $1", [lesson.req])).rows[0].version)).toBe(before + 1);
+          expect(await logs(run, lesson.req)).toEqual([{ fields: ["driver_name", "driver_phone", "arranged"], via: "move" }]);
+          // the handler's to change again; a requested one moves as before, the handler's too, nothing logged
+          expect(await code(run(H, "select public.set_transport_request($1, '{\"pickup_min\": 420, \"pickup_time\": \"07:00\"}'::jsonb)", [lesson.req]))).toBe("ok");
+          expect(await code(run(H, "select public.move_lesson($1, 4, 510, 600, $2)", [lesson.req, await roomOf(run, lesson.req)]))).toBe("ok");
+          expect(await logs(run, lesson.req)).toHaveLength(2); // the move's line and the request's — none for the requested one's move
+        });
+      }
     });
 
     it("L3: logistics fix an arranged transport's address and kind — the driver kept; `none` is cancel's; nobody else", async () => {

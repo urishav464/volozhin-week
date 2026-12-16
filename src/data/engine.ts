@@ -402,6 +402,9 @@ export class Engine {
       if (l.state === "cancelled") fail("cell_closed");
       if (l.kind === "memorial") fail("memorial_slot"); // a plan moves between slots instead
       if (l.state === "closed") this.requireLeadOwner(l);
+      // the second review: the lock holds on a move — the handler's drag to another day or start is refused (an admin's
+      // un-arranges, below); another room alone is anyone's — before any other check, as move_lesson
+      if (l.state === "closed" && !this.isAdmin() && l.transport_arranged && (to.day !== l.day || to.start_min !== l.start_min)) fail("transport_arranged");
       this.checkBounds(to.day, to.start_min, to.end_min);
       if (!this.spansLessonRows(to.day, to.start_min, to.end_min)) fail("outside_grid");
       if (!this.week.rooms.some((r) => r.id === to.room_id)) fail("bad_shape");
@@ -411,8 +414,8 @@ export class Engine {
           if (!this.speakerFree(x.speaker_id, to.day, to.start_min, to.end_min, l.id)) fail("speaker_busy");
         }
       }
-      // the review (M1): an arrangement for another day or start is stale — un-arranged as logistics' «ביטול הסידור»
-      // does: «התבקשה», the driver cleared, the address and the time kept, one log line; another room alone keeps it
+      // the review (M1): an arrangement for another day or start is stale — an admin's move (the only one let through above)
+      // un-arranges it as logistics' «ביטול הסידור» does: «התבקשה», the driver cleared, the address and the time kept, one log line
       const unarrange = l.transport_arranged && (to.day !== l.day || to.start_min !== l.start_min);
       Object.assign(l, to); // needs_reconfirm: the rule in tx() (app.lessons_reconfirm)
       l.version++;

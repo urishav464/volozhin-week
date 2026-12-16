@@ -39,7 +39,7 @@ export const ERRORS: Record<string, string> = {
   no_transport: "לשיעור הזה לא התבקשה הסעה, ולכן אין פרטי הסעה לשמור.",
   transport_hidden: "פרטי ההסעה גלויים רק למי שמטפל/ת במרצה, למדריך/ה, ולצוות הלוגיסטיקה מרגע שהתבקשה הסעה.",
   // v25: an arranged transport is logistics' — the request side, an escort's pickup and a trainee's reopen stop at it
-  transport_arranged: "ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה. כדי לפתוח את השיעור מחדש פונים לצוות המחזור.",
+  transport_arranged: "ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה. כדי להזיז את השיעור או לפתוח אותו מחדש פונים לצוות המחזור.",
   payment_not_approved: "אפשר לסמן תשלום רק אחרי שהסכום אושר.",
   paid_locked: "התשלום כבר סומן כשולם. כדי לשנות את הסכום או לפתוח את השיעור מחדש, קודם מבטלים את הסימון «שולם» (הצוות הלוגיסטי או אדמין).",
   // concurrency

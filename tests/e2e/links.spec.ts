@@ -995,15 +995,23 @@ test.describe("mock build", () => {
     expect(sb.rpc.get("escort_view")).toEqual([{ p_token: TOKEN }]);
     expect(sb.rpc.get("escort_tick")).toEqual([{ p_token: TOKEN, p_lesson: 41, p_item: "reminded", p_on: true }]);
     expect(sb.rpc.get("escort_pickup")).toEqual([{ p_token: TOKEN, p_lesson: 42, p_address: "  כתובת לדוגמה  " }]);
-    // the review (L5): arranged meanwhile — the escort's own sentence (not the team's), and the page read again
+    // the review (L5; the second review): arranged meanwhile — the escort's own sentence (not the team's), and the page
+    // read again; the link then answers as the database does once arranged (no pickup to write, the driver): the form
+    // goes, the sentence stays in the card, and the driver shows
     await page.route("**/rest/v1/rpc/escort_pickup", (route) =>
       route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "P0001", message: "transport_arranged", details: null, hint: null }) }),
     );
+    sb.answers.set("escort_view", {
+      ...escortView,
+      lessons: escortView.lessons.map((x) => (x.lesson_id === 42 ? { ...x, transport: false, driver: { name: "נהג/ת שני/ה לדוגמה", phone: "טלפון נהג/ת שני/ה לדוגמה" } } : x)),
+    } satisfies EscortView);
     const views = sb.count("/rest/v1/rpc/escort_view");
     await pickup.getByLabel("כתובת איסוף למרצה").fill("כתובת נוספת לדוגמה");
     await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
-    await expect(pickup.getByRole("alert")).toHaveText("ההסעה כבר סודרה על ידי הלוגיסטיקה, ולכן הכתובת לא נשלחה. הדף נטען מחדש.");
     await expect.poll(() => sb.count("/rest/v1/rpc/escort_view")).toBeGreaterThan(views);
+    await expect(noPhone.getByRole("form", { name: "כתובת איסוף" })).toHaveCount(0);
+    await expect(noPhone.locator("[data-pickup-arranged]")).toHaveText("ההסעה כבר סודרה על ידי הלוגיסטיקה, ולכן הכתובת לא נשלחה. הדף נטען מחדש.");
+    await expect(noPhone).toContainText("נהג/ת שני/ה לדוגמה");
     await page.unroute("**/rest/v1/rpc/escort_pickup");
 
     // the sign-up: the sessions with their dates, one book, one call, the same answer

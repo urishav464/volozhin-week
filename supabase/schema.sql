@@ -1188,6 +1188,12 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
         join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = v_l.edition_id
        where x.lesson_id = v_l.id and x.role = 'lead';
       if v_owner is distinct from v_me then perform app.refuse('forbidden'); end if;
+      -- v25 (the second review): the lock holds on a move — a transport logistics
+      -- arranged is not un-arranged by its handler's drag to another day or start
+      -- (an admin's move un-arranges it, below); another room alone is anyone's
+      if v_l.transport_arranged and (p_day, p_start) is distinct from (v_l.day, v_l.start_min) then
+        perform app.refuse('transport_arranged');
+      end if;
     end if;
     perform app.check_bounds(p_day, p_start, p_end);
     perform app.lock_day(v_l.edition_id, least(v_l.day, p_day));
@@ -1198,9 +1204,10 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
     end if;
     if not exists (select 1 from public.rooms where id = p_room and edition_id = v_l.edition_id) then perform app.refuse('bad_shape'); end if;
     -- v25 (the review, M1): a transport logistics arranged for another day or start
-    -- is stale — the move un-arranges it as their «ביטול הסידור» does: «התבקשה»
-    -- again, the driver's name and phone cleared, the address and the time kept,
-    -- one log line. Another room alone changes nothing of it.
+    -- is stale — an admin's move (the only one let through above) un-arranges it as
+    -- their «ביטול הסידור» does: «התבקשה» again, the driver's name and phone
+    -- cleared, the address and the time kept, one log line. Another room alone
+    -- changes nothing of it.
     v_unarr := v_l.transport_arranged and (p_day, p_start) is distinct from (v_l.day, v_l.start_min);
     begin
       update public.lessons

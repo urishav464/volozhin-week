@@ -168,7 +168,8 @@ Exactly the codes above and those of «The speaker pool» below, each with a Heb
 `src/errors.ts`:
 `not_member forbidden archived speaker_retired approach_owned not_vetted gender_unknown room_taken
 speaker_busy cell_closed merge_blocked bad_shape outside_grid approved_locked paid_locked stale` — and (v25)
-`transport_arranged`, `reopen_lesson`'s for a non-admin while the transport is arranged.
+`transport_arranged`, `reopen_lesson`'s for a non-admin while the transport is arranged, and `move_lesson`'s for a
+non-admin moving it to another day or start.
 SQL raises them as `raise exception using message = '<code>', errcode = 'P0001'` (constraints
 are caught and re-raised under their code), so PostgREST returns the code as the error message.
 
@@ -2815,11 +2816,15 @@ Only what differs is written; `arranged` changed raises the version; one log lin
 
 ## The review of the first v25 commit (no new version)
 
-- **`move_lesson`** — a lesson whose transport is arranged, moved to another **day or start**, is un-arranged in the same
-  write, as `set_transport_driver`'s `arranged: false` does: `transport_arranged` := false, the driver's name and phone
-  cleared, the address and the time kept; one `transport` log line `{fields: [driver_name?, driver_phone?, "arranged"],
-  via: "move"}`. Another room alone (the same day and start) changes nothing of it. The move's own version + 1 is the
-  only one.
+- **`move_lesson`** — a lesson whose transport is arranged, moved to another **day or start**:
+  - by anyone but an admin of the edition or a global admin (its handler, a practice week's) — **`transport_arranged`**,
+    checked right after who may move it (`forbidden`) and before the bounds, the grid and anything written (the second
+    review: else a drag away and back would wipe the driver and reopen the request side);
+  - by an admin — un-arranged in the same write, as `set_transport_driver`'s `arranged: false` does: `transport_arranged`
+    := false, the driver's name and phone cleared, the address and the time kept; one `transport` log line `{fields:
+    [driver_name?, driver_phone?, "arranged"], via: "move"}`. The move's own version + 1 is the only one. The grid asks
+    the admin once before it (`MOVE_UNARRANGES`), and says so after.
+  Another room alone (the same day and start) changes nothing of it, for anyone.
 - **`set_transport_driver`** — also takes `pickup_address` (one line ≤ 200, empty → null) and the kind, `transport`
   (`one_way` or `round_trip`; `none` is `bad_value` — the withdrawal is `cancel`), for the same callers: logistics fix an
   arranged transport's address or kind without wiping its driver. The values in the order: the minute, the name, the
@@ -2834,15 +2839,19 @@ Only what differs is written; `arranged` changed raises the version; one log lin
   a transport not yet arranged holds none of the handler's steps; the dot (`payStageSettled`) still waits for it, and
   «היום שלי» says «ההסעה מחכה לסידור של הלוגיסטיקה» beside the step (`TRANSPORT_WAIT`).
 - **`escort_pickup`'s `transport_arranged`** on the escort's page: its own sentence («ההסעה כבר סודרה על ידי
-  הלוגיסטיקה…», `ESCORT_ARRANGED`), and the page read again. A request's form sends nothing while a kind is chosen and its
+  הלוגיסטיקה…», `ESCORT_ARRANGED`) in the lesson's card — where it stays once the page is read again (the form goes then:
+  `escort_view` answers `transport` false once arranged) — and the driver shown. A request's form sends nothing while a kind is chosen and its
   pickup is not read (loading, or the read failed).
 - Known and kept: a member row with no edition (`edition_id` null) and a logistics role arranges in every real, live
-  edition — no screen makes such a row, and reads have answered it the same way since v18.
+  edition — no screen makes such a row, and reads have answered it the same way since v18. A new start date for the
+  edition (`app.editions_reconfirm`) leaves arranged transports arranged: it marks the lessons `needs_reconfirm`, and
+  logistics confirm them again.
 
 ## Errors (v25)
 
-New: **`transport_arranged`** — «ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה. כדי לפתוח את השיעור מחדש
-פונים לצוות המחזור.» (`set_transport_request`, `escort_pickup`, a non-admin's `reopen_lesson`). The words of
+New: **`transport_arranged`** — «ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה. כדי להזיז את השיעור או
+לפתוח אותו מחדש פונים לצוות המחזור.» (`set_transport_request`, `escort_pickup`, a non-admin's `reopen_lesson`, and — the
+second review — a non-admin's `move_lesson` to another day or start). The words of
 `approval_pending`, `approval_rejected` and `approved_locked` speak of the payment alone; `transport_hidden`'s no longer
 promises a driver «after the approval».
 

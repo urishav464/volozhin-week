@@ -49,8 +49,10 @@ describe("the error catalog", () => {
   it("v25: transport_arranged — the request side, an escort's pickup and a trainee's reopen — says who changes it now, and who reopens", () => {
     expect(ERRORS.transport_arranged).toMatch(/^ההסעה כבר סודרה/);
     expect(ERRORS.transport_arranged).toContain("צוות הלוגיסטיקה");
-    expect(ERRORS.transport_arranged).toContain("לפתוח את השיעור מחדש");
-    expect([...SCHEMA.matchAll(/app\.refuse\('transport_arranged'\)/g)]).toHaveLength(3); // set_transport_request, reopen_lesson, escort_pickup
+    // the second review: a move to another day or start too — both said
+    expect(ERRORS.transport_arranged).toContain("להזיז את השיעור");
+    expect(ERRORS.transport_arranged).toContain("לפתוח אותו מחדש");
+    expect([...SCHEMA.matchAll(/app\.refuse\('transport_arranged'\)/g)]).toHaveLength(4); // set_transport_request, reopen_lesson, move_lesson, escort_pickup
     // a payment's words no longer speak of a transport
     for (const c of ["approval_pending", "approval_rejected", "approved_locked"]) expect(ERRORS[c]).not.toMatch(/הסעה/);
   });

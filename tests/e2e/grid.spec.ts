@@ -166,6 +166,22 @@ test.describe("desktop", () => {
     await expect(page.locator('[data-day="4"] [aria-label*="14:30–16:00"]').filter({ hasText: "מרצה 24" })).toBeVisible();
   });
 
+  test("v25 (the second review): an admin's drag of a lesson whose transport is arranged to another time asks once — «חזרה» moves nothing; «הזזה» sends the transport back to «התבקשה»", async ({ page }) => {
+    // Sunday 08:30 «מרצה 01»: its transport arranged in the demo; the demo's user is the instructor (an admin)
+    const card = page.locator('[data-day="0"] [data-lesson-id]').filter({ hasText: "מרצה 01" });
+    const ask = page.locator("[data-move-confirm]").getByRole("group", { name: "אישור" });
+    await drag(page, card, cell(page, 4, 510, 600)); // Thursday 08:30, the same row: in view together
+    await expect(ask).toContainText("ההסעה של השיעור כבר סודרה. הזזה ליום או לשעה אחרים תחזיר אותה ל«התבקשה» ותמחק את פרטי הנהג/ת");
+    await ask.getByRole("button", { name: "חזרה" }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(page.locator('[data-day="0"] [aria-label*="08:30–10:00"]').filter({ hasText: "מרצה 01" })).toBeVisible(); // nothing moved
+    await drag(page, card, cell(page, 4, 510, 600));
+    await ask.getByRole("button", { name: "הזזה" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "השיעור הוזז — ההסעה חזרה ל«התבקשה»" })).toBeVisible();
+    await expect(page.locator('[data-day="4"] [aria-label*="08:30–10:00"]').filter({ hasText: "מרצה 01" })).toBeVisible();
+    await expect(ask).toHaveCount(0);
+  });
+
   test("the warnings drawer lists what needs a second look", async ({ page }) => {
     await page.getByRole("button", { name: /אזהרות/ }).click();
     const dialog = page.getByRole("dialog", { name: "אזהרות" });
