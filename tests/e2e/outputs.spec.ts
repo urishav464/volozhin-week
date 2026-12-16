@@ -380,16 +380,20 @@ test.describe("mock build", () => {
     sb.token = session.access_token;
     return { sb, week, session };
   };
-  test("the header of an admin of every edition: all twelve sections inside the nav from 1024px, a long name giving way", async ({ page }, info) => {
+  test("the header of an admin of every edition: one row from 1024px — the row's four and «עוד» up to 1280px, all twelve from there; the name has room and «התנתקות» keeps its gutter", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "the widths are set here");
     await signedIn(page, { role: "admin", global: true, member: 1, name: "שם ארוך מאוד של מדריך/ה לדוגמה" });
     await page.goto(mockUrl());
-    await expect(page.getByRole("button", { name: "התנתקות" })).toBeVisible();
+    const out = page.getByRole("button", { name: "התנתקות" });
+    await expect(out).toBeVisible();
     const links = nav(page).getByRole("link");
-    await expect(links).toHaveCount(12); // «תמונת מצב» came first («הבית לפי מרצים»); «מצגות» is a page of «תוצרים» since the logistics areas
+    const more = nav(page).locator("[data-nav-more]");
+    await expect(nav(page).getByRole("link", { includeHidden: true })).toHaveCount(12); // «תמונת מצב» came first («הבית לפי מרצים»); «מצגות» is a page of «תוצרים»
     await expectSections(page, STAFF_SECTIONS, INLINE_SECTIONS);
-    for (const width of [1024, 1100, 1150, 1180, 1280]) {
-      await page.setViewportSize({ width, height: 800 });
+    /** The row as it is drawn: one row, nothing past the screen, the name readable, the sign-out button a gutter from the edge. */
+    const measured = async (width: number) => {
+      const banner = (await page.getByRole("banner").boundingBox())!;
+      expect(banner.height, `${width}: one row — the week's grid height holds`).toBeLessThanOrEqual(56);
       const navBox = (await nav(page).boundingBox())!;
       for (const box of await links.evaluateAll((ls) => ls.map((l) => ({ text: l.textContent, ...l.getBoundingClientRect().toJSON() }) as DOMRect & { text: string }))) {
         // inside the nav's own box: not behind its sideways scroll (headless Chromium hides the scrollbar itself)
@@ -397,7 +401,43 @@ test.describe("mock build", () => {
         expect(box.right, `${width}: ${box.text}`).toBeLessThanOrEqual(navBox.x + navBox.width + 0.5);
         expect(box.width, `${width}: ${box.text} — a finger's 44px, «ימים» and «ידע» too`).toBeGreaterThanOrEqual(44);
       }
-      expect((await page.getByRole("banner").boundingBox())!.height, String(width)).toBeLessThanOrEqual(56); // one row: the week's grid height holds
+      // the review (L3): the member's name is not squeezed out, and «התנתקות» stands a gutter (16px) from the screen's edge
+      const name = (await page.getByRole("banner").locator("[data-user-name]").boundingBox())!;
+      expect(name.width, `${width}: the name has room`).toBeGreaterThanOrEqual(64);
+      const button = (await out.boundingBox())!;
+      expect(button.x, `${width}: the sign-out button's gutter`).toBeGreaterThanOrEqual(16 - 0.5);
+      expect(button.x + button.width, `${width}: the button ends before the name`).toBeLessThanOrEqual(name.x + 0.5);
+      expect(navBox.x, `${width}: the name ends before the sections`).toBeGreaterThanOrEqual(name.x + name.width - 0.5);
+      const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+      expect(scroll, `${width}: no sideways scroll`).toBeLessThanOrEqual(client);
+    };
+    // 1024–1279px: twelve sections do not fit beside the name — the row's four and «עוד», as on a tablet, in ONE row
+    for (const width of [1024, 1040, 1100, 1180, 1279]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(links).toHaveText(STAFF_SECTIONS.slice(0, INLINE_SECTIONS));
+      await expect(more).toBeVisible();
+      await measured(width);
+    }
+    // «עוד» there opens under the header, over the page — the header keeps its one row; every link on screen
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await more.click();
+    const panel = nav(page).locator("[data-nav-more-panel]");
+    await expect(panel.getByRole("link")).toHaveText(STAFF_SECTIONS.slice(INLINE_SECTIONS));
+    expect((await page.getByRole("banner").boundingBox())!.height).toBeLessThanOrEqual(56);
+    for (const box of await panel.getByRole("link").evaluateAll((ls) => ls.map((l) => l.getBoundingClientRect().toJSON() as DOMRect))) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(1024);
+      expect(box.top).toBeGreaterThanOrEqual(56 - 0.5);
+    }
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(more).toBeFocused();
+    // from 1280px: all twelve in the row, no «עוד»
+    for (const width of [1280, 1366, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(links).toHaveCount(12);
+      await expect(more).toBeHidden();
+      await measured(width);
     }
   });
 

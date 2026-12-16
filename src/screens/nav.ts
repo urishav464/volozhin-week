@@ -5,7 +5,7 @@ import { approvalsBadge } from "../domain/approvals";
 import { reviewsOpen } from "../domain/reviews";
 import { OVERVIEW_PATH, speakersPath } from "../domain/routes";
 import type { Week } from "../domain/types";
-import type { NavItem } from "./Shell";
+import type { NavBreak, NavItem } from "./Shell";
 import { actorIn } from "./weekStore";
 
 /** The logistics team's home (the reset, phase 4): «לוגיסטיקה ← בית», what is left to do. */
@@ -28,7 +28,7 @@ export const LOGISTICS_REQUESTS = "/logistics/speakers/requests";
  * approvalsBadge), then «ימים», «לוגיסטיקה» and the sections they had. Logistics (phase 4): «בית» — their home,
  * `/logistics` and every page under it — «אישורים», «השבוע» to read (`/week`), then the sections every member reads.
  * Phase 5: below 1024px the header keeps one row — staff «תמונת מצב · השבוע · מרצים · אישורים» («ימים» moved behind «עוד»
- * when the overview came: each day is one tap from it), logistics «בית · אישורים · השבוע · תוצרים», the rest behind «עוד»
+ * when the overview came: each day is one tap from it; the staff's «עוד» stays up to 1280px — navBreak), logistics «בית · אישורים · השבוע · תוצרים», the rest behind «עוד»
  * (`more`, splitNav — always the header's tail); a trainee's four or five need no «עוד». The logistics areas: «מצגות» is
  * a page of «תוצרים» (its own item is gone — /presentations keeps its address); logistics' «אישורים» is «לוגיסטיקה ←
  * מרצים ← בקשות» (LOGISTICS_REQUESTS, the same badge), and their header has no «זמני זיכרון» or «מכריכה לכריכה»
@@ -84,6 +84,15 @@ export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: stri
  */
 export function splitNav(items: readonly NavItem[]): { inline: NavItem[]; more: NavItem[] } {
   return { inline: items.filter((i) => !i.more), more: items.filter((i) => i.more) };
+}
+
+/**
+ * From which width the header's row takes every section (Shell.tsx; the review of «הבית לפי מרצים», L3): the staff's
+ * twelve fit beside the member's name and «התנתקות» only from 1280px (`xl`) — until then the row's four and «עוד», in
+ * the header's one row; logistics' six and a trainee's few from 1024px (`lg`), as before.
+ */
+export function navBreak(persona: Persona | null): NavBreak {
+  return persona === "staff" ? "xl" : "lg";
 }
 
 export const MORE_LABEL = "עוד";

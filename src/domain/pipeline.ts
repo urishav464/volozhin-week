@@ -10,15 +10,18 @@
 //   dayCoverage   per day: lesson slots closed, with a live candidate, open (the grid's own model) and the balance;
 //   handlerCounts per handler: their rows in four coarse stages;
 //   waitingForMe  what waits for THIS staff viewer: the vetting, the payment requests, speakers nobody handles.
-// Two steps are derived here and nowhere else: «לעדכן זמינות» (needsAvailability) and «לקבוע תשלום והסעה» (paymentUnasked).
+// Steps derived here and nowhere else: «לעדכן זמינות» (needsAvailability), «לקבוע תשלום והסעה» (paymentUnasked), and
+// — the review — two of the handler's own about files: «מקראה» (marked for the reader with nothing it can print: the
+// sources group, once the sources were received) and «חסר קובץ להדפסה» (printFileMissing — the prints page's own rule).
 import type { GridModel } from "../grid/model";
 import { openSlots } from "../grid/model";
+import { printFilesOf, toPrint } from "../data/sourceRules";
 import { DEFAULT_GENDER_TOLERANCE, unbalanced } from "../rules/balance";
 import { type DecideActor, mayDecide } from "./approvals";
 import { agreedPending, MINE_GROUPS, type MineGroup, type MineRow, nextStep, pendingPayments, type TeamBlock } from "./mine";
 import { byGender } from "./names";
 import { dayPath, lessonPath, pageStepOf, speakerPath, type StageFilter, teamPath } from "./routes";
-import { readerFilesOf, stagesOf, TRANSPORT_WAIT, transportState } from "./stages";
+import { PRINT_WHEN_LABEL, readerFilesOf, STAGE_LABEL, stagesOf, TRANSPORT_WAIT, transportState } from "./stages";
 import { DAYS, type Day } from "./time";
 import type { Lesson, Week } from "./types";
 
@@ -35,7 +38,7 @@ export const WAIT_ON: readonly { on: WaitOn; label: string }[] = [
 ];
 
 /** A step of «התור שלי». */
-export type QueueStep = "call" | "retry" | "availability" | "schedule" | "pay_refused" | "pay_ask" | "reconfirm" | "send" | "escort";
+export type QueueStep = "call" | "retry" | "availability" | "schedule" | "pay_refused" | "pay_ask" | "reconfirm" | "send" | "escort" | "reader" | "print_file";
 
 const GROUP_LABEL = new Map(MINE_GROUPS.map((g) => [g.group, g.label]));
 
@@ -50,6 +53,10 @@ export const QUEUE: readonly { step: QueueStep; label: string }[] = [
   { step: "reconfirm", label: GROUP_LABEL.get("reconfirm")! },
   { step: "send", label: GROUP_LABEL.get("send")! },
   { step: "escort", label: GROUP_LABEL.get("escort")! },
+  // the sources came and are marked for the reader, with nothing it can print: the stage's own name — each row says
+  // which, in the lesson page's words («חסר קובץ», «צריך PDF», «צריך קובץ אחר»: PipeRow.detail)
+  { step: "reader", label: STAGE_LABEL.reader },
+  { step: "print_file", label: "חסר קובץ להדפסה" },
 ];
 
 /**
@@ -104,6 +111,11 @@ export interface PipeRow extends MineRow {
   waitOn: WaitOn | null;
   /** What stands, in a few words — the step's, or what the row waits for (a speaker's words in the speaker's gender). */
   reason: string;
+  /**
+   * What the row's own state adds to its step, in words another page already says: the reader's verdict on the lesson
+   * page («חסר קובץ», «צריך PDF», «צריך קובץ אחר»), when a lesson is printed («להדפיס מראש», «להדפיס באותו יום»). null: nothing to add.
+   */
+  detail: string | null;
   target: Target;
   to: string;
   strip: StripItem[];
@@ -119,11 +131,19 @@ export function hasAvailability(week: Pick<Week, "slotAvailability">, speakerId:
 /**
  * «לעדכן זמינות»: we talked (the call's result is «שוחחנו» or «הסכים/ה»), the speaker teaches no closed lesson yet, and
  * nobody wrote a word of their availability — so there is nothing to place them by. Any availability row ends it: the
- * row falls back to its group.
+ * row falls back to its group. The review: not while they are already proposed in a slot (a live pitch — that slot IS
+ * where they may be placed: closing it is the step, M1), and never for a speaker the instructor refused (nothing of
+ * theirs is my turn: the row waits for the staff, M2).
  */
-export function needsAvailability(week: Pick<Week, "slotAvailability">, row: Pick<MineRow, "approach" | "closed">): boolean {
+export function needsAvailability(week: Pick<Week, "slotAvailability">, row: Pick<MineRow, "approach" | "closed" | "live" | "speaker">): boolean {
   const { status } = row.approach;
-  return (status === "approached" || status === "positive") && row.closed.length === 0 && !hasAvailability(week, row.approach.speaker_id);
+  return (
+    (status === "approached" || status === "positive") &&
+    row.closed.length === 0 &&
+    row.live.length === 0 &&
+    row.speaker.vetted !== "rejected" &&
+    !hasAvailability(week, row.approach.speaker_id)
+  );
 }
 
 /**
@@ -135,8 +155,17 @@ export function paymentUnasked(row: Pick<MineRow, "group" | "lesson">): boolean 
   return row.group === "send" && !!l && l.pay_amount == null && l.transport === "none";
 }
 
+/**
+ * «חסר קובץ להדפסה» (the review, M4): the lesson is printed ahead or on the day and its speaker's files hold nothing to
+ * print — the prints page's own rule (src/data/sourceRules.ts toPrint, printFilesOf: what the logistics' «הדפסות» counts
+ * as «בלי קבצים», and waits for the handler to bring).
+ */
+export function printFileMissing(week: Pick<Week, "sourceFiles" | "lessonSpeakers">, l: Lesson): boolean {
+  return toPrint(l) && printFilesOf(week, l.id).length === 0;
+}
+
 /** A row's step of «התור שלי» (null: not my turn — waiting, closed or declined). */
-function queueStep(week: Pick<Week, "slotAvailability">, row: MineRow): QueueStep | null {
+function queueStep(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSpeakers">, row: MineRow): QueueStep | null {
   if (needsAvailability(week, row)) return "availability";
   switch (row.group) {
     case "to_call":
@@ -153,16 +182,32 @@ function queueStep(week: Pick<Week, "slotAvailability">, row: MineRow): QueueSte
     case "reconfirm":
     case "escort":
       return row.group;
+    case "sources":
+      // not received yet: the speaker's to send; received and marked for the reader with nothing it can print: mine (M3)
+      return row.lesson && row.lesson.sources_kind !== "pending" ? "reader" : null;
+    case "closed":
+      // every stage in place — but a lesson to print with no file is still the handler's to bring (M4)
+      return row.lesson && printFileMissing(week, row.lesson) ? "print_file" : null;
     default:
       return null;
   }
+}
+
+/** What a row's state adds to its step's words (PipeRow.detail). */
+function detailOf(week: Pick<Week, "sourceFiles" | "lessonSpeakers">, row: MineRow, step: QueueStep | null): string | null {
+  const l = row.lesson;
+  if (!l) return null;
+  // the reader stage's note: the very words the lesson page's «מקורות ומצגת» step says
+  if (step === "reader") return stagesOf(l, readerFilesOf(week, l.id))[4].note;
+  if (step === "print_file") return PRINT_WHEN_LABEL[l.print_when];
+  return null;
 }
 
 /** Whom a row that is not my turn waits for (null: nobody — closed, or declined). */
 function waitOn(row: MineRow): WaitOn | null {
   switch (row.group) {
     case "awaiting": // talked, their answer is theirs
-    case "sources": // the sources are the speaker's to send
+    case "sources": // not received yet (queueStep took the rest): the speaker's to send
       return "speaker";
     case "agreed": // the vetting is the staff's
       return "staff";
@@ -200,6 +245,8 @@ function buttonOf(row: MineRow, step: QueueStep | null): { target: Target; to: s
   const id = row.speaker.id;
   if (step === "availability") return { target: "availability", to: speakerPath(id, "availability") };
   if (step === "pay_ask" && row.lesson) return { target: "lesson", to: lessonPath(row.lesson.id, "pay") };
+  // the files are uploaded in «מקורות ומצגת»
+  if (step === "print_file" && row.lesson) return { target: "lesson", to: lessonPath(row.lesson.id, "sources") };
   const next = nextStep(row.group);
   switch (next) {
     case "call":
@@ -238,10 +285,12 @@ function stripOf(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSp
     state.availability = state.placement = state.pay = state.summary = "na";
   } else {
     const { status } = row.approach;
-    const known = hasAvailability(week, row.speaker.id);
+    // a slot they are proposed in says when they can come, as a written word of availability does (M1)
+    const known = hasAvailability(week, row.speaker.id) || row.live.length > 0;
     state.call = status === "positive" ? "done" : status === "approached" ? "waiting" : "now";
-    if (status === "approached" || status === "positive") state.availability = known ? "done" : "now";
-    if (status === "positive" && known) state.placement = row.group === "to_schedule" ? "now" : "waiting";
+    if (status === "approached" || status === "positive") state.availability = known ? "done" : step === "availability" ? "now" : "todo";
+    // agreed: to place (mine) once approved; waiting for the vetting — or refused by it (M2) — until then
+    if (status === "positive" && step !== "availability") state.placement = row.group === "to_schedule" ? "now" : "waiting";
   }
   return STRIP.map((s) => ({ ...s, state: state[s.key] }));
 }
@@ -260,11 +309,17 @@ export function pipeRow(week: Pick<Week, "slotAvailability" | "sourceFiles" | "l
     step,
     waitOn: on,
     reason,
+    detail: detailOf(week, row, step),
     ...buttonOf(row, step),
     strip: stripOf(week, row, step),
     // beside the row's own step; where the transport IS what the row waits for, the reason already says it
     transportWait: !!row.lesson && transportState(row.lesson) === "requested" && !(on === "logistics" && row.group === "closed"),
   };
+}
+
+/** The board's rows as «כל הצוות» lists them: never a retired speaker (filters.ts filterTeam). */
+function shown(rows: readonly MineRow[]): MineRow[] {
+  return rows.filter((r) => !r.speaker.retired);
 }
 
 // ------------------------------------------------------------------ «המרצים שלי»
@@ -280,9 +335,12 @@ export interface TraineeHome {
   declined: PipeRow[];
 }
 
-/** A handler's rows of the team's board (mine.ts teamBoard), sorted into the home's parts. */
+/**
+ * A handler's rows of the team's board (mine.ts teamBoard), sorted into the home's parts — never a retired speaker's
+ * (the review, L1: as «כל הצוות» and the funnel leave them out, so the status line's numbers are their links' lists).
+ */
 export function traineeHome(week: Week, mine: readonly MineRow[]): TraineeHome {
-  const rows = mine.map((r) => pipeRow(week, r));
+  const rows = shown(mine).map((r) => pipeRow(week, r));
   return {
     rows,
     queue: QUEUE.map((q) => ({ ...q, rows: rows.filter((r) => r.step === q.step) })).filter((q) => q.rows.length > 0),
@@ -335,8 +393,13 @@ export function coarseCounts(rows: readonly Pick<MineRow, "group">[]): Record<Co
 
 type Board = { owners: TeamBlock[]; unowned: MineRow[] };
 
-/** The board's rows as «כל הצוות» lists them: never a retired speaker (filters.ts filterTeam). */
-const shown = (rows: readonly MineRow[]): MineRow[] => rows.filter((r) => !r.speaker.retired);
+/**
+ * «בלי אחראי/ת» as «כל הצוות» lists it and «מחכה לי» counts it (the review, L2): speakers in process whom nobody
+ * handles — never one who declined (nothing is left to take; they are listed only when the board is asked for «סירבו»).
+ */
+export function unownedInProcess(rows: readonly MineRow[]): MineRow[] {
+  return shown(rows).filter((r) => r.group !== "declined");
+}
 
 export interface FunnelStage {
   group: MineGroup;
@@ -433,7 +496,7 @@ export interface WaitingItem {
 export function waitingForMe(week: Week, board: Board, actor: DecideActor): WaitingItem[] {
   const vetting = actor.global ? agreedPending(week).length : 0;
   const payments = mayDecide(actor, week.edition) ? pendingPayments(week).length : 0;
-  const unowned = shown(board.unowned).length;
+  const unowned = unownedInProcess(board.unowned).length;
   const items: WaitingItem[] = [
     { key: "vetting", count: vetting, label: vetting === 1 ? "מרצה אחד/ת הסכים/ה ומחכה לאישור שלך" : `${vetting} מרצים הסכימו ומחכים לאישור שלך`, to: "/approvals" },
     { key: "payments", count: payments, label: payments === 1 ? "בקשת תשלום אחת מחכה להחלטה שלך" : `${payments} בקשות תשלום מחכות להחלטה שלך`, to: "/approvals" },

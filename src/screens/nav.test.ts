@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { personaOf } from "../data/gate";
 import type { Me } from "../data/types";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
-import { afterRedirect, approvalsRedirect, dayRedirect, gridRedirect, homeRedirect, LOGISTICS_HOME, LOGISTICS_REQUESTS, mineRedirect, MORE_LABEL, moreLabel, navFor, PRESENTATIONS, splitNav } from "./nav";
+import { afterRedirect, approvalsRedirect, dayRedirect, gridRedirect, homeRedirect, LOGISTICS_HOME, LOGISTICS_REQUESTS, mineRedirect, MORE_LABEL, moreLabel, navBreak, navFor, PRESENTATIONS, splitNav } from "./nav";
 import { backLink } from "./ReadOnlyWeek";
 import { sectionActive } from "./Shell";
 
@@ -147,6 +147,14 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
         more: ["ימים", "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"],
       });
     }
+  });
+
+  it("the review (L3): the staff's twelve take the row only from 1280px — «עוד» stays until then; logistics' six and a trainee's few from 1024px", () => {
+    expect(navBreak("staff")).toBe("xl");
+    expect(navBreak("logistics")).toBe("lg");
+    expect(navBreak("trainee")).toBe("lg");
+    expect(navBreak(null)).toBe("lg");
+    expect(navFor(globalAdmin, "staff", null)).toHaveLength(12);
   });
 
   it("logistics: «בית · אישורים · השבוע · תוצרים» in the row; «ידע» and «עזרה» behind «עוד»", () => {

@@ -8,7 +8,8 @@ import {
 } from "./pipeline";
 import { STAGE_FILTERS } from "./routes";
 import { TRANSPORT_WAIT } from "./stages";
-import type { Approach, Lesson, Speaker, Week } from "./types";
+import { printRows } from "../exports/logistics";
+import type { Approach, Lesson, SourceFile, Speaker, Week } from "./types";
 
 const team = (w: Week) => {
   w.team = [
@@ -129,7 +130,7 @@ describe("a row's side: my turn, or waiting — and on whom", () => {
     expect(placed).toHaveLength(home.rows.length);
     expect(new Set(placed.map((r) => r.key)).size).toBe(home.rows.length);
     // the working order is the queue's own, and whom we wait for is said for each
-    expect(QUEUE.map((q) => q.step)).toEqual(["call", "retry", "availability", "schedule", "pay_refused", "pay_ask", "reconfirm", "send", "escort"]);
+    expect(QUEUE.map((q) => q.step)).toEqual(["call", "retry", "availability", "schedule", "pay_refused", "pay_ask", "reconfirm", "send", "escort", "reader", "print_file"]);
     expect(WAIT_ON.map((x) => x.label)).toEqual(["מחכים למרצה", "מחכים לצוות", "מחכים ללוגיסטיקה"]);
   });
 });
@@ -336,6 +337,139 @@ describe("«תמונת מצב»", () => {
     expect(waitingForMe(w, board, editionAdmin).map((i) => i.key)).toEqual(["unowned"]);
     w.approaches.find((x) => x.owner_member_id == null)!.owner_member_id = 2;
     expect(waitingForMe(w, teamBoard(w), editionAdmin)).toEqual([]);
+  });
+});
+
+describe("the review of «הבית לפי מרצים — שלב א»", () => {
+  const strip = (w: Week, name: string) => rowOf(w, name).strip.map((x) => x.state);
+  const WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  let fileId = 0;
+  /** A file of a lesson, by the speaker who brought it. */
+  const file = (w: Week, l: Lesson, speakerId: number, patch: Partial<SourceFile> = {}) => {
+    const f: SourceFile = {
+      id: ++fileId, lesson_id: l.id, cover: false, speaker_id: speakerId, fallen_id: null, storage_path: `1/x/${fileId}.pdf`, display_name: `${fileId}.pdf`, mime: "application/pdf",
+      size_bytes: 10, page_count: 2, uploaded_by: 2, uploaded_at: "2026-11-02T10:00:00Z", ...patch,
+    };
+    w.sourceFiles.push(f);
+    return f;
+  };
+  const leadOf = (w: Week, l: Lesson) => w.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead")!.speaker_id;
+
+  it("M1: a speaker already proposed in a slot is not asked for availability first — «לשבץ ולסגור שעה» leads to that slot", () => {
+    const w = emptyWeek();
+    team(w);
+    const ready = mine(w, "מוצעת", "positive"); // agreed, approved, not a word of availability
+    const draft = addLesson(w, 2, 870, 960);
+    const p = pitch(w, draft, ready.a, "candidate");
+    const talked = mine(w, "שוחחנו", "approached");
+    pitch(w, addLesson(w, 3, 870, 960), talked.a, "candidate");
+
+    let r = rowOf(w, "מוצעת");
+    expect([r.side, r.step, r.target, r.to]).toEqual(["mine", "schedule", "close", `/lesson/${draft.id}?step=close`]);
+    expect(needsAvailability(w, r)).toBe(false);
+    // the slot she is proposed in says when she can: the strip's availability is known
+    expect(strip(w, "מוצעת")).toEqual(["done", "done", "now", "todo", "todo"]);
+    r = rowOf(w, "שוחחנו");
+    expect([r.side, r.step, r.waitOn]).toEqual(["waiting", null, "speaker"]);
+    expect(strip(w, "שוחחנו")).toEqual(["waiting", "done", "todo", "todo", "todo"]);
+
+    // the proposal withdrawn: nothing to place her by again
+    p.state = "withdrawn";
+    r = rowOf(w, "מוצעת");
+    expect([r.step, needsAvailability(w, r)]).toEqual(["availability", true]);
+  });
+
+  it("M2: a speaker the instructor refused is never my turn — with or without availability: «מחכים לצוות», saying so", () => {
+    const w = emptyWeek();
+    team(w);
+    mine(w, "נדחתה", "positive", { vetted: "rejected" });
+    mine(w, "נדחתה וזמינה", "positive", { vetted: "rejected", can: true });
+    for (const name of ["נדחתה", "נדחתה וזמינה"]) {
+      const r = rowOf(w, name);
+      expect([name, r.side, r.step, r.waitOn, r.reason]).toEqual([name, "waiting", null, "staff", "הסכימה, לא אושרה על ידי המדריך/ה"]);
+      expect(needsAvailability(w, r)).toBe(false);
+      expect(r.strip.some((x) => x.state === "now"), name).toBe(false);
+    }
+    const home = traineeHome(w, rowsOf(w));
+    expect(home.queue).toEqual([]);
+    expect(home.waiting.map((x) => [x.on, x.rows.length])).toEqual([["staff", 2]]);
+  });
+
+  it("M3: «חסרים מקורות» waits for the speaker only while they were not received; marked for the reader with nothing to print is mine — in the lesson page's words", () => {
+    const w = emptyWeek();
+    team(w);
+    const marked = { ...sent, self_intro: true, sources_kind: "sheet" as const, in_reader: true };
+    closed(w, "טרם התקבלו", 0, { ...sent, self_intro: true });
+    const none = closed(w, "בלי קובץ", 1, marked);
+    const word = closed(w, "וורד", 2, marked);
+    const unread = closed(w, "לא נקרא", 3, marked);
+    const fine = closed(w, "במקראה", 4, marked);
+    file(w, word, leadOf(w, word), { mime: WORD, page_count: null });
+    file(w, unread, leadOf(w, unread), { page_count: null });
+    file(w, fine, leadOf(w, fine));
+
+    let r = rowOf(w, "טרם התקבלו");
+    expect([r.group, r.side, r.step, r.waitOn, r.reason]).toEqual(["sources", "waiting", null, "speaker", "חסרים מקורות"]);
+    for (const [name, l, detail] of [["בלי קובץ", none, "חסר קובץ"], ["וורד", word, "צריך PDF"], ["לא נקרא", unread, "צריך קובץ אחר"]] as const) {
+      r = rowOf(w, name);
+      expect([name, r.group, r.side, r.step, r.waitOn, r.detail, r.to]).toEqual([name, "sources", "mine", "reader", null, detail, `/lesson/${l.id}?step=sources`]);
+    }
+    expect(rowOf(w, "במקראה").side).toBe("closed");
+    const home = traineeHome(w, rowsOf(w));
+    expect(home.queue.map((q) => [q.step, q.label, q.rows.length])).toEqual([["reader", "מקראה", 3]]);
+    expect(home.waiting.map((x) => [x.on, x.rows.map((y) => y.speaker.name)])).toEqual([["speaker", ["טרם התקבלו"]]]);
+  });
+
+  it("M4: a lesson to print with no file of its speaker's is the handler's — never «נסגר»; the rule is the prints page's own (printRows)", () => {
+    const w = emptyWeek();
+    team(w);
+    const whole = { ...sent, self_intro: true, sources_kind: "sheet" as const };
+    const before = closed(w, "מראש", 0, { ...whole, print_when: "before" });
+    const sameDay = closed(w, "באותו יום", 1, { ...whole, print_when: "same_day", transport: "one_way" });
+    const printed = closed(w, "יש קובץ", 2, { ...whole, print_when: "before" });
+    const others = closed(w, "קבצים של אחרים", 3, { ...whole, print_when: "before" });
+    closed(w, "לא מדפיסים", 4, whole);
+    file(w, printed, leadOf(w, printed));
+    file(w, others, 424242); // a previous speaker's
+    file(w, others, leadOf(w, others), { kind: "presentation" }); // shown in the room, never printed
+
+    let r = rowOf(w, "מראש");
+    expect([r.group, r.side, r.step, r.reason, r.detail, r.to]).toEqual(["closed", "mine", "print_file", "חסר קובץ להדפסה", "להדפיס מראש", `/lesson/${before.id}?step=sources`]);
+    // a transport logistics have not arranged is still said beside it
+    r = rowOf(w, "באותו יום");
+    expect([r.side, r.step, r.detail, r.to, r.transportWait]).toEqual(["mine", "print_file", "להדפיס באותו יום", `/lesson/${sameDay.id}?step=sources`, true]);
+    expect(rowOf(w, "קבצים של אחרים").step).toBe("print_file");
+    expect([rowOf(w, "יש קובץ").side, rowOf(w, "לא מדפיסים").side]).toEqual(["closed", "closed"]);
+
+    // the same lessons the logistics' «הדפסות» counts as «בלי קבצים» — every one of them is in its handler's queue
+    const missing = printRows(w).filter((x) => x.files.length === 0).map((x) => x.lesson.id).sort();
+    const home = traineeHome(w, rowsOf(w));
+    expect(home.queue.map((q) => q.step)).toEqual(["print_file"]);
+    expect(home.queue[0].rows.map((x) => x.lesson!.id).sort()).toEqual(missing);
+    expect(home.closed.map((x) => x.speaker.name).sort((a, b) => a.localeCompare(b, "he"))).toEqual(["יש קובץ", "לא מדפיסים"]);
+  });
+
+  it("L1: a retired speaker's rows are not in the home — as «כל הצוות» and the funnel leave them out, so the status numbers are their links' lists", () => {
+    const w = emptyWeek();
+    team(w);
+    mine(w, "פעילה", "claimed");
+    const gone = mine(w, "פרשה", "claimed");
+    gone.s.retired = true;
+    const home = traineeHome(w, rowsOf(w));
+    expect(home.rows.map((r) => r.speaker.name)).toEqual(["פעילה"]);
+    expect(home.queue.map((q) => q.rows.map((r) => r.speaker.name))).toEqual([["פעילה"]]);
+    expect(coarseCounts(home.rows).call).toBe(handlerCounts(teamBoard(w)).find((h) => h.id === 2)!.counts.call);
+  });
+
+  it("L2: «בלי אחראי/ת» counts speakers in process — never one who declined", () => {
+    const w = emptyWeek();
+    team(w);
+    mine(w, "בתהליך", "approached", { owner: null });
+    mine(w, "סירבה", "declined", { owner: null });
+    const admin = { global: true, isAdmin: true, role: "admin" as const, editionRole: null };
+    expect(waitingForMe(w, teamBoard(w), admin).map((i) => [i.key, i.count])).toEqual([["unowned", 1]]);
+    w.approaches.find((a) => a.status === "approached")!.owner_member_id = 2;
+    expect(waitingForMe(w, teamBoard(w), admin)).toEqual([]);
   });
 });
 

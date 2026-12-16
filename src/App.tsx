@@ -12,7 +12,7 @@ import { indexedDbKeyValue, OfflineCopy } from "./offline/store";
 import { Notice } from "./screens/Notice";
 import { ScreenBoundary } from "./screens/ScreenBoundary";
 import { TraineeHome } from "./screens/home/TraineeHome";
-import { afterRedirect, approvalsRedirect, gridRedirect, homeRedirect, mineRedirect, navFor, PRESENTATIONS } from "./screens/nav";
+import { afterRedirect, approvalsRedirect, gridRedirect, homeRedirect, mineRedirect, navBreak, navFor, PRESENTATIONS } from "./screens/nav";
 import { OfflineWeek } from "./screens/OfflineWeek";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
 import { Shell, UpdateBanner } from "./screens/Shell";
@@ -199,6 +199,7 @@ export default function App() {
         full={(!!me && ((path === "/" && persona === "staff") || FULL_WIDTH.has(path) || path.startsWith("/logistics/speakers/transports"))) || !!offlineMe}
         user={header ? { name: header.display_name || header.email, roleLabel: ROLE_LABEL[topRole(header)] } : null}
         nav={me && persona ? navFor(me, persona, store.week) : undefined}
+        navBreak={navBreak(persona)}
         onSignOut={signedIn && !demo ? () => void signOut() : undefined}
         notice={update.ready ? <UpdateBanner onApply={update.apply} /> : undefined}
       >

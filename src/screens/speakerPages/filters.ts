@@ -2,7 +2,7 @@
 // (src/domain/routes.ts SpeakersQuery). Pure, so «לבחור מרצה» on a day's page and the list agree on who fits a slot.
 import { activeLessonRows, dayKind } from "../../domain/availability";
 import type { MineRow, TeamBlock } from "../../domain/mine";
-import { stageMatches } from "../../domain/pipeline";
+import { stageMatches, unownedInProcess } from "../../domain/pipeline";
 import type { SlotRef, SpeakersQuery } from "../../domain/routes";
 import type { Approach, Speaker } from "../../domain/types";
 import { type Fit, fitFor, type GridModel, type OpenSlot, openSlots, type PoolSection, poolSection, speakerMatches } from "../../grid/model";
@@ -78,6 +78,8 @@ export function slotFor(model: GridModel, ref: SlotRef): OpenSlot | null {
  * «כל הצוות» (`?view=team`): the team's board (src/domain/mine.ts teamBoard) under the list's search, topic and gender —
  * and `stage` (the overview's and the home's links: one group, or one coarse stage — pipeline.ts stageMatches) —
  * a handler's block stays (empty) when none of theirs matches; «בלי אחראי/ת» likewise. Never a retired speaker.
+ * «בלי אחראי/ת» is the speakers IN PROCESS whom nobody handles (the review, L2 — the number «תמונת מצב ← מחכה לי» says):
+ * one who declined and went back to the pool is listed there only when the board is asked for «סירבו» (`stage=declined`).
  */
 export function filterTeam(model: GridModel, board: TeamBoard, q: Pick<SpeakersQuery, "q" | "cat" | "g" | "stage">): TeamBoard {
   const catName = q.cat != null ? model.categoryById.get(q.cat)?.name : undefined;
@@ -87,5 +89,6 @@ export function filterTeam(model: GridModel, board: TeamBoard, q: Pick<SpeakersQ
     (q.cat == null || (!!catName && r.speaker.topics.includes(catName))) &&
     (!q.q || speakerMatches(r.speaker, q.q)) &&
     (!q.stage || stageMatches(r.group, q.stage));
-  return { owners: board.owners.map((o) => ({ ...o, rows: o.rows.filter(keep) })), unowned: board.unowned.filter(keep) };
+  const unowned = q.stage === "declined" ? board.unowned : unownedInProcess(board.unowned);
+  return { owners: board.owners.map((o) => ({ ...o, rows: o.rows.filter(keep) })), unowned: unowned.filter(keep) };
 }

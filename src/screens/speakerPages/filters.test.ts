@@ -217,4 +217,16 @@ describe("filterTeam: «כל הצוות» under the search", () => {
     // with the search too: both narrow
     expect(ids(filterTeam(m, board, { stage: "to_call", g: "m" }))[1]).toEqual(["זאב"]);
   });
+
+  it("the review (L2): «בלי אחראי/ת» is who is in process — one who declined and went back to the pool is listed only under «סירבו»", () => {
+    const { w } = team();
+    const refused = addSpeaker(w, "f", "חנה");
+    addApproach(w, refused, "declined").owner_member_id = null;
+    const m = buildModel(w);
+    const board = teamBoard(w);
+    expect(board.unowned.map((r) => r.speaker.name).sort((a, b) => a.localeCompare(b, "he"))).toEqual(["זאב", "חנה"]);
+    expect(filterTeam(m, board, {}).unowned.map((r) => r.speaker.name)).toEqual(["זאב"]);
+    expect(filterTeam(m, board, { stage: "to_call" }).unowned.map((r) => r.speaker.name)).toEqual(["זאב"]);
+    expect(filterTeam(m, board, { stage: "declined" }).unowned.map((r) => r.speaker.name)).toEqual(["חנה"]);
+  });
 });

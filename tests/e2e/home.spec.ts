@@ -469,13 +469,33 @@ test.describe("mock build", () => {
     await expect(page).toHaveURL(/\/speakers$/);
   });
 
-  test("a trainee with speakers: the home reads the Week alone", async ({ page }) => {
+  test("a trainee with speakers: the home reads the Week alone; the files that are the handler's to bring are in the queue, in the lesson page's words (the review)", async ({ page }) => {
     const week = realWeek();
     seedDemoTrainee(week);
+    const lessonOfSpeaker = (speakerId: number) => week.lessons.find((l) => l.state === "closed" && week.lessonSpeakers.some((x) => x.lesson_id === l.id && x.speaker_id === speakerId))!;
+    // «מרצה 01»: every stage in place, printed ahead — and no file of hers (this week carries no files): the handler's
+    Object.assign(lessonOfSpeaker(1), { in_reader: false });
+    // «מרצה 29»: the sources came and are marked for the reader, with nothing it can print
+    Object.assign(lessonOfSpeaker(29), { self_intro: true, sources_kind: "sheet", in_reader: true });
     const sb = await open(page, week, { email: "trainee@example.org", global_admin: false, role: "content", member_id: 2, edition_id: 7 }, "/");
     await expect(page.locator('[data-home-group="call"] [data-pipe-row="37"]')).toBeVisible();
     await expect(page.locator('[data-home-group="logistics"] [data-pipe-row="17"]')).toBeVisible();
+    // M4: never under «נסגר» — «חסר קובץ להדפסה», saying when it is printed, to «מקורות ומצגת»
+    const print = page.locator('[data-home-group="print_file"]');
+    await expect(print.locator("h4")).toHaveText(/^חסר קובץ להדפסה/);
+    await expect(print.locator('[data-pipe-row="1"] [data-row-note]')).toHaveText("להדפיס מראש");
+    await expect(print.locator('[data-pipe-row="1"]').getByRole("link", { name: "לשיעור", exact: true })).toHaveAttribute("href", `/lesson/${lessonOfSpeaker(1).id}?step=sources`);
+    await expect(page.locator('[data-home-part="closed"]')).toHaveCount(0);
+    // M3: «מקראה», the row saying the lesson page's own word — mine, not «מחכים למרצה»
+    const reader = page.locator('[data-home-group="reader"]');
+    await expect(reader.locator("h4")).toHaveText(/^מקראה/);
+    await expect(reader.locator('[data-pipe-row="29"] [data-row-note]')).toHaveText("חסר קובץ");
+    await expect(page.locator('[data-home-group="speaker"] [data-pipe-row="29"]')).toHaveCount(0);
+    // no contact, no transport's details, no file read: the Week is all the home asked for
     expect(asked(sb)).toEqual(["/rest/v1/editions", "/rest/v1/rpc/load_week"]);
+    await reader.locator('[data-pipe-row="29"]').getByRole("link", { name: "לשיעור", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/lesson/${lessonOfSpeaker(29).id}\\?step=sources$`));
+    await expect(page.locator('[data-page-step="sources"]')).toContainText("חסר קובץ");
   });
 
   const editionAdmin = { email: "admin@example.org", global_admin: false, role: "admin" as const, member_id: 1, edition_id: 7 };

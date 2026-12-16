@@ -181,7 +181,9 @@ function Rows({ rows, kind, reason = false }: { rows: PipeRow[]; kind: Kind; rea
  */
 function Row({ row: r, kind, reason }: { row: PipeRow; kind: Kind; reason: boolean }) {
   const s = r.speaker;
-  const notes = [reason ? r.reason : null, r.transportWait ? TRANSPORT_WAIT : null].filter(Boolean);
+  // what the row waits for (a waiting row's), what its own state adds to the step (the reader's verdict, when it is
+  // printed), and a transport logistics have not arranged yet
+  const notes = [reason ? r.reason : null, r.detail, r.transportWait ? TRANSPORT_WAIT : null].filter(Boolean);
   return (
     <li
       data-pipe-row={s.id}
