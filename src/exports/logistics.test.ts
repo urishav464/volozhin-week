@@ -1,5 +1,5 @@
-// «לוגיסטיקה»'s four lists, from a Week: the approved transports (the pickup address and the driver's phone only
-// when asked for), the approved payments and their totals, the book orders (never a number nobody entered), and
+// «לוגיסטיקה»'s four lists, from a Week: the transports asked (v25: requested or arranged — the pickup address and the
+// driver's phone only when asked for) and «לוח ההסעות» by day and by driver, the approved payments and their totals, the book orders (never a number nobody entered), and
 // the prints by «מתי» and day (the current speaker's files, their pages, «אין קבצים»).
 import { describe, expect, it } from "vitest";
 import type { LessonTransport } from "../data/commands";
@@ -7,7 +7,10 @@ import type { KkData } from "../data/kk";
 import type { SourceFile } from "../domain/types";
 import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../testing/week";
 import { toCsv } from "./csv";
-import { bookRows, bookTable, pagesText, paymentRows, paymentTable, paymentTotals, printGroups, printRows, printTable, transportLegs, transportRows, transportStaffTable, transportTable } from "./logistics";
+import {
+  bookRows, bookTable, NOT_ARRANGED, pagesText, paymentRows, paymentTable, paymentTotals, printGroups, printRows, printTable, transportLegs, transportRows, transportScheduleByDay,
+  transportScheduleByDriver, transportStaffTable, transportTable,
+} from "./logistics";
 import { LRM } from "./table";
 
 function week() {
@@ -16,11 +19,11 @@ function week() {
   a.title = "ד״ר";
   const b = addSpeaker(w, "m", "פלוני לדוגמה");
   const c = addSpeaker(w, null, "אלמוני/ת לדוגמה");
-  const paidRide = closeWith(w, addLesson(w, 1, 510, 600, { title: "שיעור א", transport: "round_trip", approval: "approved", pay_amount: 1500, paid_at: "2026-11-12T10:00:00Z", print_when: "same_day" }), a);
-  const ride = closeWith(w, addLesson(w, 0, 960, 1050, { title: "שיעור ב", transport: "one_way", approval: "approved", print_when: "before" }), b);
+  const paidRide = closeWith(w, addLesson(w, 1, 510, 600, { title: "שיעור א", transport: "round_trip", transport_arranged: true, approval: "approved", pay_amount: 1500, paid_at: "2026-11-12T10:00:00Z", print_when: "same_day" }), a);
+  const ride = closeWith(w, addLesson(w, 0, 960, 1050, { title: "שיעור ב", transport: "one_way", print_when: "before" }), b); // v25: a transport alone — no approval
   const waiting = closeWith(w, addLesson(w, 0, 510, 600, { title: "שיעור ג", transport: "one_way", approval: "pending", pay_amount: 800, print_when: "before" }), c);
   const unpaid = closeWith(w, addLesson(w, 2, 510, 600, { title: "שיעור ד", approval: "approved", pay_amount: 700 }), c);
-  const draft = addLesson(w, 0, 690, 780, { transport: "one_way", approval: "approved", print_when: "before" });
+  const draft = addLesson(w, 0, 690, 780, { transport: "one_way", print_when: "before" });
   return { w, a, b, c, paidRide, ride, waiting, unpaid, draft };
 }
 
@@ -33,53 +36,45 @@ function file(lessonId: number, speakerId: number | null, o: Partial<SourceFile>
   };
 }
 
-describe("the transports", () => {
-  it("list the closed lessons whose transport was approved, in grid order — never one waiting, never a draft's", () => {
-    const { w, ride, paidRide } = week();
-    const rows = transportRows(w, [{ lesson_id: ride.id, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true, approval: "approved", pickup_min: 435 }]);
-    expect(rows.map((r) => r.lesson.id)).toEqual([ride.id, paidRide.id]);
-    expect(rows[0]).toMatchObject({ dayLabel: "ראשון", speaker: "פלוני לדוגמה", title: "שיעור ב", legs: "הלוך" });
-    expect(rows[1]).toMatchObject({ speaker: "ד״ר פלונית לדוגמה", legs: "הלוך ושוב", details: null }); // nothing came back for it
-    expect(rows.filter((r) => r.details?.arranged)).toHaveLength(1);
-  });
+describe("the transports (v25: every one asked, requested or arranged)", () => {
+  const five = { pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true };
 
-  it("v18: the read lists pending requests too — the tab and its file still show the approved ones only, with the five fields", () => {
+  it("list the closed lessons that ask for a transport, in grid order, each with its state — whatever the payment; never a draft's", () => {
     const { w, ride, paidRide, waiting } = week();
-    const five = { pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true };
-    const details: LessonTransport[] = [
-      { lesson_id: waiting.id, ...five, pickup_address: "כתובת ממתינה לדוגמה", approval: "pending", pickup_min: 420 },
-      { lesson_id: ride.id, ...five, approval: "approved", pickup_min: 435 },
-      // a request asked again after the Week was loaded: the read says «pending» — its details are not shown as approved
-      { lesson_id: paidRide.id, ...five, pickup_address: "כתובת שנשאלה שוב לדוגמה", approval: "pending", pickup_min: null },
-    ];
-    const rows = transportRows(w, details);
-    expect(rows.map((r) => r.lesson.id)).toEqual([ride.id, paidRide.id]); // the waiting lesson has no row
-    expect(rows[0].details).toEqual(five); // exactly the five: no approval, no pickup_min
-    expect(rows[1].details).toBeNull();
-    expect(rows.filter((r) => r.details?.arranged)).toHaveLength(1);
-    for (const personal of [false, true]) {
-      const t = transportTable(rows, "הדגמה", personal);
-      expect(t.rows).toHaveLength(2);
-      expect(JSON.stringify(t)).not.toMatch(/ממתינה|שנשאלה שוב|pickup_min|435|420/);
-    }
-    expect(transportRows(w, null).map((r) => [r.lesson.id, r.details])).toEqual([[ride.id, null], [paidRide.id, null]]);
+    const rows = transportRows(w, [{ lesson_id: paidRide.id, ...five, state: "arranged", pickup_min: 435 }]);
+    expect(rows.map((r) => [r.lesson.id, r.state])).toEqual([[waiting.id, "requested"], [ride.id, "requested"], [paidRide.id, "arranged"]]);
+    expect(rows[1]).toMatchObject({ dayLabel: "ראשון", speaker: "פלוני לדוגמה", title: "שיעור ב", legs: "הלוך", details: null }); // nothing came back for it
+    expect(rows[2]).toMatchObject({ speaker: "ד״ר פלונית לדוגמה", legs: "הלוך ושוב" });
+    expect(rows[2].details).toEqual(five); // exactly the five: no state, no pickup_min
   });
 
-  it("leave the pickup address and the driver's phone out of the file unless «כולל כתובות וטלפונים» — and guard every cell", () => {
-    const { w, ride } = week();
+  it("the state is the lesson's (the Week), not the read's; the read failed: the rows stay, without details", () => {
+    const { w, ride, waiting } = week();
+    const rows = transportRows(w, [{ lesson_id: ride.id, ...five, state: "arranged", pickup_min: 435 }]);
+    expect(rows.find((r) => r.lesson.id === ride.id)?.state).toBe("requested");
+    expect(transportRows(w, null).map((r) => [r.lesson.id, r.details])).toEqual([[waiting.id, null], [ride.id, null], [w.lessons.find((l) => l.title === "שיעור א")!.id, null]]);
+  });
+
+  it("leave the pickup address and the driver's phone out of the file unless «כולל כתובות וטלפונים» — and guard every cell; a driver only once arranged", () => {
+    const { w, ride, paidRide } = week();
     const details: LessonTransport[] = [
-      { lesson_id: ride.id, pickup_address: "כתובת לדוגמה", pickup_time: "=אחרי השיעור", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: false, approval: "approved", pickup_min: null },
+      // a requested row that kept a v24 driver's name: no driver said
+      { lesson_id: ride.id, pickup_address: "כתובת לדוגמה", pickup_time: "=אחרי השיעור", driver_name: "נהג/ת שנשאר/ה לדוגמה", driver_phone: "טלפון שנשאר לדוגמה", arranged: false, state: "requested", pickup_min: null },
+      { lesson_id: paidRide.id, ...five, state: "arranged", pickup_min: 435 },
     ];
     const rows = transportRows(w, details);
     const plain = transportTable(rows, "הדגמה", false);
-    expect(plain.headers).toEqual(["יום ושעה", "מרצה", "כותרת", "הסעה", "שעת איסוף", "נהג/ת", "סודר"]);
-    expect(JSON.stringify(plain)).not.toMatch(/כתובת לדוגמה|טלפון לדוגמה/);
-    expect(plain.rows[0]).toEqual([`ראשון ${LRM}16:00–17:15`, "פלוני לדוגמה", "שיעור ב", "הלוך", "=אחרי השיעור", "נהג/ת לדוגמה", "טרם סודר"]);
+    expect(plain.headers).toEqual(["יום ושעה", "מרצה", "כותרת", "הסעה", "שעת איסוף", "נהג/ת", "מצב"]);
+    expect(JSON.stringify(plain)).not.toMatch(/כתובת לדוגמה|טלפון לדוגמה|שנשאר/);
+    expect(plain.rows[0]).toEqual([`ראשון ${LRM}08:30–09:45`, "אלמוני/ת לדוגמה", "שיעור ג", "הלוך", "", "", "התבקשה"]); // nothing read: nothing made up
+    expect(plain.rows[1]).toEqual([`ראשון ${LRM}16:00–17:15`, "פלוני לדוגמה", "שיעור ב", "הלוך", "=אחרי השיעור", "", "התבקשה"]);
+    expect(plain.rows[2].slice(5)).toEqual(["נהג/ת לדוגמה", "סודרה"]);
     expect(toCsv(plain)).toContain(",'=אחרי השיעור,"); // the formula guard
     const full = transportTable(rows, "הדגמה", true);
-    expect(full.headers).toEqual(["יום ושעה", "מרצה", "כותרת", "הסעה", "שעת איסוף", "כתובת איסוף", "נהג/ת", "טלפון הנהג/ת", "סודר"]);
-    expect(full.rows[0].slice(5, 8)).toEqual(["כתובת לדוגמה", "נהג/ת לדוגמה", `${LRM}טלפון לדוגמה`]);
-    expect(full.rows[1][8]).toBe(""); // no details: no «טרם סודר» made up
+    expect(full.headers).toEqual(["יום ושעה", "מרצה", "כותרת", "הסעה", "שעת איסוף", "כתובת איסוף", "נהג/ת", "טלפון הנהג/ת", "מצב"]);
+    expect(full.rows[1].slice(5, 8)).toEqual(["כתובת לדוגמה", "", ""]);
+    expect(full.rows[2].slice(5, 8)).toEqual(["כתובת לדוגמה", "נהג/ת לדוגמה", `${LRM}טלפון לדוגמה`]);
+    expect(JSON.stringify(full)).not.toMatch(/שנשאר/);
     expect(full.widths).toHaveLength(full.headers.length);
   });
 });
@@ -179,15 +174,16 @@ describe("the prints", () => {
   });
 });
 
-describe("«הסעות וצוות» (v20): the staff and the approved transports, by day and time", () => {
+describe("«הסעות וצוות» (v20) and «לוח ההסעות» (v25): the transports asked, by day and time — or by driver", () => {
   function setup() {
     const { w, ride, paidRide, waiting } = week();
     const five = { pickup_address: "כתובת לדוגמה", driver_name: "נהג/ת לדוגמה", driver_phone: "000-0000000", arranged: true };
     const details: LessonTransport[] = [
-      // Monday 08:30's pickup at 06:10 — the night of Sunday on the staff's clock
-      { lesson_id: paidRide.id, ...five, pickup_time: "06:10", pickup_min: 370, approval: "approved" },
-      { lesson_id: ride.id, pickup_address: null, pickup_time: "15:00", pickup_min: 900, driver_name: null, driver_phone: null, arranged: false, approval: "approved" },
-      { lesson_id: waiting.id, ...five, pickup_time: "07:00", pickup_min: 420, approval: "pending" },
+      // Monday 08:30's pickup at 06:10 — the night of Sunday on the staff's clock; arranged
+      { lesson_id: paidRide.id, ...five, pickup_time: "06:10", pickup_min: 370, state: "arranged" },
+      { lesson_id: ride.id, pickup_address: null, pickup_time: "15:00", pickup_min: 900, driver_name: null, driver_phone: null, arranged: false, state: "requested" },
+      // requested (its payment waits — the transport does not): a driver's name the read still has is not shown
+      { lesson_id: waiting.id, ...five, arranged: false, pickup_time: "07:00", pickup_min: 420, state: "requested" },
     ];
     const rota = {
       cohorts: [],
@@ -199,59 +195,101 @@ describe("«הסעות וצוות» (v20): the staff and the approved transports
     return { w, ride, paidRide, waiting, details, rota };
   }
 
-  it("the legs: approved transports the read returned only — the way there at the pickup as typed, a round trip's way back at the teaching's end", () => {
+  it("the legs: every transport asked the read returned — the way there at the pickup as typed, a round trip's way back at the teaching's end", () => {
     const { w, ride, paidRide, waiting, details } = setup();
     expect(transportLegs(w, details)).toEqual([
-      { lessonId: ride.id, leg: "pickup", day: 0, min: 900, start: 960, speaker: "פלוני לדוגמה", state: "approved" },
+      { lessonId: waiting.id, leg: "pickup", day: 0, min: 420, start: 510, speaker: "אלמוני/ת לדוגמה", state: "requested" },
+      { lessonId: ride.id, leg: "pickup", day: 0, min: 900, start: 960, speaker: "פלוני לדוגמה", state: "requested" },
       { lessonId: paidRide.id, leg: "pickup", day: 1, min: 370, start: 510, speaker: "ד״ר פלונית לדוגמה", state: "arranged" },
       { lessonId: paidRide.id, leg: "return", day: 1, min: 585, start: 510, speaker: "ד״ר פלונית לדוגמה", state: "arranged" },
     ]);
     // nothing came back for a lesson (not the viewer's to see): no leg; no read at all: none
-    expect(transportLegs(w, details.filter((d) => d.lesson_id !== ride.id)).map((l) => l.lessonId)).toEqual([paidRide.id, paidRide.id]);
+    expect(transportLegs(w, details.filter((d) => d.lesson_id !== ride.id)).map((l) => l.lessonId)).toEqual([waiting.id, paidRide.id, paidRide.id]);
     expect(transportLegs(w, null)).toEqual([]);
-    // the staff's schedule on screen also shows the requests that still wait (the board's); the print never
-    expect(transportLegs(w, details).some((l) => l.lessonId === waiting.id)).toBe(false);
-    expect(transportLegs(w, details, { pending: true }).filter((l) => l.lessonId === waiting.id)).toEqual([
-      { lessonId: waiting.id, leg: "pickup", day: 0, min: 420, start: 510, speaker: "אלמוני/ת לדוגמה", state: "pending" },
-    ]);
     // a pickup_min left behind by an older form gives way to the time typed; words are no time
     expect(transportLegs(w, [{ ...details[1], pickup_min: 600 }])[0].min).toBe(900);
     expect(transportLegs(w, [{ ...details[1], pickup_time: "אחרי השיעור" }])[0].min).toBeNull();
   });
 
-  it("the week by day and time on the staff's clock — a pickup before 06:30 among the night before's staff; no address or phone unless asked", () => {
+  it("«הסעות וצוות»: the week by day and time on the staff's clock — a pickup before 06:30 among the night before's staff; no address or phone unless asked", () => {
     const { w, details, rota } = setup();
     const t = transportStaffTable({ week: w, details, rota, personal: false });
     expect(t.name).toBe("הסעות וצוות בדיקה");
-    expect(t.headers).toEqual(["יום", "שעה", "מה", "מי", "פרטים", "נהג/ת", "סודר"]);
+    expect(t.headers).toEqual(["יום", "שעה", "מה", "מי", "פרטים", "נהג/ת", "מצב"]);
     expect(t.rows).toEqual([
-      ["ראשון", `${LRM}15:00`, "הסעה הלוך", "פלוני לדוגמה", `לשיעור של ${LRM}16:00 · שיעור ב`, "", "טרם סודר"],
+      ["ראשון", `${LRM}07:00`, "הסעה הלוך", "אלמוני/ת לדוגמה", `לשיעור של ${LRM}08:30 · שיעור ג`, "", "התבקשה"],
+      ["ראשון", `${LRM}15:00`, "הסעה הלוך", "פלוני לדוגמה", `לשיעור של ${LRM}16:00 · שיעור ב`, "", "התבקשה"],
       ["ראשון", `${LRM}22:30–06:30`, "צוות", "איש/אשת צוות לדוגמה", "", "", ""],
-      ["ליל ראשון–שני", `${LRM}06:10`, "הסעה הלוך", "ד״ר פלונית לדוגמה", `לשיעור של ${LRM}08:30 (שני) · שיעור א`, "נהג/ת לדוגמה", "סודר"],
+      ["ליל ראשון–שני", `${LRM}06:10`, "הסעה הלוך", "ד״ר פלונית לדוגמה", `לשיעור של ${LRM}08:30 (שני) · שיעור א`, "נהג/ת לדוגמה", "סודרה"],
       ["שני", `${LRM}06:30–12:00`, "צוות", "שם לדוגמה", "הערה לדוגמה", "", ""],
-      ["שני", `${LRM}09:45`, "הסעה חזרה", "ד״ר פלונית לדוגמה", `מהשיעור של ${LRM}08:30 · שיעור א`, "נהג/ת לדוגמה", "סודר"],
+      ["שני", `${LRM}09:45`, "הסעה חזרה", "ד״ר פלונית לדוגמה", `מהשיעור של ${LRM}08:30 · שיעור א`, "נהג/ת לדוגמה", "סודרה"],
     ]);
     const csv = toCsv(t);
     expect(csv).not.toContain("כתובת");
     expect(csv).not.toContain("000-0000000");
-    expect(csv).not.toContain("שיעור ג"); // the request still waiting
   });
 
-  it("with «כולל כתובות וטלפונים»: the pickup address on the way there, the driver's phone on both legs", () => {
+  it("«הסעות וצוות» with «כולל כתובות וטלפונים»: the pickup address on the way there, the driver's phone on both legs — once arranged", () => {
     const { w, details, rota } = setup();
     const t = transportStaffTable({ week: w, details, rota, personal: true });
-    expect(t.headers).toEqual(["יום", "שעה", "מה", "מי", "פרטים", "נהג/ת", "כתובת איסוף", "טלפון הנהג/ת", "סודר"]);
+    expect(t.headers).toEqual(["יום", "שעה", "מה", "מי", "פרטים", "נהג/ת", "כתובת איסוף", "טלפון הנהג/ת", "מצב"]);
     const legs = t.rows.filter((r) => r[3] === "ד״ר פלונית לדוגמה");
     expect(legs.map((r) => [r[6], r[7]])).toEqual([
       ["כתובת לדוגמה", `${LRM}000-0000000`],
       ["", `${LRM}000-0000000`],
     ]);
+    expect(t.rows.find((r) => r[3] === "אלמוני/ת לדוגמה")!.slice(5, 8)).toEqual(["", "כתובת לדוגמה", ""]); // requested: the address, no driver
     for (const r of t.rows) expect(r).toHaveLength(t.headers.length);
   });
 
-  it("no read yet: the staff alone; no rota yet: the transports alone", () => {
+  it("«הסעות וצוות»: no read yet: the staff alone; no rota yet: the transports alone", () => {
     const { w, details, rota } = setup();
     expect(transportStaffTable({ week: w, details: null, rota, personal: false }).rows.map((r) => r[2])).toEqual(["צוות", "צוות"]);
-    expect(transportStaffTable({ week: w, details, rota: null, personal: false }).rows.map((r) => r[2])).toEqual(["הסעה הלוך", "הסעה הלוך", "הסעה חזרה"]);
+    expect(transportStaffTable({ week: w, details, rota: null, personal: false }).rows.map((r) => r[2])).toEqual(["הסעה הלוך", "הסעה הלוך", "הסעה הלוך", "הסעה חזרה"]);
+  });
+
+  it("«לוח ההסעות» by day: every leg on the staff's clock with its state; the driver once arranged; the address and phone only when asked", () => {
+    const { w, details } = setup();
+    const t = transportScheduleByDay({ week: w, details, personal: false });
+    expect(t.name).toBe("לוח ההסעות לפי יום בדיקה");
+    expect(t.headers).toEqual(["יום", "שעה", "מה", "מרצה", "שיעור", "מצב", "נהג/ת"]);
+    expect(t.rows).toEqual([
+      ["ראשון", `${LRM}07:00`, "הסעה הלוך", "אלמוני/ת לדוגמה", `לשיעור של ${LRM}08:30 · שיעור ג`, "התבקשה", ""],
+      ["ראשון", `${LRM}15:00`, "הסעה הלוך", "פלוני לדוגמה", `לשיעור של ${LRM}16:00 · שיעור ב`, "התבקשה", ""],
+      ["ליל ראשון–שני", `${LRM}06:10`, "הסעה הלוך", "ד״ר פלונית לדוגמה", `לשיעור של ${LRM}08:30 (שני) · שיעור א`, "סודרה", "נהג/ת לדוגמה"],
+      ["שני", `${LRM}09:45`, "הסעה חזרה", "ד״ר פלונית לדוגמה", `מהשיעור של ${LRM}08:30 · שיעור א`, "סודרה", "נהג/ת לדוגמה"],
+    ]);
+    expect(toCsv(t)).not.toMatch(/כתובת|000-0000000/);
+    const full = transportScheduleByDay({ week: w, details, personal: true });
+    expect(full.headers).toEqual(["יום", "שעה", "מה", "מרצה", "שיעור", "מצב", "נהג/ת", "כתובת איסוף", "טלפון הנהג/ת"]);
+    expect(full.rows.map((r) => r.slice(7))).toEqual([
+      ["כתובת לדוגמה", ""], // requested: no driver, no phone
+      ["", ""],
+      ["כתובת לדוגמה", `${LRM}000-0000000`],
+      ["", `${LRM}000-0000000`], // the way back: no pickup address
+    ]);
+    for (const x of [t, full]) expect(x.widths).toHaveLength(x.headers.length);
+    expect(transportScheduleByDay({ week: w, details: null, personal: true }).rows).toEqual([]);
+  });
+
+  it("«לוח ההסעות» by driver: each driver's legs together, by name then time; the requested ones last under «טרם סודרה»", () => {
+    const { w, ride, details } = setup();
+    ride.transport_arranged = true; // a second driver
+    const two = details.map((d) => (d.lesson_id === ride.id ? { ...d, driver_name: "נהג/ת א לדוגמה", arranged: true, state: "arranged" as const } : d));
+    const t = transportScheduleByDriver({ week: w, details: two, personal: false });
+    expect(t.name).toBe("לוח ההסעות לפי נהג בדיקה");
+    expect(t.headers).toEqual(["נהג/ת", "יום", "שעה", "מה", "מרצה", "שיעור"]);
+    expect(t.rows.map((r) => r.slice(0, 4))).toEqual([
+      ["נהג/ת א לדוגמה", "ראשון", `${LRM}15:00`, "הסעה הלוך"],
+      ["נהג/ת לדוגמה", "ליל ראשון–שני", `${LRM}06:10`, "הסעה הלוך"],
+      ["נהג/ת לדוגמה", "שני", `${LRM}09:45`, "הסעה חזרה"],
+      [NOT_ARRANGED, "ראשון", `${LRM}07:00`, "הסעה הלוך"],
+    ]);
+    expect(NOT_ARRANGED).toBe("טרם סודרה");
+    expect(toCsv(t)).not.toMatch(/כתובת|000-0000000/);
+    const full = transportScheduleByDriver({ week: w, details: two, personal: true });
+    expect(full.headers).toEqual(["נהג/ת", "יום", "שעה", "מה", "מרצה", "שיעור", "כתובת איסוף", "טלפון הנהג/ת"]);
+    expect(full.rows.at(-1)!.slice(6)).toEqual(["כתובת לדוגמה", ""]);
+    expect(full.widths).toHaveLength(full.headers.length);
   });
 });

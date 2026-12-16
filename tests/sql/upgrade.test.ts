@@ -1,7 +1,7 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from eleven bases read from git history — v13 (PR #6), v14 (PR #8), v15
-// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19), v20 (PR #20), v21 (987334c, what production runs), v22 (f9e49f2) and v23 (abea5fc) — under both default-privilege regimes the
+// that, from twelve bases read from git history — v13 (PR #6), v14 (PR #8), v15
+// (PR #9), v16 (PR #11), v17 (PR #14), v18 (PR #15), v19 (PR #19), v20 (PR #20), v21 (987334c), v22 (f9e49f2), v23 (abea5fc) and v24 (eb03132) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
 // in every shape the conversion meets; v14's and v15's per slot) and מכריכה
@@ -30,7 +30,10 @@
 // what it writes after the first run — a cohort's staff numbers, a task given to a cohort. v24 moves v19–v23's items of the
 // shopping list (an item, bought, with its quantity, written by the old version) into a run «מוצ״ש» as its own lines, once,
 // and keeps what it writes after the first run — a meal's settings, a menu item, a run with a line and a mark — while the
-// second run moves nothing again. And the catalog — every table, column, constraint, index, trigger, policy,
+// second run moves nothing again. v25 makes the transports logistics' own, once: the old version's requests (a transport
+// alone — waiting, approved, arranged with a driver or without one, rejected — and a payment beside a transport, rejected
+// or approved and arranged) become «התבקשה» or «סודרה» with no approval of their own, a payment keeps its own, nothing
+// personal is lost, transport_details.arranged moves to the lesson and goes — and the second run changes none of it. And the catalog — every table, column, constraint, index, trigger, policy,
 // function body, privilege and the Realtime publication — is exactly a fresh
 // install's, so nothing a fresh database is tested for can differ on the owner's.
 import { execFileSync } from "node:child_process";
@@ -58,9 +61,48 @@ const BASES: Base[] = [
   { commit: "987334c", version: 21 }, // what production runs: the logistics areas' permissions
   { commit: "f9e49f2", version: 22 }, // «צוות לוגיסטיקה»
   { commit: "abea5fc", version: 23 }, // the cohorts' staff, lodging, Saturday night by cohort
+  { commit: "eb03132", version: 24 }, // meals, the caterer, shopping runs — what production runs before v25
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+/**
+ * v25: the old version's requests, each [key, amount, transport, approval, details (`arranged` as the old column, a driver
+ * or not)] — and what the run makes of each (MOVED_TO): [approval, transport, arranged, the approval's note kept]. A
+ * transport alone has no approval any more; a payment keeps its own; «סודרה» only where the old row was arranged WITH a driver.
+ */
+const MOVED: [string, number | null, string, string, { arranged: boolean; driver: boolean } | null][] = [
+  ["tPending", null, "round_trip", "pending", { arranged: false, driver: false }],
+  ["tApprovedArranged", null, "one_way", "approved", { arranged: true, driver: true }],
+  ["tArrangedNoDriver", null, "round_trip", "approved", { arranged: true, driver: false }],
+  ["tApprovedWithDriver", null, "round_trip", "approved", { arranged: false, driver: true }],
+  ["tRejected", null, "round_trip", "rejected", { arranged: false, driver: false }],
+  ["ptRejected", 300, "one_way", "rejected", { arranged: false, driver: false }],
+  ["ptApprovedArranged", 400, "round_trip", "approved", { arranged: true, driver: true }],
+  ["pPending", 250, "none", "pending", null],
+  ["pApproved", 200, "none", "approved", null],
+  // the review (M2): a request refused, arranged meanwhile with a driver — never «סודרה» (its driver would show on the
+  // escort's link); a pending one arranged stays «סודרה», as the rule is written
+  ["tRejectedArranged", null, "round_trip", "rejected", { arranged: true, driver: true }],
+  ["ptRejectedArranged", 350, "one_way", "rejected", { arranged: true, driver: true }],
+  ["tPendingArranged", null, "one_way", "pending", { arranged: true, driver: true }],
+  ["ptPendingArranged", 150, "round_trip", "pending", { arranged: true, driver: true }],
+];
+const MOVED_TO: Record<string, [string, string, boolean, boolean]> = {
+  tPending: ["none", "round_trip", false, false],
+  tApprovedArranged: ["none", "one_way", true, false],
+  tArrangedNoDriver: ["none", "round_trip", false, false],
+  tApprovedWithDriver: ["none", "round_trip", false, false],
+  tRejected: ["none", "round_trip", false, false],
+  ptRejected: ["rejected", "one_way", false, true],
+  ptApprovedArranged: ["approved", "round_trip", true, true],
+  pPending: ["pending", "none", false, false],
+  pApproved: ["approved", "none", false, true],
+  tRejectedArranged: ["none", "round_trip", false, false],
+  ptRejectedArranged: ["rejected", "one_way", false, true],
+  tPendingArranged: ["none", "one_way", true, false],
+  ptPendingArranged: ["pending", "round_trip", true, false],
+};
 
 /** «תורנויות» (v16; v20's two tables): every table, empty after the run but for what the test wrote. */
 const ROTA_TABLES = [
@@ -136,6 +178,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
   let adminId: number;
   let kkToken: string;
   let kkWindow: unknown;
+  /** v25: the edition of the old version's requests, and each lesson by its MOVED key. */
+  const moved: Record<string, number> = {};
   const notices: string[][] = [[], []]; // what each of the two runs said
 
   /** As the global admin, in one committed transaction. */
@@ -247,9 +291,32 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       // v19's flag: a cohort that did not help — v20 gives it no duty (and it has no groups)
       await db.query("insert into public.rota_cohorts (edition_id, letter, name, helps_rota) values ($1, 'נ', 'מכינה שלא עוזרת', false)", [ed]);
     }
-    if (version >= 19) {
+    if (version >= 19 && version < 24) {
       // v19–v23's shopping list: an item, bought, with its quantity — v24 moves it into a run «מוצ״ש» as its own line
       await db.query("insert into public.rota_prep_tasks (edition_id, text, kind, qty, done, sort) values ($1, 'פריט לבדיקה', 'item', '3 (לבדיקה)', true, 7)", [ed]);
+    }
+    if (version === 24) {
+      // v24 itself holds that item already moved: the run «מוצ״ש» and its line (the guard refuses an item since)
+      const run = Number((await db.query("insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'מוצ״ש', -1, 1260) returning id", [ed])).rows[0].id);
+      await db.query("insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, bought) values ($1, $2, 'line', 'פריט לבדיקה', '3 (לבדיקה)', true)", [ed, run]);
+    }
+    // v25: the old version's requests, in an edition of their own (so the week above keeps its one lesson) — every shape
+    // a payment and a transport asked together could take, the details with `arranged` as the old column kept it
+    moved.edition = Number((await db.query("insert into public.editions (label, kind) values ('מחזור להעברה', 'real') returning id")).rows[0].id);
+    const movedRoom = Number((await db.query("insert into public.rooms (edition_id, name, is_default) values ($1, 'בית מדרש', true) returning id", [moved.edition])).rows[0].id);
+    for (const [i, [key, amount, transport, approval, details]] of MOVED.entries()) {
+      const id = Number((await db.query(
+        `insert into public.lessons (edition_id, state, day, start_min, end_min, room_id, pay_amount, transport, approval, approval_note, approved_at)
+         values ($1, 'closed', $2, $3, $3 + 90, $4, $5, $6, $7, case when $7 in ('approved', 'rejected') then 'הערה לבדיקה' end, case when $7 in ('approved', 'rejected') then now() end)
+         returning id`,
+        [moved.edition, i % 5, 510 + 90 * Math.floor(i / 5), movedRoom, amount, transport, approval],
+      )).rows[0].id);
+      moved[key] = id;
+      if (details) {
+        await db.query("insert into public.transport_details (lesson_id, pickup_address, driver_name, driver_phone, arranged) values ($1, 'כתובת לבדיקה', $2, $3, $4)", [
+          id, details.driver ? "נהג/ת לבדיקה" : null, details.driver ? "555 0100 81" : null, details.arranged,
+        ]);
+      }
     }
     for (const [i, run] of notices.entries()) {
       const heard = (n: { message?: string }) => run.push(n.message ?? "");
@@ -302,8 +369,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v24, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(24);
+  it("is v25, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -422,14 +489,15 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     )).rows).toEqual([{ day: 1, email: "content@example.org", seen_at: "2027-02-01T08:00:00Z" }]);
     expect((await db.query("select detail from public.activity where kind = 'day_owners'")).rows).toHaveLength(1);
     // the old row's words as they were; the minutes written after the first run still there
-    expect((await db.query("select pickup_address, pickup_time, driver_name, driver_phone, arranged, pickup_min from public.transport_details")).rows).toEqual([
-      { pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: "נהג/ת לדוגמה", driver_phone: null, arranged: false, pickup_min: 435 },
+    expect((await db.query("select t.pickup_address, t.pickup_time, t.driver_name, t.driver_phone, t.pickup_min from public.transport_details t join public.lessons l on l.id = t.lesson_id where l.edition_id = $1", [ed])).rows).toEqual([
+      { pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: "נהג/ת לדוגמה", driver_phone: null, pickup_min: 435 },
     ]);
-    // the new commands are there, each once
+    // the new commands are there, each once — and v25 dropped set_transport_details
     const count = async (fn: string) => (await db.query("select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [fn])).rows[0].n;
-    for (const fn of ["set_day_owners", "mark_day_seen", "set_availability_ranges", "set_transport_request", "set_transport_driver", "set_transport_details", "set_slot_availability", "decide_payments", "get_transports_for"]) {
+    for (const fn of ["set_day_owners", "mark_day_seen", "set_availability_ranges", "set_transport_request", "set_transport_driver", "set_payment", "set_slot_availability", "decide_payments", "get_transports_for"]) {
       expect(await count(fn), fn).toBe(1);
     }
+    expect(await count("set_transport_details")).toBe(0);
   });
 
   it("adds v19's own: the old rows' new columns at their defaults, pptx in the bucket's list — and a second run keeps what v19 wrote", async () => {
@@ -654,11 +722,49 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     expect((await db.query("select display_name, fallen_id from public.source_files")).rows).toEqual([{ display_name: "שער.pdf", fallen_id: null }]);
     expect((await db.query("select purged_at from public.editions where id = $1", [ed])).rows).toEqual([{ purged_at: null }]);
     expect((await db.query("select active from public.members where email = 'content@example.org'")).rows).toEqual([{ active: true }]);
-    expect((await db.query("select pickup_address, driver_name from public.transport_details")).rows).toEqual([{ pickup_address: "כתובת לדוגמה", driver_name: "נהג/ת לדוגמה" }]);
+    expect((await db.query("select t.pickup_address, t.driver_name from public.transport_details t join public.lessons l on l.id = t.lesson_id where l.edition_id = $1", [ed])).rows).toEqual([{ pickup_address: "כתובת לדוגמה", driver_name: "נהג/ת לדוגמה" }]);
     // start_edition keeps its one signature
     expect((await db.query("select pg_get_function_identity_arguments(p.oid) as a from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'start_edition'")).rows).toEqual([
       { a: "p_label text, p_start_date date, p_first_day_from integer, p_room text, p_deactivate_team boolean" },
     ]);
+  });
+
+  it("v25: makes the old requests' transports logistics' own, once — «התבקשה» or «סודרה» (arranged with a driver), no approval of a transport alone, a payment's own kept — nothing personal lost, the second run changing nothing", async () => {
+    const rows = (await db.query(
+      `select l.id, l.approval, l.approval_note is not null as noted, l.transport, l.transport_arranged as arranged, l.version,
+              t.pickup_address, t.driver_name
+         from public.lessons l left join public.transport_details t on t.lesson_id = l.id where l.edition_id = $1`,
+      [moved.edition],
+    )).rows;
+    const by = new Map(rows.map((r) => [Number(r.id), r]));
+    for (const [key, amount, , approvalBefore, details] of MOVED) {
+      const r = by.get(moved[key])!;
+      const [approval, transport, arranged, noted] = MOVED_TO[key];
+      expect({ approval: r.approval, transport: r.transport, arranged: r.arranged, noted: r.noted }, key).toEqual({ approval, transport, arranged, noted });
+      // every word of the old row kept — the address, the driver (a driver left on a requested one too)
+      expect(r.pickup_address, key).toBe(details ? "כתובת לבדיקה" : null);
+      expect(r.driver_name, key).toBe(details?.driver ? "נהג/ת לבדיקה" : null);
+      // a version per change, once: the second run moved nothing again
+      const changes = (arranged ? 1 : 0) + (amount == null && approvalBefore !== "none" ? 1 : 0);
+      expect(r.version, key).toBe(1 + changes);
+    }
+    // the column moved and went; the lessons' check holds every row
+    expect((await db.query("select count(*)::int as n from information_schema.columns where table_schema = 'public' and table_name = 'transport_details' and column_name = 'arranged'")).rows[0].n).toBe(0);
+    expect((await db.query("select count(*)::int as n from public.lessons where transport_arranged and transport = 'none'")).rows[0].n).toBe(0);
+    // and logistics of that edition read every transport asked, whatever its payment's approval
+    await db.query("begin");
+    try {
+      await db.query("insert into public.members (email, display_name, role, edition_id) values ('moved.logistics@example.org', 'לוגיסטיקה לבדיקה', 'logistics', $1)", [moved.edition]);
+      await db.query("set local role authenticated");
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", email: "moved.logistics@example.org", app_metadata: { provider: "google" } })]);
+      const list = (await db.query("select public.get_transports_for($1) as t", [moved.edition])).rows[0].t as { lesson_id: number; state: string }[];
+      const asked = MOVED.filter(([, , transport]) => transport !== "none").map(([key]) => [moved[key], MOVED_TO[key][2] ? "arranged" : "requested"]);
+      const order = (a: (string | number)[], b: (string | number)[]) => Number(a[0]) - Number(b[0]);
+      expect(list.map((x) => [Number(x.lesson_id), x.state]).sort(order)).toEqual(asked.sort(order));
+    } finally {
+      await db.query("rollback");
+      await db.query("reset role");
+    }
   });
 
   it("ends with exactly a fresh install's catalog: tables, constraints, policies, functions, privileges, Realtime", async () => {

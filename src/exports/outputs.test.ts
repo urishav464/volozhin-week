@@ -31,8 +31,8 @@ function week() {
   am.owner_member_id = 2;
   const ac = addApproach(w, cand);
   const escort = addTrainee(w, "מלווה לדוגמה", "f");
-  const a = closeWith(w, addLesson(w, 0, 510, 600, { title: "שיעור א", category_id: 1, teach_min: 75, sources_kind: "sheet", print_when: "before", pay_amount: 1500, transport: "round_trip", approval: "approved", paid_at: "2026-11-12T10:00:00Z", confirm_sent_at: "2026-11-10T22:30:00Z", confirm_sent_by: 2, escort_roster_id: escort.id }), f);
-  const b = closeWith(w, addLesson(w, 0, 960, 1050, { title: "שיעור ב", category_id: 2, room_id: 2, sources_kind: "presentation", approval: "pending", transport: "one_way", needs_reconfirm: true, confirm_sent_at: "2026-11-09T10:00:00Z", confirm_sent_by: 1, self_intro: true, escort_note: "הערה לדוגמה" }), m);
+  const a = closeWith(w, addLesson(w, 0, 510, 600, { title: "שיעור א", category_id: 1, teach_min: 75, sources_kind: "sheet", print_when: "before", pay_amount: 1500, transport: "round_trip", transport_arranged: true, approval: "approved", paid_at: "2026-11-12T10:00:00Z", confirm_sent_at: "2026-11-10T22:30:00Z", confirm_sent_by: 2, escort_roster_id: escort.id }), f);
+  const b = closeWith(w, addLesson(w, 0, 960, 1050, { title: "שיעור ב", category_id: 2, room_id: 2, sources_kind: "presentation", transport: "one_way", needs_reconfirm: true, confirm_sent_at: "2026-11-09T10:00:00Z", confirm_sent_by: 1, self_intro: true, escort_note: "הערה לדוגמה" }), m);
   const c = addLesson(w, 0, 960, 1050, { parallel_reason: "דוגמה" });
   pitch(w, c, ac);
   const memorial = addLesson(w, 0, 780, 795, { kind: "memorial", title: "זמן זיכרון" });
@@ -47,10 +47,10 @@ describe("the tracking table", () => {
     expect(rows.map((r) => r.lesson.id)).toEqual([a.id, memorial.id, c.id, b.id, night.id]); // 16:00: room 1 (the draft) before room 2
     const [ra, rm, rc, rb, rn] = rows;
     expect([ra.speaker, whenCell(ra), ra.title, ra.category, ra.sources, ra.payment, ra.escort, ra.confirmed]).toEqual([
-      "ד״ר פלונית לדוגמה", `ראשון ${LRM}08:30–09:45`, "שיעור א", "תנ\"ך", "דף מקורות · להדפיס מראש", "1,500 ₪ · הלוך ושוב · אושר · שולם", "מלווה לדוגמה", "חניך/ה לדוגמה · 11.11.2026",
+      "ד״ר פלונית לדוגמה", `ראשון ${LRM}08:30–09:45`, "שיעור א", "תנ\"ך", "דף מקורות · להדפיס מראש", "1,500 ₪ · אושר · שולם · הלוך ושוב · סודרה", "מלווה לדוגמה", "חניך/ה לדוגמה · 11.11.2026",
     ]);
-    // a request waiting, the speaker to be told again, self-introduction
-    expect([rb.payment, rb.confirmed, rb.escort, rb.sources]).toEqual(["בלי תשלום · הלוך · ממתין לאישור", "לעדכן (השיעור השתנה אחרי ההודעה)", "הצגה עצמית", "מצגת"]);
+    // a transport asked, not yet arranged (v25: no approval), the speaker to be told again, self-introduction
+    expect([rb.payment, rb.confirmed, rb.escort, rb.sources]).toEqual(["בלי תשלום · הלוך · התבקשה", "לעדכן (השיעור השתנה אחרי ההודעה)", "הצגה עצמית", "מצגת"]);
     expect([rc.speaker, rc.title, rc.payment]).toEqual(["טרם נסגר · מועמדים: מועמדת לדוגמה", "TBD", ""]);
     expect([rm.speaker, rm.title, rm.confirmed]).toEqual(["", "זמן זיכרון", ""]);
     expect([rn.dayLabel, rn.time, rn.confirmed, rn.escort, rn.payment]).toEqual(["ליל שני–שלישי", "00:30–01:45", "לעדכן", "חסר/ה", "לא התבקשו"]);
@@ -59,7 +59,7 @@ describe("the tracking table", () => {
   it("an imported archive lesson's amount is last year's record — never «לא התבקשו» beside an amount", () => {
     const { w, night } = week();
     night.pay_amount = 300; // the import writes an amount and leaves the approval 'none'
-    expect(trackingRows(w).find((r) => r.lesson.id === night.id)!.payment).toBe("300 ₪ · בלי הסעה · מגיליון המעקב של אשתקד");
+    expect(trackingRows(w).find((r) => r.lesson.id === night.id)!.payment).toBe("300 ₪ · מגיליון המעקב של אשתקד · בלי הסעה");
   });
 
   it("tints rows with last year's colours: sources received, a presentation, a memorial slot, not closed", () => {
@@ -73,7 +73,9 @@ describe("the tracking table", () => {
     const rows = trackingRows(w);
     expect(filterTracking(rows, { day: 1, stage: null, mine: null }).map((r) => r.lesson.id)).toEqual([night.id]);
     expect(filterTracking(rows, { day: null, stage: "draft", mine: null }).map((r) => r.lesson.id)).toEqual([c.id]);
-    expect(filterTracking(rows, { day: null, stage: "payment", mine: null }).map((r) => r.lesson.id)).toEqual([b.id]);
+    // the review (M3): b's transport not yet arranged holds none of its handler's steps — the speaker to tell again
+    expect(filterTracking(rows, { day: null, stage: "payment", mine: null }).map((r) => r.lesson.id)).toEqual([]);
+    expect(filterTracking(rows, { day: null, stage: "reconfirm", mine: null }).map((r) => r.lesson.id)).toEqual([b.id]);
     expect(filterTracking(rows, { day: null, stage: "send", mine: null }).map((r) => r.lesson.id)).toEqual([night.id]);
     expect(filterTracking(rows, { day: null, stage: "ready", mine: null }).map((r) => r.lesson.id)).toEqual([a.id]);
     // member 2 handles the male speaker's lesson; member 1 the others and pitched the candidate
@@ -148,7 +150,7 @@ describe("the escorts' list", () => {
     expect(mine.load).toBe("היא מלווה 2 שיעורים");
     const lb = mine.lessons.find((x) => x.lesson.id === b.id)!;
     expect([lb.intro, lb.introDetail]).toEqual(["הצגה עצמית", "המרצה מציג את עצמו"]);
-    expect(lb.notes).toEqual(["ניסוח לדוגמה לכל שיעור", "ניסוח לדוגמה להצגה עצמית", "הערה לדוגמה"]); // the request waits: no transport phrase
+    expect(lb.notes).toEqual(["ניסוח לדוגמה לכל שיעור", "ניסוח לדוגמה להצגה עצמית", "ניסוח לדוגמה להסעה", "הערה לדוגמה"]); // v25: a transport asked is a transport
   });
 
   it("counts as «עוד בלי מלווה» exactly the lessons the tracking table marks «חסר/ה»", () => {

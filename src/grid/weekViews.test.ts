@@ -23,12 +23,12 @@ const speaker = (id: number): Speaker => ({
 
 const lesson = (id: number, day: Day, start: number, extra: Partial<Lesson> = {}): Lesson => ({
   id, kind: "lesson", state: "closed", day, start_min: start, end_min: start + 90, room_id: 1, title: `שיעור לדוגמה ${id}`, category_id: null, audience: null,
-  teach_min: null, parallel_reason: null, ...LESSON_STAGE_DEFAULTS, transport: "one_way", approval: "approved", version: 1, updated_by: null, ...extra,
+  teach_min: null, parallel_reason: null, ...LESSON_STAGE_DEFAULTS, transport: "one_way", version: 1, updated_by: null, ...extra,
 });
 
 /** As get_transports_for returns a row — with the address and the driver's phone it holds for whom may read them. */
 const transport = (lesson_id: number, extra: Partial<LessonTransport> = {}): LessonTransport => ({
-  lesson_id, pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: "טלפון לדוגמה", arranged: false, approval: "approved", pickup_min: null, ...extra,
+  lesson_id, pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: "טלפון לדוגמה", arranged: false, state: "requested", pickup_min: null, ...extra,
 });
 
 type TransportWeek = Pick<Week, "lessons" | "lessonSpeakers" | "speakers" | "approaches" | "team" | "edition">;
@@ -125,20 +125,19 @@ describe("«משמרות צוות»: who is on in each shift, with their own hou
 });
 
 describe("«הסעות»: the transports per shift", () => {
-  const sunday = lesson(1, 0, 510); // pickup 07:15 — approved and arranged
-  const monday = lesson(2, 1, 510, { transport: "round_trip", approval: "pending" }); // pickup 06:10 — before 06:30
+  const sunday = lesson(1, 0, 510, { transport_arranged: true }); // pickup 07:15 — arranged
+  const monday = lesson(2, 1, 510, { transport: "round_trip" }); // pickup 06:10 — before 06:30
   const sundayEarly = lesson(3, 0, 600); // pickup 06:00 on Sunday — no night before it in the week
   const unknown = lesson(4, 2, 870); // no pickup time
   const across = lesson(5, 3, 900); // pickup 14:00, the lesson at 15:00: the pickup's shift, the morning
-  const none = [
-    lesson(6, 2, 510, { transport: "none" }),
-    lesson(7, 2, 600, { approval: "rejected" }),
-    lesson(8, 2, 690, { state: "draft" }),
-  ];
-  const week = weekOf([sunday, monday, sundayEarly, unknown, across, ...none]);
+  // v25: a rejected payment is the payment's — its transport stays on the board, asked
+  const payRejected = lesson(7, 2, 600, { pay_amount: 500, approval: "rejected" });
+  const none = [lesson(6, 2, 510, { transport: "none" }), lesson(8, 2, 690, { state: "draft" })];
+  const week = weekOf([sunday, monday, sundayEarly, unknown, across, payRejected, ...none]);
   const details = [
-    transport(1, { pickup_time: "07:15", pickup_min: 435, driver_name: "נהג/ת לדוגמה", arranged: true }),
-    transport(2, { pickup_time: "06:10", pickup_min: 370, approval: "pending" }),
+    transport(1, { pickup_time: "07:15", pickup_min: 435, driver_name: "נהג/ת לדוגמה", arranged: true, state: "arranged" }),
+    transport(2, { pickup_time: "06:10", pickup_min: 370, driver_name: "שם שנשאר לדוגמה" }), // a name left on a requested row: no driver
+    transport(7, { pickup_time: "08:00", pickup_min: 480 }),
     transport(3, { pickup_time: "06:00", pickup_min: 360 }),
     transport(4, { pickup_time: "אחרי השיעור" }),
     transport(5, { pickup_time: "14:00", pickup_min: 840 }),
@@ -152,7 +151,7 @@ describe("«הסעות»: the transports per shift", () => {
     expect(cells[0][0].transports[1]).toMatchObject({ min: 435, at: 435, lessonDay: 0, state: "arranged", driver: "נהג/ת לדוגמה", text: `הסעה ${LRM}07:15 · מרצה לדוגמה 1` });
     // Monday's 06:10 is Sunday's night on the staff's clock
     expect(at(0, 2)).toEqual(["2:pickup"]);
-    expect(cells[0][2].transports[0]).toMatchObject({ min: 370, at: 1810, lessonDay: 1, state: "pending", driver: null, text: `הסעה ${LRM}06:10 · מרצה לדוגמה 2` });
+    expect(cells[0][2].transports[0]).toMatchObject({ min: 370, at: 1810, lessonDay: 1, state: "requested", driver: null, text: `הסעה ${LRM}06:10 · מרצה לדוגמה 2` });
     // Sunday's 06:00 has no night before it in the week: Sunday's morning, at 06:30
     expect(cells[0][0].transports[0]).toMatchObject({ lessonId: 3, min: 360, at: 390, lessonDay: 0, text: `הסעה ${LRM}06:00 · מרצה לדוגמה 3` });
     // a 14:00 pickup for a 15:00 lesson: the morning (to 14:30), where its time is
@@ -162,29 +161,30 @@ describe("«הסעות»: the transports per shift", () => {
 
   it("a round trip's way back at the teaching's end (start + 75), in that shift — no length, no invented time", () => {
     expect(at(1, 0)).toEqual(["2:return"]);
-    expect(cells[1][0].transports[0]).toMatchObject({ leg: "return", min: 585, at: 585, state: "pending", text: `חזרה ${LRM}09:45 · מרצה לדוגמה 2` });
+    expect(cells[1][0].transports[0]).toMatchObject({ leg: "return", min: 585, at: 585, state: "requested", text: `חזרה ${LRM}09:45 · מרצה לדוגמה 2` });
     // one way: no way back anywhere
     expect(cells.flat().flatMap((c) => c.transports).filter((t) => t.leg === "return").map((t) => t.lessonId)).toEqual([2]);
   });
 
-  it("no pickup time: at the lesson's start, said TBD; only the board's lessons — closed, asked for, pending or approved", () => {
+  it("no pickup time: at the lesson's start, said TBD; only the board's lessons — closed and asked for, whatever the payment", () => {
     expect(at(2, 1)).toEqual(["4:pickup"]);
-    expect(cells[2][1].transports[0]).toMatchObject({ min: null, at: 870, state: "approved", text: "הסעה TBD · מרצה לדוגמה 4" });
-    expect(cells.flat().flatMap((c) => c.transports.map((t) => t.lessonId))).not.toContain(6);
-    for (const id of [6, 7, 8]) expect(cells.flat().some((c) => c.transports.some((t) => t.lessonId === id))).toBe(false);
+    expect(cells[2][1].transports[0]).toMatchObject({ min: null, at: 870, state: "requested", text: "הסעה TBD · מרצה לדוגמה 4" });
+    expect(at(2, 0)).toEqual(["7:pickup"]); // its payment rejected: the transport stands
+    expect(cells[2][0].transports[0]).toMatchObject({ state: "requested", driver: null });
+    for (const id of [6, 8]) expect(cells.flat().some((c) => c.transports.some((t) => t.lessonId === id))).toBe(false);
   });
 
   it("the states in words, and a shift in words", () => {
-    expect(TRANSPORT_STATE_LABEL).toEqual({ pending: "ממתינה", approved: "אושרה", arranged: "סודרה" });
-    expect(transportShiftText(cells[0][0])).toBe(`הסעה ${LRM}06:00 · מרצה לדוגמה 3 (אושרה) · הסעה ${LRM}07:15 · מרצה לדוגמה 1 (סודרה)`);
+    expect(TRANSPORT_STATE_LABEL).toEqual({ requested: "התבקשה", arranged: "סודרה" });
+    expect(transportShiftText(cells[0][0])).toBe(`הסעה ${LRM}06:00 · מרצה לדוגמה 3 (התבקשה) · הסעה ${LRM}07:15 · מרצה לדוגמה 1 (סודרה)`);
     expect(transportShiftText(cells[4][0])).toBe("אין הסעות");
     expect(transportText({ leg: "pickup", min: 1470, speaker: "" })).toBe(`הסעה ${LRM}00:30 · TBD`);
   });
 
   it("a read that came back empty for a lesson still places it (the board's lane): TBD at its start, its state from the lesson", () => {
-    const c = transportCells(weekOf([lesson(9, 1, 600, { approval: "pending" })]), []);
+    const c = transportCells(weekOf([lesson(9, 1, 600, { transport_arranged: true })]), []);
     expect(c[1][0].transports).toEqual([
-      { lessonId: 9, leg: "pickup", min: null, at: 600, lessonDay: 1, start: 600, speaker: "מרצה לדוגמה 9", title: "שיעור לדוגמה 9", state: "pending", driver: null, text: "הסעה TBD · מרצה לדוגמה 9" },
+      { lessonId: 9, leg: "pickup", min: null, at: 600, lessonDay: 1, start: 600, speaker: "מרצה לדוגמה 9", title: "שיעור לדוגמה 9", state: "arranged", driver: null, text: "הסעה TBD · מרצה לדוגמה 9" },
     ]);
   });
 });
@@ -215,7 +215,7 @@ describe("no address and no phone in any cell", () => {
   };
 
   it("the three kinds' cells have no field for one, and none of the reads' addresses or phones reaches them", () => {
-    const l = lesson(1, 0, 510, { transport: "round_trip" });
+    const l = lesson(1, 0, 510, { transport: "round_trip", transport_arranged: true });
     const week = weekOf([l]);
     const all = [
       dutyCells(EDITION, rota()),

@@ -1,7 +1,8 @@
-// The transport board's lanes («לוגיסטיקה ← הסעות», the reset, phase 3) — pure, from a loaded Week, ONE transports read
-// (cmds.transports(): pending and approved, each with its pickup_min) and the edition's staff shifts (port.rota.load).
-// One day at a time, on the grid's clock (06:30 → 06:30 the next morning, AXIS):
-//   a transport lane per closed lesson that asked for one and waits for the decision or was approved — its outbound leg
+// The transport board's lanes («לוגיסטיקה ← מרצים ← הסעות», the reset, phase 3; v25 logistics' own board) — pure, from a
+// loaded Week, ONE transports read (cmds.transports(): every transport asked, each with its pickup_min) and the edition's
+// staff shifts (port.rota.load). One day at a time, on the grid's clock (06:30 → 06:30 the next morning, AXIS):
+//   a transport lane per closed lesson that asks for one (v25: «התבקשה» or «סודרה», the lesson's own state — no
+//   approval step), listed by its pickup time (the lesson's start when none is known) — its outbound leg
 //   a bar from the pickup to the lesson's start (a pickup before 06:30 drawn from the axis' edge, `clamped`, its true
 //   time said in the text), or a bar-less marker at the start when the pickup time is not known (no time typed: boardPickupMin) — and,
 //   for «הלוך ושוב», the return as a marker at the END OF THE TEACHING (app.teach_end: start + teachMinutes — what the
@@ -11,7 +12,7 @@
 //   whoever finds a driver sees who is on duty; and (v19) beside them the cohorts whose staff can drive («הצוות שלה
 //   יכול להסיע», canDrive), those on campus that day first — names only. No phone: shifts and cohorts have none, and a
 //   lane carries none but what the read returned for whom it may show it.
-// v20 — the driver's two suggestion lists for an approved transport (driverSuggestions; the owner's «הצעה: נהג/ת
+// v20 — the driver's two suggestion lists for a transport (driverSuggestions; the owner's «הצעה: נהג/ת
 // מהמשמרת»): «במשמרת בשעת האיסוף», the staff whose hours overlap the trip [pickup, the lesson's start] — a pickup before
 // 06:30 against the night of the day before, as the staff's clock has it (onStaffClock) — and «אחריות של מכינה», the
 // cohorts whose staff can drive and that are on campus in the pickup's shift. A pick only FILLS the form's fields (the
@@ -22,9 +23,10 @@ import type { RotaCohort, RotaData, RotaStaffShift } from "../../data/rota";
 import { STAGE_LIMITS } from "../../data/stageRules";
 import { lessonHandler } from "../../domain/handler";
 import { teachMinutes } from "../../domain/message";
-import { typedPickupMin } from "../../domain/pickup";
+import { pickupInput, pickupMin, typedPickupMin } from "../../domain/pickup";
 import { byCohortOrder, canDrive, presentAt } from "../../domain/rota";
 import { DAY_END, DAY_START, type Day, DAYS, fmt } from "../../domain/time";
+import { transportState } from "../../domain/stages";
 import type { Lesson, TransportDetails, Week } from "../../domain/types";
 import { speakersOf } from "../../exports/logistics";
 import { shiftAt, staffInOrder, staffWho } from "../../exports/rota";
@@ -34,8 +36,8 @@ import { todayColumn } from "../../offline/view";
 /** The board's time axis: the grid's day, fixed — 06:30 to 06:30 the next morning. */
 export const AXIS = { start: DAY_START, end: DAY_END } as const;
 
-/** Where a transport stands on the board: waits for the decision, approved, approved and arranged («סודר»). */
-export type BoardState = "pending" | "approved" | "arranged";
+/** Where a transport stands on the board (v25): «התבקשה» — logistics' to arrange — or «סודרה» (a driver and a time). */
+export type BoardState = "requested" | "arranged";
 
 /** The outbound leg: a bar from the pickup to the lesson's start, or a marker (`known` false: no pickup time). */
 export type Outbound = { kind: "bar"; from: number; to: number; clamped: boolean } | { kind: "marker"; at: number; known: boolean };
@@ -87,16 +89,14 @@ export function teachEndOf(l: Pick<Lesson, "start_min" | "end_min" | "teach_min"
   return l.start_min + teachMinutes(l, lessonMinutes);
 }
 
-/** A lesson the board shows: closed, a lesson (not a memorial slot), a transport asked for, pending or approved. */
+/** A lesson the board shows: closed, a lesson (not a memorial slot), a transport asked for (v25: whatever its payment). */
 export function onBoard(l: Lesson): boolean {
-  return l.state === "closed" && l.kind === "lesson" && l.transport !== "none" && (l.approval === "pending" || l.approval === "approved");
+  return l.state === "closed" && l.kind === "lesson" && l.transport !== "none";
 }
 
-const byStart = (a: Pick<Lesson, "start_min" | "id">, b: Pick<Lesson, "start_min" | "id">) => a.start_min - b.start_min || a.id - b.id;
-
-function stateOf(l: Lesson, d: LessonTransport | null): BoardState {
-  if (l.approval === "pending") return "pending";
-  return d?.arranged ? "arranged" : "approved";
+/** v25: the lesson's own state — the Week says it, whatever the transports read answered. */
+function stateOf(l: Lesson): BoardState {
+  return transportState(l) === "arranged" ? "arranged" : "requested";
 }
 
 /**
@@ -115,7 +115,7 @@ function laneOf(week: BoardWeek, l: Lesson, details: Map<number, LessonTransport
   const teachEnd = teachEndOf(l, week.edition.settings?.lesson_minutes);
   return {
     lesson: l,
-    state: stateOf(l, d),
+    state: stateOf(l),
     roundTrip: l.transport === "round_trip",
     speaker: speakersOf(week, l.id),
     title: l.title ?? "TBD",
@@ -138,8 +138,9 @@ export function driveCohorts(rota: Pick<RotaData, "cohorts" | "presence"> | null
 }
 
 /**
- * One day of the board: its transport lanes by start (then id), its staff shifts by start (then id), and the cohorts
- * whose staff can drive (driveCohorts).
+ * One day of the board: its transport lanes by pickup time (v25 — the outbound leg's minute; the lesson's start when no
+ * pickup time is known; then the start, then id), its staff shifts by start (then id), and the cohorts whose staff can
+ * drive (driveCohorts).
  */
 export function transportLanes(
   week: BoardWeek,
@@ -153,8 +154,8 @@ export function transportLanes(
     day,
     transports: week.lessons
       .filter((l) => l.day === day && onBoard(l))
-      .sort(byStart)
-      .map((l) => laneOf(week, l, details)),
+      .map((l) => laneOf(week, l, details))
+      .sort((a, b) => laneAt(a) - laneAt(b) || a.lesson.start_min - b.lesson.start_min || a.lesson.id - b.lesson.id),
     shifts: (rota?.staff ?? [])
       .filter((s) => s.day === day)
       .sort((a, b) => a.start_min - b.start_min || a.id - b.id)
@@ -163,12 +164,16 @@ export function transportLanes(
   };
 }
 
-/** The board's counts, the whole week: waiting for the decision, approved (arranged among them), arranged. */
-export function boardCounts(week: Pick<Week, "lessons">, transports: readonly LessonTransport[] | null): { pending: number; approved: number; arranged: number } {
-  const arranged = new Set((transports ?? []).filter((t) => t.arranged).map((t) => t.lesson_id));
+/** Where a lane sits in its day's list: the pickup's minute, else the lesson's start. */
+function laneAt(t: TransportLane): number {
+  return boardPickupMin(t.lesson.start_min, t.details) ?? t.lesson.start_min;
+}
+
+/** The board's counts, the whole week (v25: from the Week alone — the state is the lesson's): requested, arranged. */
+export function boardCounts(week: Pick<Week, "lessons">): { requested: number; arranged: number } {
   const lessons = week.lessons.filter(onBoard);
-  const approved = lessons.filter((l) => l.approval === "approved");
-  return { pending: lessons.length - approved.length, approved: approved.length, arranged: approved.filter((l) => arranged.has(l.id)).length };
+  const arranged = lessons.filter((l) => l.transport_arranged).length;
+  return { requested: lessons.length - arranged, arranged };
 }
 
 /** How many transport lanes a day has (the day tabs' counts). */
@@ -220,22 +225,47 @@ export function pickupText(t: Pick<TransportLane, "details" | "lesson">): { time
   return { time: null, early: false, words: t.details?.pickup_time?.trim() || null };
 }
 
+/** What the arrangement form starts from, and measures «what changed» against: the row as the read gave it. */
+export type ArrangeBase = Pick<TransportDetails, "driver_name" | "driver_phone" | "pickup_time" | "arranged"> & {
+  pickup_min: number | null;
+  /** The review (L3): the address and the kind, logistics' to fix too (absent: the form does not offer them). */
+  pickup_address?: string | null;
+  transport?: "one_way" | "round_trip";
+};
+
 /**
- * The driver form's patch for set_transport_driver: only the keys that differ from what was loaded — a name or a phone
- * trimmed, empty → null (as the database keeps it), «סודר» as ticked. Nothing changed → {} (nothing is sent).
+ * v25 — the arrangement form's patch for set_transport_driver: «סידור ההסעה» (a driver's name and a time — the pickup
+ * time typed «HH:MM», its minute on the lesson's grid day) → «סודרה». On a row not yet arranged: arranged true, the name,
+ * the phone when one is typed, and the time always (its minute written even when the request typed the same time, so an
+ * old row with no minute is whole); on an arranged row: only what differs (a name or a phone trimmed, empty → null).
+ * Nothing changed → {}. A missing name or time is the form's own problem (`missing`) — never sent.
  */
-export function driverPatch(
-  loaded: Pick<TransportDetails, "driver_name" | "driver_phone" | "arranged">,
-  draft: { name: string; phone: string; arranged: boolean },
-): TransportDriverPatch {
+export function arrangePatch(
+  loaded: ArrangeBase,
+  draft: { name: string; phone: string; time: string; address?: string; kind?: "one_way" | "round_trip" },
+  lessonStart: number,
+): { patch: TransportDriverPatch; missing: "name" | "time" | null } {
   const text = (v: string) => v.trim() || null;
-  const p: TransportDriverPatch = {};
   const name = text(draft.name);
   const phone = text(draft.phone);
+  const min = draft.time ? pickupMin(draft.time, lessonStart) : null;
+  if (name == null) return { patch: {}, missing: "name" };
+  if (min == null) return { patch: {}, missing: "time" };
+  const p: TransportDriverPatch = {};
   if (name !== (loaded.driver_name ?? null)) p.driver_name = name;
   if (phone !== (loaded.driver_phone ?? null)) p.driver_phone = phone;
-  if (draft.arranged !== loaded.arranged) p.arranged = draft.arranged;
-  return p;
+  const timeChanged = draft.time !== pickupInput(loaded.pickup_time) || min !== loaded.pickup_min;
+  if (!loaded.arranged || timeChanged) {
+    p.pickup_time = draft.time;
+    p.pickup_min = min;
+  }
+  if (!loaded.arranged) p.arranged = true;
+  // the review (L3): the address and the kind, only when the form offers them (the row's kind known) and they changed
+  if (loaded.transport !== undefined) {
+    if (draft.address !== undefined && text(draft.address) !== (loaded.pickup_address ?? null)) p.pickup_address = text(draft.address);
+    if (draft.kind !== undefined && draft.kind !== loaded.transport) p.transport = draft.kind;
+  }
+  return { patch: p, missing: null };
 }
 
 // ------------------------------------------------------------------ v20: who could drive
@@ -285,7 +315,7 @@ export function tripPieces(day: Day, pickup: number, start: number): { day: Day;
 }
 
 /**
- * v20: who could drive an approved transport — the staff on shift during the trip and the cohorts that can drive and are
+ * v20: who could drive a transport — the staff on shift during the trip and the cohorts that can drive and are
  * on campus in the pickup's shift. Nothing without a pickup time (the form still takes a name typed by hand). Pure; the
  * rota as load_rota gave it (no phone) — or null while it loads.
  */

@@ -936,9 +936,9 @@ test.describe("demo build", () => {
     // Sunday's, arranged — in Sunday's first row (the week opens at 08:30)
     await expect(leg(0, 510, "pickup")).toHaveAttribute("data-state", "arranged");
     await expect(leg(0, 510, "pickup")).toHaveText("הסעה 07:15 · ד״ר מרצה 01");
-    // Monday's waits for its decision, dashed: picked up at 06:10 — on the staff's clock the night of Sunday
+    // Monday's requested (v25: no approval), dashed until arranged: picked up at 06:10 — on the staff's clock the night of Sunday
     const early = leg(1, 510, "pickup");
-    await expect(early).toHaveAttribute("data-state", "pending");
+    await expect(early).toHaveAttribute("data-state", "requested");
     await expect(early).toHaveClass(/border-dashed/);
     await expect(early).toHaveText("הסעה 06:10 · פרופ׳ מרצה 04");
     expect(await early.evaluate((e) => e.closest("[data-staff-cell]")?.getAttribute("data-staff-cell")?.split(":")[0])).toBe("0");
@@ -947,10 +947,11 @@ test.describe("demo build", () => {
     if (!wide) await page.getByRole("tab", { name: /^יום שני/ }).click();
     await expect(leg(1, 510, "return")).toHaveText("הסעה חזרה 09:45 · פרופ׳ מרצה 04");
     expect(await leg(1, 510, "return").evaluate((e) => e.closest("[data-staff-cell]")?.getAttribute("data-staff-cell")?.split(":")[0])).toBe("1");
-    // Wednesday's: approved, in the row of its pickup
+    // Wednesday's: requested, in the row of its pickup
     if (!wide) await page.getByRole("tab", { name: /^יום רביעי/ }).click();
     const wed = leg(3, 600, "pickup");
-    await expect(wed).toHaveAttribute("data-state", "approved");
+    await expect(wed).toHaveAttribute("data-state", "requested");
+    await expect(wed).toHaveClass(/border-dashed/);
     await expect(wed).toHaveText("הסעה 08:45 · פרופ׳ מרצה 19");
     // never an address or a phone here
     await expect(page.getByText("כתובת לדוגמה")).toHaveCount(0);

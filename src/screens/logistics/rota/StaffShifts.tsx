@@ -9,7 +9,7 @@
 //
 // The transports (the logistics side only — this screen is the edition's logistics team's and admins'): ONE
 // cmds.transports() read (get_transports_for, so only what app.may_see_transport lets this viewer read); each one the
-// board shows (approved, or waiting for the decision — said so) a chip «הסעה HH:MM · <מרצה>» in the row holding its
+// board shows (v25: requested or arranged — said so) a chip «הסעה HH:MM · <מרצה>» in the row holding its
 // pickup on the staff's clock (a pickup before 06:30 is the night of the day before), and for «הלוך ושוב» «הסעה חזרה»
 // at the teaching's end; a click opens that day on the transport board. Nothing of a transport is written to the rota, and /print/rota (every member's) never shows one. No phones.
 import { type FormEvent, Fragment, type ReactNode, useId, useMemo, useState } from "react";
@@ -59,7 +59,7 @@ export function StaffShifts({ ctx }: { ctx: RotaCtx }) {
   const sched = useMemo(() => staffSchedule(week, data), [week, data]);
   // the board's one read, the same key and the same re-reads (useTransports.ts — also on the tab's return and every two minutes)
   const transports = useTransports(port, week);
-  const legs = useMemo(() => placeLegs(sched.rows, transportLegs(week, transports.rows, { pending: true })), [sched.rows, week, transports.rows]);
+  const legs = useMemo(() => placeLegs(sched.rows, transportLegs(week, transports.rows)), [sched.rows, week, transports.rows]);
   const [day, setDayState] = useState<Day>(() => todayColumn(e.start_date, new Date().toISOString()) ?? 0);
   const [panel, setPanel] = useState<Panel | null>(null);
   const focus = useFocusBack();
@@ -246,7 +246,7 @@ export function StaffShifts({ ctx }: { ctx: RotaCtx }) {
             <Button onClick={() => void transports.load()}>לנסות שוב</Button>
           </div>
         ) : (
-          transports.rows != null && <p data-staff-transports={legs.length}>בלו״ז מופיעות גם ההסעות שמותר לך לראות (מקווקו: עוד ממתין לאישור; ירוק: סודר) — רק כאן, לא בדפים להדפסה. לחיצה על הסעה פותחת את לוח ההסעות.</p>
+          transports.rows != null && <p data-staff-transports={legs.length}>בלו״ז מופיעות גם ההסעות שמותר לך לראות (מקווקו: התבקשה ועוד לא סודרה; ירוק: סודרה) — רק כאן, לא בדפים להדפסה. לחיצה על הסעה פותחת את לוח ההסעות.</p>
         )}
       </div>
 
@@ -353,12 +353,11 @@ export function StaffShifts({ ctx }: { ctx: RotaCtx }) {
 
 /** Where a transport stands, in the chip's words and colour (the board's: BOARD_STATE). */
 const LEG_STATE: Record<PlacedLeg["state"], { text: string; tone: string }> = {
-  pending: { text: "ממתין לאישור", tone: "border-dashed border-amber-400 bg-amber-50 text-amber-900" },
-  approved: { text: "אושר — עוד לא סודר", tone: "border-sky/40 bg-sky-soft text-navy" },
-  arranged: { text: "סודר", tone: "border-emerald-300 bg-emerald-50 text-emerald-900" },
+  requested: { text: "התבקשה — עוד לא סודרה", tone: "border-dashed border-amber-400 bg-amber-50 text-amber-900" },
+  arranged: { text: "סודרה", tone: "border-emerald-300 bg-emerald-50 text-emerald-900" },
 };
 
-/** A transport in the schedule: «הסעה ‎06:10 · מרצה» — a link to that day on the transport board; dashed while it waits, green once «סודר». */
+/** A transport in the schedule: «הסעה ‎06:10 · מרצה» — a link to that day on the transport board; dashed while requested, green once «סודרה». */
 function LegChip({ leg: l }: { leg: PlacedLeg }) {
   const st = LEG_STATE[l.state];
   return (

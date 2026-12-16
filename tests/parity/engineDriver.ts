@@ -7,7 +7,7 @@ import { titlesOf } from "../../src/data/speakerRules";
 import type { NewSpeaker, SpeakerPatch } from "../../src/data/speakers";
 import { TEMPLATE_2026 } from "../../src/domain/template2026";
 import type { Day } from "../../src/domain/time";
-import type { ApproachStatus, DutyPhrase, PrintWhen, SourcesKind, Transport, Vetting, Week } from "../../src/domain/types";
+import type { ApproachStatus, DutyPhrase, PrintWhen, SourcesKind, Vetting, Week } from "../../src/domain/types";
 import type { KkGroupFields } from "../../src/data/kk";
 import { photoBase64 } from "../../src/testing/photos";
 import { linkClient, type LinkScope } from "../../src/data/links";
@@ -285,7 +285,7 @@ export function engineDriver(): Driver {
         // ---- from placement to arrival
         else if ("pay" in step) {
           const l = at(step.pay, step.staleBy);
-          e.setPayment(l.id, l.version, step.amount, step.transport as Transport);
+          e.setPayment(l.id, l.version, step.amount);
         } else if ("decide" in step) {
           e.decidePayments(step.decide.map((p) => at(p, step.staleBy)).map((l) => ({ lesson_id: l.id, version: l.version })), step.decision as "approved", step.note ?? null);
         } else if ("sent" in step) {
@@ -301,11 +301,7 @@ export function engineDriver(): Driver {
           });
         } else if ("paid" in step) e.setPaid(at(step.paid).id, step.value as boolean);
         else if ("readTransport" in step) return transportRead(e.transportOf(at(step.readTransport).id));
-        else if ("setTransport" in step) {
-          e.setTransport(at(step.setTransport).id, {
-            pickup_address: step.address ?? null, pickup_time: step.time ?? null, driver_name: step.driver ?? null, driver_phone: step.phone ?? null, arranged: step.arranged ?? false,
-          });
-        } else if ("template" in step) e.setConfirmTemplate(step.template);
+        else if ("template" in step) e.setConfirmTemplate(step.template);
         else if ("callTemplate" in step) e.setCallTemplate(step.callTemplate);
         else if ("duty" in step) e.setDutyPhrases(step.duty as DutyPhrase[]);
         // ---- links and מכריכה לכריכה

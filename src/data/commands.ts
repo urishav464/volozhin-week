@@ -52,16 +52,18 @@ export interface WeekCommands {
 
   // ---- from placement to arrival (milestone 3; CONTRACT.md «From placement to arrival»)
   /**
-   * The handler (or an admin) asks for an amount (whole shekels; null = none: a volunteer) and/or transport.
-   * Anything asked → approval «pending»; nothing → «none». The same request again is nothing, unless it was rejected.
+   * The handler (or an admin) asks for an amount (whole shekels; null = none: a volunteer). v25: the payment alone —
+   * the transport is setTransportRequest's. An amount → approval «pending»; none → «none». The same amount again is
+   * nothing, unless it was rejected.
    */
-  setPayment(lessonId: number, version: number, amount: number | null, transport: Transport): Promise<void>;
+  setPayment(lessonId: number, version: number, amount: number | null): Promise<void>;
   /**
-   * Approve or reject — one lesson or a batch, each at the version on screen — with an optional note. A global admin;
-   * or (v18) an admin or a logistics member of the lesson's edition, a real one that is not archived. One approval is enough.
+   * Approve or reject payments — one lesson or a batch, each at the version on screen — with an optional note. A global
+   * admin; or (v22) «צוות לוגיסטיקה» of the lesson's edition, a real one that is not archived. One approval is enough.
+   * v25: a payment alone — a transport has no approval.
    */
   decidePayments(items: PaymentItem[], decision: "approved" | "rejected", note?: string | null): Promise<void>;
-  /** «סומן כנשלח»: the handler or an admin; never while the payment/transport waits or was rejected. Clears «לעדכן את המרצה». */
+  /** «סומן כנשלח»: the handler or an admin; never while the payment waits or was rejected. Clears «לעדכן את המרצה». */
   markConfirmSent(lessonId: number, version: number): Promise<void>;
   /** Any editor, on a closed lesson. */
   setEscort(lessonId: number, version: number, e: EscortPatch): Promise<void>;
@@ -72,15 +74,18 @@ export interface WeekCommands {
   /** Pickup and driver — null when the caller may not see them (app.may_see_transport). Never part of a Week. */
   transport(lessonId: number): Promise<TransportDetails | null>;
   /**
-   * v18, the request's half: the lesson's handler or an admin of the edition, on a closed lesson that asked for
-   * transport — whatever the instructor's decision (it is filled BEFORE the approval) — and only by who may read it
-   * back (app.may_see_transport, else `transport_hidden`). Only the keys present are written (null clears one); the
-   * log names the fields, never the values.
+   * The request (v18; v25 the kind too): the lesson's handler or an admin of the edition, on a closed lesson — asks a
+   * transport (`transport` and the pickup), changes it, withdraws it (`transport: "none"`, alone) — while it is not
+   * arranged (`transport_arranged`). A pickup key needs a transport (`no_transport`) and a writer who can read it back
+   * (app.may_see_transport, else `transport_hidden`). Only the keys present are written (null clears one); the log
+   * names the fields, never the values.
    */
   setTransportRequest(lessonId: number, patch: TransportRequestPatch): Promise<void>;
   /**
-   * v18, the driver's half: logistics or an admin of the edition, once the transport is approved, and only by who may
-   * read it back (app.may_see_transport; either fault `transport_hidden`). Only the keys present are written.
+   * The arrangement (v18 the driver's half; v25 logistics' whole side): logistics of the edition (either role) or a
+   * global admin — never an edition's admin — on a transport asked, by who may read it back (`transport_hidden`).
+   * `arranged: true` with a driver and a time → «סודרה»; `arranged: false` → «התבקשה», the driver cleared; `cancel`
+   * → the transport withdrawn. Only the keys present are written.
    */
   setTransportDriver(lessonId: number, patch: TransportDriverPatch): Promise<void>;
   /**
@@ -92,10 +97,9 @@ export interface WeekCommands {
 
   // ---- memorial times and logistics (milestone 5ב-2; CONTRACT.md «Memorial times and logistics»)
   /**
-   * The edition's closed lessons whose transport waits for the instructor or was approved (v18: pending too — each
-   * says which, `approval`), each with what transport(lessonId) would show the caller and its `pickup_min` — a lesson
-   * they may not see the details of is not listed (public.get_transports_for). Never in a Week. «לוגיסטיקה ← הסעות»
-   * shows the approved ones only (transportRows, src/exports/logistics.ts).
+   * The edition's closed lessons that ask for a transport (v25: requested or arranged, each with its `state`), each
+   * with what transport(lessonId) would show the caller and its `pickup_min` — a lesson they may not see the details
+   * of is not listed (public.get_transports_for). Never in a Week.
    */
   transports(): Promise<LessonTransport[]>;
   /** An admin of the edition: a memorial slot inside one of the day's memorial rows (null: the default room). Returns its lesson id. */
@@ -131,18 +135,34 @@ export interface GridRules {
   max_category_per_day: number | null;
 }
 
-/** v18: the request's half of a lesson's transport details — the keys present are written, the rest left as they are. */
-export type TransportRequestPatch = Partial<{ pickup_address: string | null; pickup_time: string | null; pickup_min: number | null }>;
-
-/** v18: the driver's half — the keys present are written. */
-export type TransportDriverPatch = Partial<{ driver_name: string | null; driver_phone: string | null; arranged: boolean }>;
+/**
+ * The request (v18; v25 the kind too) — the keys present are written, the rest left as they are. `transport: "none"`
+ * withdraws it and goes alone.
+ */
+export type TransportRequestPatch = Partial<{ transport: Transport; pickup_address: string | null; pickup_time: string | null; pickup_min: number | null }>;
 
 /**
- * A lesson's transport details in the transports read (public.get_transports_for): the five fields, whether the
- * request still waits for the instructor or was approved, and (v18) the pickup time as minutes from 00:00 of the
- * lesson's grid day — for a time-line board; personal data like the rest.
+ * Logistics' side (v18 the driver's half; v25 the arrangement) — the keys present are written. `arranged: true` needs a
+ * driver and a time on the row as the patch leaves it; `arranged: false` clears the driver; `cancel` goes alone.
  */
-export type LessonTransport = TransportDetails & { lesson_id: number; approval: "pending" | "approved"; pickup_min: number | null };
+export type TransportDriverPatch = Partial<{
+  driver_name: string | null;
+  driver_phone: string | null;
+  arranged: boolean;
+  pickup_time: string | null;
+  pickup_min: number | null;
+  /** The review (L3): logistics fix the address and the kind (never `none`: that is `cancel`). */
+  pickup_address: string | null;
+  transport: "one_way" | "round_trip";
+  cancel: true;
+}>;
+
+/**
+ * A lesson's transport details in the transports read (public.get_transports_for): the five fields, the transport's
+ * state (v25: requested or arranged — v18–v24 the request's approval), and (v18) the pickup time as minutes from
+ * 00:00 of the lesson's grid day — for a time-line board; personal data like the rest.
+ */
+export type LessonTransport = TransportDetails & { lesson_id: number; state: "requested" | "arranged"; pickup_min: number | null };
 
 /** A refusal with one of the contract's codes (src/errors.ts has the Hebrew). */
 export class CommandError extends Error {

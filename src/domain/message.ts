@@ -7,8 +7,9 @@
 // unresolved blocks sending, with a Hebrew list of what is missing — an empty
 // template, a TBD (no title, no date), an unknown variable (in any branch, taken
 // or not) or a broken bracket, a gender it cannot tell, an amount the template
-// has no wording for, or a payment/transport still waiting for the instructor
-// (DESIGN: «אין שליחת הודעת סיכום כשאישור תשלום או הסעה ממתין»).
+// has no wording for, or a payment still waiting for its approval or refused
+// (DESIGN: «אין שליחת הודעת סיכום כשאישור תשלום או הסעה ממתין» — since v25 a
+// transport has no approval: logistics arrange it, and the message says so).
 //
 // The template's language (docs/DECISIONS.md, אבן דרך 3):
 //   {{פנייה}}   title + name («ד״ר פלונית אלמונית»)
@@ -272,8 +273,8 @@ const PROBLEM_TEXT: Record<Exclude<ProblemCode, "syntax" | "unknown_variable">, 
   template_empty: "אין עדיין נוסח להודעת הסיכום — המדריך/ה מוסיף/ה אותו בהגדרות ← «תבניות».",
   not_closed: "השיעור עוד לא נסגר.",
   no_speaker: "לשיעור אין מרצה.",
-  approval_pending: "התשלום או ההסעה עוד ממתינים לאישור.",
-  approval_rejected: "התשלום או ההסעה לא אושרו — צריך לעדכן את הבקשה.",
+  approval_pending: "התשלום עוד ממתין לאישור.",
+  approval_rejected: "התשלום לא אושר — צריך לעדכן את הבקשה.",
   title_tbd: "חסרה כותרת לשיעור (TBD).",
   date_tbd: "תאריך השבוע עוד לא נקבע (TBD).",
   room_missing: "חסר חדר לשיעור.",

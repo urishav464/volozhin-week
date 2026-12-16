@@ -135,12 +135,13 @@ describe("where a speaker stands", () => {
     expect(twice.closed.map((l) => l.day)).toEqual([2, 3]); // by time
   });
 
-  it("the requests: closed lessons waiting for a decision, by time, with the speaker and the handler", () => {
+  it("the requests: closed lessons whose payment waits for a decision, by time, with the speaker and the handler (v25: a transport alone is none)", () => {
     const w = emptyWeek();
     const [a, b] = [addSpeaker(w, "m", "א"), addSpeaker(w, "f", "ב")];
     Object.assign(addApproach(w, a, "positive"), { owner_member_id: 4 });
     addApproach(w, b, "positive");
-    const later = closeWith(w, addLesson(w, 2, 510, 600, { transport: "one_way", approval: "pending" }), a);
+    const later = closeWith(w, addLesson(w, 2, 510, 600, { pay_amount: 450, transport: "one_way", approval: "pending" }), a);
+    closeWith(w, addLesson(w, 3, 600, 690, { transport: "round_trip", approval: "pending" }), b); // no amount: not a payment to decide
     const sooner = closeWith(w, addLesson(w, 0, 870, 960, { pay_amount: 300, approval: "pending" }), b);
     closeWith(w, addLesson(w, 1, 510, 600, { pay_amount: 300, approval: "approved" }), a);
     addLesson(w, 3, 510, 600, { pay_amount: 300, approval: "pending" }); // a draft (reopened): not in the queue

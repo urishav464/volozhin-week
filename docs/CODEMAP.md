@@ -640,6 +640,40 @@ the heading the paragraph names.
   (`ROTA_FIXTURE.food`, `FoodState`), `tests/sql/rota.test.ts`, `tests/sql/food.test.ts` (the move on data, once),
   `upgrade.test.ts` from v23 (`abea5fc`), `src/data/supabaseRota.test.ts`, `views.test.ts`, `tasks.test.ts`, e2e
   `food.spec.ts`. CONTRACT «v24», DECISIONS «גרסה 24».
+- **Transports owned by logistics, apart from the payment (schema v25, 16.12):** `lessons.approval` is the payment's alone
+  (`pending` only with an amount); a transport's state is `none` / `requested` / `arranged` — **`lessons.transport_arranged`**
+  (in the Week, Realtime and the archive; `transport_details.arranged` moved there once and dropped). SQL: `set_payment(p_lesson,
+  p_version, p_pay_amount)` (the four-argument one dropped); `set_transport_request` takes the kind too (`transport`; `none`
+  alone withdraws) and refuses **`transport_arranged`** once arranged; `set_transport_driver` arranges (a driver and a time —
+  `pickup_time`/`pickup_min` are logistics' keys too), un-arranges (`arranged: false`) and cancels (`cancel: true`, alone),
+  gated by `app.require_transport_logistics` (a global admin; logistics, either role, of a real live edition — never an
+  edition's admin); `set_transport_details` dropped (Advisor 82); `app.may_see_transport` lets logistics read from
+  `transport <> 'none'`; `get_transports_for` answers requested and arranged with `state`; `reopen_lesson`, `escort_view`
+  (`transport` = a pickup may still be written) and `escort_pickup` know `transport_arranged`; `mark_confirm_sent` waits for
+  the payment alone. Twin: `src/data/engine.ts` (`setTransportRequest`, `setTransportDriver`, `requireTransportLogistics`),
+  cleaners `cleanTransportRequest` / `cleanTransportDriver` (`src/data/stageRules.ts`), parity `tests/parity/scenariosV25.ts`.
+  The browser: `transportState`, `TRANSPORT_STATE_LABEL`, `payStageSettled` (the dot and «הבא» wait for both parts) and
+  `requestStatusText` in `src/domain/stages.ts`; `mayArrangeTransport` (`src/domain/approvals.ts`); `requestRows` and
+  `pendingPayments` payments only (`Requests.tsx` reads no transport). The lesson page (`src/screens/lesson/TransportRequest.tsx`,
+  plans in `request.ts`: `paymentPlan`, `transportPlan`): «תשלום» and «הסעה», two forms and two calls; the transport's
+  state («התבקשה», «סודרה» with the driver's name and the time — never the phone); nothing there arranges («ללוח ההסעות» for
+  logistics). The board (`TransportBoard.tsx`, `lanes.ts` — `onBoard` any transport asked, `boardCounts(week)` from the Week,
+  lanes by pickup time, `arrangePatch`; `DriverForm.tsx` → `ArrangeForm` with `NEED_DRIVER` / `NEED_TIME`): «סידור ההסעה»,
+  «עריכת הסידור», «ביטול הסידור», «ביטול ההסעה» (each behind a `Confirm`, «חזרה» its way back), who is on campus during the
+  trip (`driverSuggestions`), «לוח ההסעות» by day or by driver (`transportScheduleByDay` / `transportScheduleByDriver`,
+  `NOT_ARRANGED`, `src/exports/logistics.ts`; the xlsx holds both, «הסעות וצוות» and the list). The home's «הסעות»
+  (`driversTask`: not yet arranged, and how many without a time); «השבוע»'s transports (`weekViews.ts`: «התבקשה» /
+  «סודרה», a driver only once arranged); the staff's schedule (`StaffShifts.tsx`, dashed while requested). The demo:
+  Sunday 08:30 arranged, Monday 08:30 a round trip requested beside a payment that waits, Wednesday 10:00 a transport
+  alone. Archive `format_version` 10. Tests: `tests/sql/v25.test.ts` (the matrix, written first), `upgrade.test.ts` from v24
+  (`eb03132`), `stages.test.ts`, `reset.test.ts`, `links.test.ts`; unit `lanes.test.ts`, `request.test.ts`,
+  `logistics.test.ts`, `stages.test.ts`, `approvals.test.ts`, `tasks.test.ts`, `engine.test.ts`; e2e `lesson-page.spec.ts`,
+  `approvals.spec.ts`, `stages.spec.ts`, `memorial.spec.ts`. The review: `move_lesson` / `moveLesson` un-arrange an
+  arranged transport moved to another day or start (log `via: "move"`); `set_transport_driver` takes `pickup_address` and
+  the kind too (the board's `ArrangeForm` offers both; `arrangePatch` sends what changed); `reopen_lesson` logs the
+  arranged transport it removes (`via: "reopen"`); the migration never arranges a rejected request; `nextLessonStep`
+  waits for the payment alone (`TRANSPORT_WAIT` on «היום שלי»); the escort page's `ESCORT_ARRANGED`. CONTRACT «v25»,
+  DECISIONS «גרסה 25» and «גרסה 25 ← ביקורת».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties

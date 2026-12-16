@@ -1,7 +1,7 @@
 // Logistics' views on «השבוע» (13.12; src/screens/WeekShiftViews.tsx, src/grid/weekViews.ts) in a real browser. Demo build
-// `?as=logistics` (the demo edition made real, the transport board's synthetic pickups — Sunday's 08:30 at 07:15, approved
-// and arranged with a driver; Monday's 08:30 round trip at 06:10, waiting for the decision; Wednesday's 10:00 at 08:45,
-// approved — and two more staff shifts), every width: the switcher's four views in the header row, kept in the address
+// `?as=logistics` (the demo edition made real, the transport board's synthetic pickups — Sunday's 08:30 at 07:15, arranged
+// («סודרה») with a driver; Monday's 08:30 round trip at 06:10, requested («התבקשה» — v25: no approval); Wednesday's 10:00
+// at 08:45, requested — and two more staff shifts), every width: the switcher's four views in the header row, kept in the address
 // (`?view=`); the staff per shift with their hours, the transports per shift with their states (Monday's 06:10 in
 // Sunday's night, its way back on Monday morning), the duties with their codes once «הצעה הוגנת» placed them; a shift's
 // details («חזרה» and × give the focus back to the cell), its ONE link landing on the page where it is edited; Thursday's
@@ -83,7 +83,7 @@ test.describe("demo build — `?as=logistics`", () => {
     await expect(night.locator("[data-lens-transport]")).toHaveCount(1);
     await expect(night).toContainText("הסעה");
     await expect(night).toContainText("06:10");
-    await expect(night).toContainText("ממתינה");
+    await expect(night).toContainText("התבקשה");
     await noSidewaysScroll(page);
     await noPersonalData(page);
     // Sunday morning's details: the driver's name may show, never their phone or the address
@@ -98,11 +98,11 @@ test.describe("demo build — `?as=logistics`", () => {
     // Monday morning: the round trip's way back at the teaching's end
     await showDay(page, "שני");
     await expect(shiftCell(page, 1, 0)).toContainText("חזרה");
-    await expect(shiftCell(page, 1, 0).locator("[data-lens-transport]")).toHaveAttribute("data-state", "pending");
-    // Wednesday 10:00's at 08:45, approved and not arranged
+    await expect(shiftCell(page, 1, 0).locator("[data-lens-transport]")).toHaveAttribute("data-state", "requested");
+    // Wednesday 10:00's at 08:45, requested and not arranged
     await showDay(page, "רביעי");
     await expect(shiftCell(page, 3, 0)).toContainText("08:45");
-    await expect(shiftCell(page, 3, 0)).toContainText("אושרה");
+    await expect(shiftCell(page, 3, 0)).toContainText("התבקשה");
     // Thursday's night is not the week's: hatched, nothing to open
     await showDay(page, "חמישי");
     await expect(shiftCell(page, 4, 2)).toHaveAttribute("title", "מחוץ לשעות השבוע");
@@ -172,7 +172,7 @@ async function signedIn(page: Page) {
     body: { status: "ok", schema_version: EXPECTED_SCHEMA_VERSION, email, display_name: "חבר/ת צוות לדוגמה", global_admin: false, memberships: [{ edition_id: 7, role: "logistics", member_id: 5 }] },
   });
   const transports: LessonTransport[] = [
-    { lesson_id: at(0, 510).id, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true, approval: "approved", pickup_min: 435 },
+    { lesson_id: at(0, 510).id, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "טלפון לדוגמה", arranged: true, state: "arranged", pickup_min: 435 },
   ];
   const rota: RotaData = {
     cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],

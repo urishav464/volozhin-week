@@ -38,7 +38,7 @@ import { MemorialSlotPanel } from "./memorial/SlotPanel";
 import { ProgressTable } from "./progress/ProgressTable";
 import { RotaLoadFailed, useRota } from "./rota/shared";
 import { DraftFiles } from "./stages/SourceFiles";
-import { Button, Fold } from "./settings/kit";
+import { Button, Confirm, Fold } from "./settings/kit";
 import { actorIn, useWeekStore } from "./weekStore";
 
 type Panel =
@@ -62,6 +62,10 @@ const LENSES: [Lens, string][] = [
   // 8.11: the duties alone, no lesson — read (load_rota) only while it is on
   ["rota", "תורנויות"],
 ];
+
+/** v25 (the second review): an admin's drag of a lesson whose transport is arranged, to another day or start — asked once. */
+export const MOVE_UNARRANGES = "ההסעה של השיעור כבר סודרה. הזזה ליום או לשעה אחרים תחזיר אותה ל«התבקשה» ותמחק את פרטי הנהג/ת, והלוגיסטיקה יסדרו אותה מחדש.";
+export const MOVED_UNARRANGED = "השיעור הוזז — ההסעה חזרה ל«התבקשה»";
 
 export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
   const wide = useMedia("(min-width: 1024px)");
@@ -180,17 +184,27 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
   }, [cmds, editionId, model, port, propose, run, navigate]);
 
   // A lesson dragged to another cell moves there (move_lesson) — the one drag left; a speaker is proposed from the
-  // choosers or their page, a candidate removed with «הסרה», a closed lesson reopened from its panel.
+  // choosers or their page, a candidate removed with «הסרה», a closed lesson reopened from its panel. v25 (the second
+  // review): a lesson whose transport logistics arranged, dragged to another day or start — an admin is asked once
+  // (the move sends the transport back to «התבקשה» and erases its driver); anyone else is refused by the database
+  // (`transport_arranged`), said as any refusal is.
+  const [pendingMove, setPendingMove] = useState<{ id: number; to: { day: Day; start_min: number; end_min: number; room_id: number } } | null>(null);
   const onDrop = useCallback(
     (item: DragItem, target: DropTarget) => {
       if (!model || !cmds || !canEdit) return;
       const l = model.week.lessons.find((x) => x.id === item.id);
       if (!l) return;
       const len = l.end_min - l.start_min;
-      void run(() => cmds.moveLesson(l.id, { day: target.day as Day, start_min: target.start, end_min: target.start + len, room_id: l.room_id }), "השיעור הוזז");
+      const to = { day: target.day as Day, start_min: target.start, end_min: target.start + len, room_id: l.room_id };
+      if (isAdmin && l.transport_arranged && (to.day !== l.day || to.start_min !== l.start_min)) {
+        setPendingMove({ id: l.id, to });
+        return;
+      }
+      void run(() => cmds.moveLesson(l.id, to), "השיעור הוזז");
     },
-    [model, cmds, canEdit, run],
+    [model, cmds, canEdit, isAdmin, run],
   );
+  const lessonCard = (id: number) => document.querySelector<HTMLElement>(`[data-lesson-id="${id}"]`);
   const drag = useMouseDrag(onDrop);
 
   const onCell = (d: Day, row: GridRow) => setPanel({ kind: "cell", day: d, row });
@@ -418,6 +432,26 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
     <div className="flex flex-col gap-2">
       {toolbar}
       {legend}
+      {pendingMove && cmds && (
+        <div data-move-confirm>
+          <Confirm
+            text={MOVE_UNARRANGES}
+            confirm="הזזה"
+            cancel="חזרה"
+            onConfirm={async () => {
+              const m = pendingMove;
+              setPendingMove(null);
+              await run(() => cmds.moveLesson(m.id, m.to), MOVED_UNARRANGED);
+              lessonCard(m.id)?.focus();
+            }}
+            onCancel={() => {
+              const id = pendingMove.id;
+              setPendingMove(null);
+              lessonCard(id)?.focus();
+            }}
+          />
+        </div>
+      )}
 
       {progressBody ? (
         // the table reads at its own height: the page scrolls, as a list does

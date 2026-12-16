@@ -98,7 +98,7 @@ export function MessageStage({ port, speakerId, notify, ...ctx }: StageCtx & { p
 export function EscortStage({ week, lesson: l }: Pick<StageCtx, "week" | "lesson">) {
   const name = l.escort_roster_id == null ? null : (week.roster.find((r) => r.id === l.escort_roster_id)?.full_name ?? "חניך/ה שנמחק/ה");
   // what the escorts' list says beside the note: the instructor's phrases that apply
-  const notes = dutyNotes({ kind: l.kind, self_intro: l.self_intro, transport: l.transport, approval: l.approval }, week.edition.settings.duty_phrases);
+  const notes = dutyNotes({ kind: l.kind, self_intro: l.self_intro, transport: l.transport }, week.edition.settings.duty_phrases);
   const tickTimes = ticksOf(week.escortTicks ?? [], l.id);
   return (
     <>

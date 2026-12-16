@@ -86,10 +86,24 @@ create schema if not exists app;
 -- (a run's own lines and its «נקנה» marks); v19's Saturday-night shopping list
 -- (rota_prep_tasks of kind 'item') moved into a run «מוצ״ש» as its lines, once —
 -- a Saturday-night row is a task again. No new function for a browser.
+-- v25: the transports are logistics' own, and the approval is the payment's
+-- alone. A transport is «התבקשה» (requested: a kind other than 'none') until
+-- logistics sets a driver and a time — «סודרה» (lessons.transport_arranged, the
+-- one truth of the state: transport_details.arranged moved there, once, and was
+-- dropped) — with no approval step. The handler (or an edition admin) asks,
+-- changes and withdraws it through set_transport_request (it takes the kind now)
+-- while it is not arranged (`transport_arranged`); logistics of the edition (both
+-- roles) or a global admin arranges, un-arranges and cancels it through
+-- set_transport_driver — an edition's admin no longer does. set_payment takes the
+-- amount alone (its four-argument signature dropped): the approval is 'pending'
+-- only with an amount, and a transport's change never touches it. Logistics read
+-- a transport's details from the moment it is asked, whatever the payment's
+-- approval. set_transport_details (no screen's since the reset's phase 5, and a
+-- way around «only logistics arranges») is dropped. No new function for a browser.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 24 $$;
+  as $$ select 25 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -578,6 +592,15 @@ create index if not exists lessons_edition on public.lessons (edition_id);
 -- patch; never a phone or an e-mail; a memorial slot has none). A reopen keeps it,
 -- like the title.
 alter table public.lessons add column if not exists public_note text check (char_length(public_note) <= 400);
+-- v25: a transport's own state, with no approval step (DECISIONS «גרסה 25»): a kind
+-- other than 'none' is «התבקשה» (requested) until logistics sets a driver and a time
+-- — «סודרה» (arranged, this column). The lesson's, not transport_details': every
+-- member's stage dot reads it from the Week, the escort's page shows the driver by
+-- it, and it outlives the purge that deletes the driver. Written by
+-- set_transport_driver alone; cleared with the transport (set_transport_request
+-- 'none', set_transport_driver's cancel, reopen_lesson). Never true without a transport.
+alter table public.lessons add column if not exists transport_arranged boolean not null default false
+  constraint lessons_transport_arranged_check check (transport <> 'none' or not transport_arranged);
 
 -- Who teaches a lesson. span/active are copied from the lesson (trigger), so
 -- the speaker constraint can see them: a speaker is never in two CLOSED
@@ -1114,6 +1137,9 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
      where x.lesson_id = v_l.id and x.role = 'lead';
     if not v_admin and v_owner is distinct from v_me then perform app.refuse('forbidden'); end if;
     if v_l.approval = 'approved' and not v_admin then perform app.refuse('approved_locked'); end if;
+    -- v25: a transport logistics arranged is not undone by the handler (it was the
+    -- approval's lock before: approved_locked); an admin of the edition still may
+    if v_l.transport_arranged and not v_admin then perform app.refuse('transport_arranged'); end if;
     -- money that went out is not erased with the speaker: «שולם» is undone first (v7)
     if v_l.paid_at is not null then perform app.refuse('paid_locked'); end if;
     delete from public.lesson_speakers where lesson_id = v_l.id;
@@ -1123,9 +1149,15 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
     -- sent, the escort, the sources. Whoever closes the lesson next starts them over,
     -- and the next handler never reads the last speaker's pickup address.
     delete from public.transport_details where lesson_id = v_l.id;
+    -- v25 (the review, L4): an arranged transport goes with them — said on the
+    -- lesson's timeline, as logistics' own cancel is
+    if v_l.transport_arranged then
+      perform app.log_event(v_l.edition_id, 'lessons', v_l.id, 'transport', '{"fields": ["transport"], "via": "reopen"}'::jsonb);
+    end if;
     update public.lessons
        set state = 'draft',
-           pay_amount = null, transport = 'none', approval = 'none', approval_note = null, approved_by = null, approved_at = null,
+           pay_amount = null, transport = 'none', transport_arranged = false,
+           approval = 'none', approval_note = null, approved_by = null, approved_at = null,
            confirm_sent_at = null, confirm_sent_by = null, needs_reconfirm = false,
            escort_roster_id = null, self_intro = false, escort_note = null,
            sources_kind = 'pending', print_when = 'none', sources_note = null, presentation_url = null, in_reader = false,
@@ -1142,6 +1174,9 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
     v_me    bigint;
     v_owner bigint;
     v_c     text;
+    v_unarr boolean;
+    v_dn    text;
+    v_dp    text;
   begin
     select * into v_l from public.lessons where id = p_lesson for update;
     if v_l.id is null or v_l.state = 'cancelled' then perform app.refuse('cell_closed'); end if;
@@ -1153,6 +1188,12 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
         join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = v_l.edition_id
        where x.lesson_id = v_l.id and x.role = 'lead';
       if v_owner is distinct from v_me then perform app.refuse('forbidden'); end if;
+      -- v25 (the second review): the lock holds on a move — a transport logistics
+      -- arranged is not un-arranged by its handler's drag to another day or start
+      -- (an admin's move un-arranges it, below); another room alone is anyone's
+      if v_l.transport_arranged and (p_day, p_start) is distinct from (v_l.day, v_l.start_min) then
+        perform app.refuse('transport_arranged');
+      end if;
     end if;
     perform app.check_bounds(p_day, p_start, p_end);
     perform app.lock_day(v_l.edition_id, least(v_l.day, p_day));
@@ -1162,15 +1203,33 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
       perform app.refuse('outside_grid');
     end if;
     if not exists (select 1 from public.rooms where id = p_room and edition_id = v_l.edition_id) then perform app.refuse('bad_shape'); end if;
+    -- v25 (the review, M1): a transport logistics arranged for another day or start
+    -- is stale — an admin's move (the only one let through above) un-arranges it as
+    -- their «ביטול הסידור» does: «התבקשה» again, the driver's name and phone
+    -- cleared, the address and the time kept, one log line. Another room alone
+    -- changes nothing of it.
+    v_unarr := v_l.transport_arranged and (p_day, p_start) is distinct from (v_l.day, v_l.start_min);
     begin
       update public.lessons
          set day = p_day, start_min = p_start, end_min = p_end, room_id = p_room,   -- needs_reconfirm: app.lessons_reconfirm (v7)
+             transport_arranged = transport_arranged and not v_unarr,
              version = version + 1, updated_by = v_me
        where id = v_l.id;
     exception when exclusion_violation then
       get stacked diagnostics v_c = constraint_name;
       perform app.refuse(app.exclusion_code(v_c));
     end;
+    if v_unarr then
+      -- (the table is made further down this file: its row read into plain variables)
+      select driver_name, driver_phone into v_dn, v_dp from public.transport_details where lesson_id = v_l.id for update;
+      update public.transport_details set driver_name = null, driver_phone = null where lesson_id = v_l.id;
+      perform app.log_event(v_l.edition_id, 'lessons', v_l.id, 'transport', jsonb_build_object(
+        'fields', to_jsonb(array_remove(array[
+          case when v_dn is not null then 'driver_name' end,
+          case when v_dp is not null then 'driver_phone' end,
+          'arranged'], null)),
+        'via', 'move'));
+    end if;
   end
   $$;
 
@@ -2663,21 +2722,26 @@ create or replace function public.set_availability_ranges(
 -- tests/parity holds the two together. lessons stays SELECT-only for a
 -- browser: every write below is a SECURITY DEFINER function that checks who is
 -- asking and refuses with a code src/errors.ts has the Hebrew for.
---   set_payment           the handler (or an admin) asks for an amount and/or
---                         transport → approval 'pending'; nothing asked → 'none'
+--   set_payment           the handler (or an admin) asks for an amount → approval
+--                         'pending'; none asked → 'none' (v25: the amount alone —
+--                         the transport is set_transport_request's)
 --   decide_payments       a global admin approves or rejects — one or a batch,
 --                         each at the version they saw, with a note; since v22
 --                         a «צוות לוגיסטיקה» row of the lesson's own (real,
---                         live) edition as well — one approval is enough
+--                         live) edition as well — one approval is enough; since
+--                         v25 the payment alone
 --   mark_confirm_sent     «סומן כנשלח»: confirm_sent_at/by, clears needs_reconfirm
 --   set_escort            any editor: a roster trainee, self_intro, a note
 --   set_sources           any editor: kind, print_when, note, presentation URL, in_reader
 --   set_paid              logistics (or an admin): paid_at, once a payment is approved
---   get/set_transport_details   pickup and driver — personal data: their own
+--   get_transport_details pickup and driver — personal data: their own
 --                         table, app.may_see_transport, never in load_week or Realtime
 --   set_transport_request, set_transport_driver   (v18) the same row in two
---                         parts: the pickup, asked by the handler before the
---                         approval; the driver, set by logistics after it
+--                         parts; v25: the transport itself — the handler asks,
+--                         changes and withdraws it (the kind and the pickup) until
+--                         it is arranged; logistics arranges it (a driver and a
+--                         time: lessons.transport_arranged), un-arranges and
+--                         cancels it — no approval step
 --   set_confirm_template, set_duty_phrases (and v14's set_call_template)
 --                         an admin of the edition: the instructor's own
 --                         wording, kept in editions.settings
@@ -2767,8 +2831,7 @@ create table if not exists public.transport_details (
   pickup_address text,
   pickup_time    text,
   driver_name    text,
-  driver_phone   text,
-  arranged       boolean not null default false
+  driver_phone   text
 );
 -- v18: the pickup time as minutes from 00:00 of the lesson's grid day (the
 -- grid's convention, so 24:30 is 1470) — for a board drawn along a time line.
@@ -2777,6 +2840,39 @@ create table if not exists public.transport_details (
 alter table public.transport_details
   add column if not exists pickup_min integer check (pickup_min between 0 and 1830);
 alter table public.transport_details enable row level security;
+
+-- v25 — the transports become logistics' own, once (a v24 database still has
+-- transport_details.arranged; a fresh one never had it, and a second run finds
+-- it gone). DECISIONS «גרסה 25»:
+--   * «סודרה» moves to the lesson: marked arranged WITH a driver → lessons.
+--     transport_arranged; marked arranged with no driver → «התבקשה» (requested),
+--     for logistics to arrange — its address and time kept. (The review, M2: a
+--     request that was REJECTED is never «סודרה», though it was marked so — its
+--     driver would show on the escort's link; a pending one marked so is.)
+--   * the approval is the payment's alone: a request with no amount (a transport
+--     only) has none any more — pending, approved or rejected alike, its note and
+--     who decided cleared; a rejected payment stays «לא אושר», and its transport,
+--     like every transport asked, is «התבקשה» — logistics decides it, and nothing
+--     personal is lost (logistics read it from now on: app.may_see_transport);
+--   * then the column goes: the lesson's is the one truth of the state.
+-- Every lesson it changes gets a new version (a screen open on it reads it again).
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+              where table_schema = 'public' and table_name = 'transport_details' and column_name = 'arranged') then
+    execute $m$
+      update public.lessons l
+         set transport_arranged = true, version = l.version + 1
+        from public.transport_details t
+       where t.lesson_id = l.id and l.transport <> 'none' and t.arranged and t.driver_name is not null
+         and l.approval <> 'rejected'
+    $m$;
+    update public.lessons
+       set approval = 'none', approval_note = null, approved_by = null, approved_at = null, version = version + 1
+     where pay_amount is null and approval <> 'none';
+    alter table public.transport_details drop column arranged;
+  end if;
+end $$;
 
 -- Who handles the lesson: the owner of its lead speaker's approach there.
 create or replace function app.lesson_handler(p_lesson bigint) returns bigint
@@ -2793,8 +2889,9 @@ create or replace function app.lesson_handler(p_lesson bigint) returns bigint
 -- Who may see (and write) a lesson's transport details: a global admin; in a
 -- real edition that is not archived, that edition's admins (v18), the content
 -- member who handles the lesson — and that edition's logistics members (v22: both
--- logistics roles) from the moment a transport is asked: while the request is pending or approved (v18;
--- before, only once approved), never when none is asked or it was rejected.
+-- logistics roles) from the moment a transport is asked (v25: whatever the
+-- payment's approval says — the transport has none; v18–v24 while the request was
+-- pending or approved; before, only once approved), never when none is asked.
 -- Practice, demo and archived editions — an imported archive among them, so
 -- lesson_import_notes, which shares this predicate, is as it was — give no
 -- access (the rule of app.may_see_contacts). public/privacy.html says exactly this.
@@ -2806,7 +2903,7 @@ create or replace function app.may_see_transport(p_lesson bigint) returns boolea
        where l.id = p_lesson and e.kind = 'real' and e.status <> 'archived'
          and (   app.my_role(l.edition_id) = 'admin'
               or (app.my_role(l.edition_id) = 'content' and app.lesson_handler(l.id) = app.my_member_id(l.edition_id))
-              or (app.is_logistics_role(app.my_role(l.edition_id)) and l.transport <> 'none' and l.approval in ('pending', 'approved'))))
+              or (app.is_logistics_role(app.my_role(l.edition_id)) and l.transport <> 'none')))
   $$;
 
 drop policy if exists transport_details_read on public.transport_details;
@@ -2840,8 +2937,9 @@ create or replace function app.require_handler(p_lesson public.lessons, p_me big
   end
   $$;
 
--- Logistics (or an admin) of the edition: paid_at, and since v18 the driver's
--- part of a transport. Content members: forbidden. (v22: either logistics role.)
+-- Logistics (or an admin) of the edition: paid_at, «נשלח לדפוס». Content members:
+-- forbidden. (v22: either logistics role. v18–v24 also the driver's part of a
+-- transport — since v25 app.require_transport_logistics: no edition admin.)
 create or replace function app.require_logistics(p_edition bigint) returns bigint
   language plpgsql stable security definer set search_path = ''
   as $$
@@ -2854,6 +2952,28 @@ create or replace function app.require_logistics(p_edition bigint) returns bigin
     select * into v_ed from public.editions where id = p_edition;
     if v_ed.id is null then perform app.refuse('not_member'); end if;
     if (v_ed.kind = 'archive' or v_ed.status = 'archived') and v_role <> 'admin' then perform app.refuse('archived'); end if;
+    return app.my_member_id(p_edition);
+  end
+  $$;
+
+-- v25: who arranges a transport — a global admin, or logistics (either role) of
+-- the lesson's edition while it is not an archive or archived. An edition's admin
+-- does not (the instructor: «only logistics closes a transport»), nor content.
+-- Not a member → `not_member`; neither → `forbidden`; an archive or an archived
+-- edition → `archived`. Returns the member id.
+create or replace function app.require_transport_logistics(p_edition bigint) returns bigint
+  language plpgsql stable security definer set search_path = ''
+  as $$
+  declare
+    v_role text := app.my_role(p_edition);
+    v_ed   public.editions;
+  begin
+    if app.is_global_admin() then return app.my_member_id(p_edition); end if;
+    if v_role is null then perform app.refuse('not_member'); end if;
+    if not app.is_logistics_role(v_role) then perform app.refuse('forbidden'); end if;
+    select * into v_ed from public.editions where id = p_edition;
+    if v_ed.id is null then perform app.refuse('not_member'); end if;
+    if v_ed.kind = 'archive' or v_ed.status = 'archived' then perform app.refuse('archived'); end if;
     return app.my_member_id(p_edition);
   end
   $$;
@@ -2916,23 +3036,30 @@ create or replace function app.clean_duty_phrases(p jsonb) returns jsonb
 -- section below: it reads the escorts' ticks, which are created there.
 
 -- Transport details, through the policy (invoker): NULL when they are not mine to see.
+-- v25: `arranged` is the lesson's (lessons.transport_arranged), read beside the row.
 create or replace function public.get_transport_details(p_lesson bigint) returns jsonb
   language sql stable security invoker set search_path = ''
   as $$
     select case when app.may_see_transport(p_lesson) then
       coalesce((select jsonb_build_object('pickup_address', t.pickup_address, 'pickup_time', t.pickup_time,
-                                          'driver_name', t.driver_name, 'driver_phone', t.driver_phone, 'arranged', t.arranged)
+                                          'driver_name', t.driver_name, 'driver_phone', t.driver_phone,
+                                          'arranged', coalesce((select l.transport_arranged from public.lessons l where l.id = p_lesson), false))
                   from public.transport_details t where t.lesson_id = p_lesson),
-               '{"pickup_address": null, "pickup_time": null, "driver_name": null, "driver_phone": null, "arranged": false}'::jsonb)
+               jsonb_build_object('pickup_address', null, 'pickup_time', null, 'driver_name', null, 'driver_phone', null,
+                                  'arranged', coalesce((select l.transport_arranged from public.lessons l where l.id = p_lesson), false)))
     end
   $$;
 
 -- ------------------------------------------------------------- commands
 
--- Payment and transport: what the handler asks the instructor to approve.
--- An amount is whole shekels, 1–100000 (a typo guard, «הצעה»), or NULL: none
--- asked (a volunteer, or not decided yet) — never a default of ours.
-create or replace function public.set_payment(p_lesson bigint, p_version integer, p_pay_amount numeric, p_transport text) returns void
+-- The payment: what the handler asks «צוות לוגיסטיקה» to approve (v25: the amount
+-- alone — the transport is set_transport_request's, with no approval; the
+-- four-argument signature, amount and transport together, is dropped). An amount
+-- is whole shekels, 1–100000 (a typo guard, «הצעה»), or NULL: none asked (a
+-- volunteer, or not decided yet) — never a default of ours. The approval is
+-- 'pending' only with an amount; none → 'none'.
+drop function if exists public.set_payment(bigint, integer, numeric, text);
+create or replace function public.set_payment(p_lesson bigint, p_version integer, p_pay_amount numeric) returns void
   language plpgsql security definer set search_path = ''
   as $$
   declare
@@ -2945,20 +3072,17 @@ create or replace function public.set_payment(p_lesson bigint, p_version integer
     if p_pay_amount is not null and (p_pay_amount <> trunc(p_pay_amount) or p_pay_amount < 1 or p_pay_amount > 100000) then
       perform app.refuse('bad_amount');
     end if;
-    if p_transport is null or p_transport not in ('none', 'one_way', 'round_trip') then perform app.refuse('bad_value'); end if;
     v_amount := p_pay_amount::integer;
     -- a paid amount stays what was paid: «שולם» is undone first (logistics or an admin)
     if v_l.paid_at is not null and v_amount is distinct from v_l.pay_amount then perform app.refuse('paid_locked'); end if;
-    -- the same request again: nothing — unless it was rejected (then it is asked again)
-    if v_amount is not distinct from v_l.pay_amount and p_transport = v_l.transport and v_l.approval <> 'rejected' then return; end if;
+    -- the same amount again: nothing — unless it was rejected (then it is asked again)
+    if v_amount is not distinct from v_l.pay_amount and v_l.approval <> 'rejected' then return; end if;
     update public.lessons
-       set pay_amount = v_amount, transport = p_transport,
-           approval = case when v_amount is null and p_transport = 'none' then 'none' else 'pending' end,
+       set pay_amount = v_amount,
+           approval = case when v_amount is null then 'none' else 'pending' end,
            approval_note = null, approved_by = null, approved_at = null,
            version = version + 1, updated_by = v_me
      where id = v_l.id;
-    -- no transport any more: its pickup and driver go too
-    if p_transport = 'none' then delete from public.transport_details where lesson_id = v_l.id; end if;
   end
   $$;
 
@@ -2973,8 +3097,8 @@ create or replace function public.set_payment(p_lesson bigint, p_version integer
 -- content, another edition's staff, an all-editions staff row: forbidden at the
 -- lesson. No gate before the lessons (the review): a member's empty batch is
 -- nothing, a bad word `bad_value` — what the browser and the engine say too.
--- Until the transports are logistics' own, the transport asked with a payment is
--- approved by the same decision.
+-- v25: a payment alone — a transport has no approval (set_transport_driver
+-- arranges it); 'pending' is only ever an amount's (set_payment).
 create or replace function public.decide_payments(p_lessons bigint[], p_versions integer[], p_decision text, p_note text default null)
   returns void
   language plpgsql security definer set search_path = ''
@@ -3014,8 +3138,9 @@ create or replace function public.decide_payments(p_lessons bigint[], p_versions
   end
   $$;
 
--- «סומן כנשלח»: the summary message went out. Never while the payment or the
--- transport waits for the instructor (DESIGN, hard constraints) or was rejected.
+-- «סומן כנשלח»: the summary message went out. Never while the payment waits for
+-- its approval (DESIGN, hard constraints) or was rejected. (v25: a transport waits
+-- for no approval — the message says logistics will arrange it.)
 create or replace function public.mark_confirm_sent(p_lesson bigint, p_version integer) returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -3140,68 +3265,36 @@ create or replace function public.set_paid(p_lesson bigint, p_paid boolean) retu
   end
   $$;
 
--- Pickup and driver, for the people app.may_see_transport names (the same who
--- read them). All five replaced; the log says which fields changed, never to what.
-create or replace function public.set_transport_details(
-  p_lesson bigint, p_pickup_address text, p_pickup_time text, p_driver_name text, p_driver_phone text, p_arranged boolean default false)
-  returns void
-  language plpgsql security definer set search_path = ''
-  as $$
-  declare
-    v_l      public.lessons;
-    v_old    public.transport_details;
-    v_addr   text;
-    v_time   text;
-    v_name   text;
-    v_phone  text;
-    v_arr    boolean := coalesce(p_arranged, false);
-    v_fields text[];
-  begin
-    if not app.is_member() then perform app.refuse('not_member'); end if;
-    select * into v_l from public.lessons where id = p_lesson;
-    if v_l.id is null then perform app.refuse('stale'); end if;
-    if not app.may_see_transport(p_lesson) then perform app.refuse('transport_hidden'); end if;
-    if v_l.transport = 'none' then perform app.refuse('no_transport'); end if;
-    v_addr  := app.clean_line(p_pickup_address, 200);
-    v_time  := app.clean_line(p_pickup_time, 60);
-    v_name  := app.clean_line(p_driver_name, 80);
-    v_phone := app.clean_line(p_driver_phone, 40);
-    if v_phone is not null and char_length(regexp_replace(v_phone, '[^0-9]', '', 'g')) < 6 then perform app.refuse('bad_phone'); end if;
+-- v25: set_transport_details (v7: all five fields at once, by whoever may read
+-- them) is dropped — no screen called it since the reset's phase 5, and through it
+-- a handler or an edition's admin could mark a transport arranged, which only
+-- logistics does now. Its grant goes with it.
+drop function if exists public.set_transport_details(bigint, text, text, text, text, boolean);
 
-    select * into v_old from public.transport_details where lesson_id = p_lesson for update;
-    select coalesce(array_agg(u.f order by u.o), '{}') into v_fields
-      from unnest(array[
-        case when v_addr is distinct from v_old.pickup_address then 'pickup_address' end,
-        case when v_time is distinct from v_old.pickup_time then 'pickup_time' end,
-        case when v_name is distinct from v_old.driver_name then 'driver_name' end,
-        case when v_phone is distinct from v_old.driver_phone then 'driver_phone' end,
-        case when v_arr is distinct from coalesce(v_old.arranged, false) then 'arranged' end]) with ordinality as u(f, o)
-     where u.f is not null;
-    if cardinality(v_fields) = 0 then return; end if;
-    insert into public.transport_details (lesson_id, pickup_address, pickup_time, driver_name, driver_phone, arranged)
-    values (p_lesson, v_addr, v_time, v_name, v_phone, v_arr)
-    on conflict (lesson_id) do update
-      set pickup_address = excluded.pickup_address, pickup_time = excluded.pickup_time, driver_name = excluded.driver_name,
-          driver_phone = excluded.driver_phone, arranged = excluded.arranged;
-    perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', jsonb_build_object('fields', to_jsonb(v_fields)));
-  end
-  $$;
-
--- v18: the same row, in two parts (set_transport_details, above, is as it was —
--- the old screens call it). Both take a JSON object and PATCH: a key that is
--- there is written (a text cleaned and limited as above; empty → NULL), a key
+-- v18: the same row, in two parts. Both take a JSON object and PATCH: a key that
+-- is there is written (a text cleaned and limited as above; empty → NULL), a key
 -- that is not stays as it is, any other key is `bad_value`. The log says which
 -- fields changed, never to what; nothing changed, nothing logged.
+-- v25: the two parts are the transport's two sides — the handler's request (the
+-- kind and the pickup) and logistics' arrangement (the driver and the time) —
+-- with no approval between them (DECISIONS «גרסה 25»). The state:
+-- 'none' (lessons.transport) · «התבקשה» (a kind, not arranged) · «סודרה»
+-- (lessons.transport_arranged: a driver and a time set by logistics).
 
--- The request's part — where and when to collect the speaker: pickup_address,
--- pickup_time (as typed) and pickup_min (a whole number 0–1830: minutes from
--- 00:00 of the lesson's grid day; or null). The lesson's handler or an admin of
--- its edition (set_payment's rule), on a closed lesson that asks for transport —
--- whatever the approval says: the request is filled BEFORE it is approved.
--- Whoever writes it can read it back: app.may_see_transport too, as
--- set_transport_details checks it (`transport_hidden`) — so a practice or demo
--- week's team, and an archived edition's own admin (after the purge too), write
--- no pickup that only a global admin could read (public/privacy.html).
+-- The request — the kind (`transport`: 'none', 'one_way' or 'round_trip'),
+-- where and when to collect the speaker: pickup_address, pickup_time (as typed)
+-- and pickup_min (a whole number 0–1830: minutes from 00:00 of the lesson's grid
+-- day; or null). The lesson's handler or an admin of its edition, on a closed
+-- lesson: asks (a kind on a lesson with none), changes it, withdraws it
+-- (`transport` 'none', alone: the pickup and anything else go with it) — while it
+-- is not arranged: once logistics arranged it, `transport_arranged`, whatever the
+-- patch (from then on they ask logistics). A pickup key needs a kind (the stored
+-- one or the patch's: else `no_transport`) and a writer who can read it back
+-- (app.may_see_transport, `transport_hidden`) — so a practice or demo week's team,
+-- and an archived edition's own admin (after the purge too), write no pickup that
+-- only a global admin could read (public/privacy.html); the kind alone is not
+-- personal data (set_payment's rule before v25). A kind changed raises the
+-- lesson's version; the log line names `transport` among the fields.
 create or replace function public.set_transport_request(p_lesson bigint, p_fields jsonb) returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -3209,88 +3302,170 @@ create or replace function public.set_transport_request(p_lesson bigint, p_field
     v_l      public.lessons := app.stage_lesson(p_lesson);
     v_me     bigint := app.require_editor(v_l.edition_id);
     v_old    public.transport_details;
+    v_kind   text;
     v_addr   text;
     v_time   text;
     v_min    integer;
+    v_pickup boolean;
     v_fields text[];
   begin
     perform app.require_handler(v_l, v_me);
-    if v_l.transport = 'none' then perform app.refuse('no_transport'); end if;
-    if not app.may_see_transport(p_lesson) then perform app.refuse('transport_hidden'); end if;
+    if v_l.transport_arranged then perform app.refuse('transport_arranged'); end if;
     if p_fields is null or jsonb_typeof(p_fields) <> 'object' then perform app.refuse('bad_value'); end if;
-    if exists (select 1 from jsonb_object_keys(p_fields) as k(k) where k.k not in ('pickup_address', 'pickup_time', 'pickup_min'))
+    if exists (select 1 from jsonb_object_keys(p_fields) as k(k) where k.k not in ('transport', 'pickup_address', 'pickup_time', 'pickup_min'))
+       or (p_fields ? 'transport' and (jsonb_typeof(p_fields -> 'transport') <> 'string' or p_fields ->> 'transport' not in ('none', 'one_way', 'round_trip')))
        or jsonb_typeof(p_fields -> 'pickup_address') not in ('string', 'null')
        or jsonb_typeof(p_fields -> 'pickup_time') not in ('string', 'null') then
       perform app.refuse('bad_value');
     end if;
+    v_pickup := p_fields ?| array['pickup_address', 'pickup_time', 'pickup_min'];
+    -- a withdrawal is the kind alone: what else it would write goes with it
+    if p_fields ->> 'transport' = 'none' and v_pickup then perform app.refuse('bad_value'); end if;
     v_min  := app.json_int(p_fields -> 'pickup_min', 0, 1830);
     v_addr := app.clean_line(p_fields ->> 'pickup_address', 200);
     v_time := app.clean_line(p_fields ->> 'pickup_time', 60);
+    v_kind := coalesce(p_fields ->> 'transport', v_l.transport);
+    if v_kind = 'none' then
+      if not p_fields ? 'transport' and v_pickup then perform app.refuse('no_transport'); end if;
+      if v_l.transport = 'none' then return; end if;
+      -- withdrawn: its pickup goes too
+      delete from public.transport_details where lesson_id = v_l.id;
+      update public.lessons set transport = 'none', version = version + 1, updated_by = v_me where id = v_l.id;
+      perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', '{"fields": ["transport"]}'::jsonb);
+      return;
+    end if;
+    if v_pickup and not app.may_see_transport(p_lesson) then perform app.refuse('transport_hidden'); end if;
 
     select * into v_old from public.transport_details where lesson_id = p_lesson for update;
     select coalesce(array_agg(u.f order by u.o), '{}') into v_fields
       from unnest(array[
+        case when v_kind is distinct from v_l.transport then 'transport' end,
         case when p_fields ? 'pickup_address' and v_addr is distinct from v_old.pickup_address then 'pickup_address' end,
         case when p_fields ? 'pickup_time' and v_time is distinct from v_old.pickup_time then 'pickup_time' end,
         case when p_fields ? 'pickup_min' and v_min is distinct from v_old.pickup_min then 'pickup_min' end]) with ordinality as u(f, o)
      where u.f is not null;
     if cardinality(v_fields) = 0 then return; end if;
-    insert into public.transport_details as t (lesson_id, pickup_address, pickup_time, pickup_min)
-    values (p_lesson, v_addr, v_time, v_min)
-    on conflict (lesson_id) do update
-      set pickup_address = case when p_fields ? 'pickup_address' then excluded.pickup_address else t.pickup_address end,
-          pickup_time    = case when p_fields ? 'pickup_time' then excluded.pickup_time else t.pickup_time end,
-          pickup_min     = case when p_fields ? 'pickup_min' then excluded.pickup_min else t.pickup_min end;
+    if v_kind is distinct from v_l.transport then
+      update public.lessons set transport = v_kind, version = version + 1, updated_by = v_me where id = v_l.id;
+    end if;
+    if cardinality(array_remove(v_fields, 'transport')) > 0 then
+      insert into public.transport_details as t (lesson_id, pickup_address, pickup_time, pickup_min)
+      values (p_lesson, v_addr, v_time, v_min)
+      on conflict (lesson_id) do update
+        set pickup_address = case when p_fields ? 'pickup_address' then excluded.pickup_address else t.pickup_address end,
+            pickup_time    = case when p_fields ? 'pickup_time' then excluded.pickup_time else t.pickup_time end,
+            pickup_min     = case when p_fields ? 'pickup_min' then excluded.pickup_min else t.pickup_min end;
+    end if;
     perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', jsonb_build_object('fields', to_jsonb(v_fields)));
   end
   $$;
 
--- The driver's part: driver_name, driver_phone and arranged (a JSON boolean).
--- Logistics or an admin of the lesson's edition (set_paid's rule), and only
--- once the transport is approved — before that there is no driver to arrange
--- (`transport_hidden`, what set_transport_details gave logistics before v18) —
--- and only by who may read it back (app.may_see_transport, the same refusal):
--- never a practice or demo week's team, never an archived edition's own admin.
+-- The arrangement — logistics' side (v25: app.require_transport_logistics: a global
+-- admin, or logistics — either role — of the lesson's edition, not an archive or
+-- archived; an edition's admin and content: `forbidden`), on a transport asked
+-- (`no_transport`), by who may read it back (app.may_see_transport, `transport_hidden`:
+-- never a practice or demo week's logistics). Keys: driver_name, driver_phone,
+-- arranged (a JSON boolean), pickup_time, pickup_min — the review (L3): also
+-- pickup_address and the kind (`transport`: one_way or round_trip; 'none' is
+-- `bad_value` — the withdrawal is `cancel`), so logistics fix an arranged
+-- transport's address or kind without wiping its driver — and `cancel` (JSON true,
+-- alone). The row as the patch leaves it must be:
+--   * arranged («סודרה») — a driver's name and a time (pickup_min) set, else
+--     `bad_value`; a phone is optional (the escort's page shows it);
+--   * not arranged («התבקשה») — no driver: `arranged` false clears the name and the
+--     phone (un-arranging: back to requested, the time stays), and a driver given on
+--     a row that is not being arranged is `bad_value` (a driver is set by arranging).
+-- The time may be set while requested too (logistics plan first). `cancel`: the
+-- transport is withdrawn — the kind back to 'none', the row (its address, time,
+-- driver) deleted, whatever the state: the instructor's «only logistics closes it».
+-- `arranged` or the kind changed (or a cancel) raises the lesson's version, once;
+-- the log names the fields — `arranged` among them, `transport` for a cancel or a
+-- kind changed — never a value.
 create or replace function public.set_transport_driver(p_lesson bigint, p_fields jsonb) returns void
   language plpgsql security definer set search_path = ''
   as $$
   declare
     v_l      public.lessons := app.stage_lesson(p_lesson);
-    v_me     bigint := app.require_logistics(v_l.edition_id);
+    v_me     bigint := app.require_transport_logistics(v_l.edition_id);
     v_old    public.transport_details;
     v_name   text;
     v_phone  text;
+    v_time   text;
+    v_min    integer;
+    v_addr   text;
+    v_kind   text;
     v_arr    boolean;
+    n_name   text;
+    n_phone  text;
+    n_min    integer;
     v_fields text[];
   begin
     if v_l.transport = 'none' then perform app.refuse('no_transport'); end if;
-    if v_l.approval <> 'approved' or not app.may_see_transport(p_lesson) then perform app.refuse('transport_hidden'); end if;
+    if not app.may_see_transport(p_lesson) then perform app.refuse('transport_hidden'); end if;
     if p_fields is null or jsonb_typeof(p_fields) <> 'object' then perform app.refuse('bad_value'); end if;
-    if exists (select 1 from jsonb_object_keys(p_fields) as k(k) where k.k not in ('driver_name', 'driver_phone', 'arranged'))
+    if exists (select 1 from jsonb_object_keys(p_fields) as k(k)
+                where k.k not in ('driver_name', 'driver_phone', 'arranged', 'pickup_time', 'pickup_min', 'pickup_address', 'transport', 'cancel'))
+       or (p_fields ? 'transport' and (jsonb_typeof(p_fields -> 'transport') <> 'string' or p_fields ->> 'transport' not in ('one_way', 'round_trip')))
+       or jsonb_typeof(p_fields -> 'pickup_address') not in ('string', 'null')
        or jsonb_typeof(p_fields -> 'driver_name') not in ('string', 'null')
        or jsonb_typeof(p_fields -> 'driver_phone') not in ('string', 'null')
-       or jsonb_typeof(p_fields -> 'arranged') <> 'boolean' then
+       or jsonb_typeof(p_fields -> 'pickup_time') not in ('string', 'null')
+       or jsonb_typeof(p_fields -> 'arranged') <> 'boolean'
+       or (p_fields ? 'cancel' and (p_fields -> 'cancel' <> 'true'::jsonb or (select count(*) from jsonb_object_keys(p_fields)) <> 1)) then
       perform app.refuse('bad_value');
     end if;
+    if p_fields ? 'cancel' then
+      delete from public.transport_details where lesson_id = v_l.id;
+      update public.lessons set transport = 'none', transport_arranged = false, version = version + 1, updated_by = v_me where id = v_l.id;
+      perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', '{"fields": ["transport"]}'::jsonb);
+      return;
+    end if;
+    v_min   := app.json_int(p_fields -> 'pickup_min', 0, 1830);
     v_name  := app.clean_line(p_fields ->> 'driver_name', 80);
     v_phone := app.clean_line(p_fields ->> 'driver_phone', 40);
+    v_time  := app.clean_line(p_fields ->> 'pickup_time', 60);
+    v_addr  := app.clean_line(p_fields ->> 'pickup_address', 200);
+    v_kind  := coalesce(p_fields ->> 'transport', v_l.transport);
     if v_phone is not null and char_length(regexp_replace(v_phone, '[^0-9]', '', 'g')) < 6 then perform app.refuse('bad_phone'); end if;
-    v_arr := (p_fields ->> 'arranged')::boolean;
 
     select * into v_old from public.transport_details where lesson_id = p_lesson for update;
+    v_arr   := coalesce((p_fields ->> 'arranged')::boolean, v_l.transport_arranged);
+    n_name  := case when p_fields ? 'driver_name' then v_name else v_old.driver_name end;
+    n_phone := case when p_fields ? 'driver_phone' then v_phone else v_old.driver_phone end;
+    n_min   := case when p_fields ? 'pickup_min' then v_min else v_old.pickup_min end;
+    if v_arr then
+      -- «סודרה»: a driver and a time
+      if n_name is null or n_min is null then perform app.refuse('bad_value'); end if;
+    else
+      -- «התבקשה»: no driver — set by arranging, cleared by un-arranging
+      if v_name is not null or v_phone is not null then perform app.refuse('bad_value'); end if;
+      if p_fields ? 'arranged' then n_name := null; n_phone := null; end if;
+    end if;
+
     select coalesce(array_agg(u.f order by u.o), '{}') into v_fields
       from unnest(array[
-        case when p_fields ? 'driver_name' and v_name is distinct from v_old.driver_name then 'driver_name' end,
-        case when p_fields ? 'driver_phone' and v_phone is distinct from v_old.driver_phone then 'driver_phone' end,
-        case when p_fields ? 'arranged' and v_arr is distinct from coalesce(v_old.arranged, false) then 'arranged' end]) with ordinality as u(f, o)
+        case when v_kind is distinct from v_l.transport then 'transport' end,
+        case when n_name is distinct from v_old.driver_name then 'driver_name' end,
+        case when n_phone is distinct from v_old.driver_phone then 'driver_phone' end,
+        case when v_arr is distinct from v_l.transport_arranged then 'arranged' end,
+        case when p_fields ? 'pickup_address' and v_addr is distinct from v_old.pickup_address then 'pickup_address' end,
+        case when p_fields ? 'pickup_time' and v_time is distinct from v_old.pickup_time then 'pickup_time' end,
+        case when n_min is distinct from v_old.pickup_min then 'pickup_min' end]) with ordinality as u(f, o)
      where u.f is not null;
     if cardinality(v_fields) = 0 then return; end if;
-    insert into public.transport_details as t (lesson_id, driver_name, driver_phone, arranged)
-    values (p_lesson, v_name, v_phone, coalesce(v_arr, false))
-    on conflict (lesson_id) do update
-      set driver_name  = case when p_fields ? 'driver_name' then excluded.driver_name else t.driver_name end,
-          driver_phone = case when p_fields ? 'driver_phone' then excluded.driver_phone else t.driver_phone end,
-          arranged     = case when p_fields ? 'arranged' then excluded.arranged else t.arranged end;
+    if cardinality(array_remove(array_remove(v_fields, 'arranged'), 'transport')) > 0 then
+      insert into public.transport_details as t (lesson_id, driver_name, driver_phone, pickup_address, pickup_time, pickup_min)
+      values (p_lesson, n_name, n_phone, v_addr, v_time, n_min)
+      on conflict (lesson_id) do update
+        set driver_name    = excluded.driver_name,
+            driver_phone   = excluded.driver_phone,
+            pickup_address = case when p_fields ? 'pickup_address' then excluded.pickup_address else t.pickup_address end,
+            pickup_time    = case when p_fields ? 'pickup_time' then excluded.pickup_time else t.pickup_time end,
+            pickup_min     = excluded.pickup_min;
+    end if;
+    if v_arr is distinct from v_l.transport_arranged or v_kind is distinct from v_l.transport then
+      update public.lessons set transport_arranged = v_arr, transport = v_kind, version = version + 1, updated_by = v_me where id = v_l.id;
+    end if;
     perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', jsonb_build_object('fields', to_jsonb(v_fields)));
   end
   $$;
@@ -3803,7 +3978,7 @@ create or replace function app.duty_notes(p_lesson public.lessons, p_phrases jso
              when 'always' then true
              when 'self_intro' then p_lesson.self_intro
              when 'escort_intro' then p_lesson.kind = 'lesson' and not p_lesson.self_intro
-             when 'transport' then p_lesson.transport <> 'none' and p_lesson.approval = 'approved'
+             when 'transport' then p_lesson.transport <> 'none'
              when 'memorial' then p_lesson.kind = 'memorial'
              else false
            end
@@ -4134,7 +4309,9 @@ create or replace function app.kk_write_leaders(p_group bigint, p_leaders jsonb)
 -- the lead speaker's name and gender, title, self-introduction, the duty notes,
 -- the lesson's note to the escort, the four ticks — and, only from W−7 (Israel
 -- time) of a real edition whose week has a date, the lead speaker's phone; the
--- driver's name and phone only once the transport was approved and arranged.
+-- driver's name and phone only once the transport is arranged (v25: «סודרה»,
+-- lessons.transport_arranged — before, approved and arranged); `transport` from
+-- the moment one is asked (v25; before, once approved).
 -- v20: and what presentation the lesson has (`presentation`, the state
 -- src/domain/presentations.ts presentationRows gives its row): 'file' — the
 -- current lead speaker uploaded one (a previous speaker's never counts); else
@@ -4176,8 +4353,9 @@ create or replace function public.escort_view(p_token text) returns jsonb
                  'duty_notes', app.duty_notes(l, v_ed.settings -> 'duty_phrases'),
                  'escort_note', l.escort_note,
                  'phone', case when v_ph then c.phone end,
-                 'transport', l.transport <> 'none' and l.approval = 'approved',
-                 'driver', case when v_ed.kind = 'real' and l.transport <> 'none' and l.approval = 'approved' and t.arranged
+                 -- v25: the pickup may be written while the transport is asked and not yet arranged (escort_pickup)
+                 'transport', l.transport <> 'none' and not l.transport_arranged,
+                 'driver', case when v_ed.kind = 'real' and l.transport_arranged
                                 then jsonb_build_object('name', t.driver_name, 'phone', t.driver_phone) end,
                  'ticks', app.ticks_of(l.id),
                  'presentation', case
@@ -4225,9 +4403,10 @@ create or replace function public.escort_tick(p_token text, p_lesson bigint, p_i
   $$;
 
 -- «כתובת איסוף»: the escort writes the speaker's pickup address, one line ≤ 200,
--- on a lesson whose transport was approved (`no_transport`). Write-only: it is
--- never read back through the link. The log says the field changed, and how —
--- never the value.
+-- on a lesson that asks for a transport (`no_transport`; v25 — before, once it was
+-- approved) while it is not arranged (v25: `transport_arranged` — the address is
+-- what logistics arranged by, as it is for the handler). Write-only: it is never
+-- read back through the link. The log says the field changed, and how — never the value.
 create or replace function public.escort_pickup(p_token text, p_lesson bigint, p_address text) returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -4236,7 +4415,8 @@ create or replace function public.escort_pickup(p_token text, p_lesson bigint, p
     v_l    public.lessons := app.escort_lesson(v, p_lesson);
     v_addr text;
   begin
-    if not (v_l.transport <> 'none' and v_l.approval = 'approved') then perform app.refuse('no_transport'); end if;
+    if v_l.transport = 'none' then perform app.refuse('no_transport'); end if;
+    if v_l.transport_arranged then perform app.refuse('transport_arranged'); end if;
     v_addr := app.clean_line(p_address, 200);
     if v_addr is null then perform app.refuse('bad_value'); end if;
     insert into public.transport_details (lesson_id, pickup_address) values (v_l.id, v_addr)
@@ -5325,26 +5505,25 @@ create or replace function public.get_fallen_contacts(p_fallen bigint) returns j
     end
   $$;
 
--- The transports of an edition: its closed lessons whose transport was asked
--- and is pending or approved (v18; before, approved only — «לוגיסטיקה ← הסעות»
--- still lists the approved ones, the filter is its builder's), each with its
--- details exactly as get_transport_details would show them, and since v18 the
--- request's approval and the pickup time in minutes — invoker: lessons and
--- transport_details are read through their policies, and every lesson also
--- passes app.may_see_transport, the very predicate of get_transport_details.
--- A lesson the caller may not see the details of is not in the list at all.
--- Never in a Week, never in Realtime.
+-- The transports of an edition: its closed lessons that ask for a transport —
+-- v25: every one, requested or arranged, each with its `state` ('requested' |
+-- 'arranged') and no approval (v18–v24: pending and approved, with the request's
+-- approval) — each with its details exactly as get_transport_details would show
+-- them and the pickup time in minutes; invoker: lessons and transport_details are
+-- read through their policies, and every lesson also passes app.may_see_transport,
+-- the very predicate of get_transport_details. A lesson the caller may not see the
+-- details of is not in the list at all. Never in a Week, never in Realtime.
 create or replace function public.get_transports_for(p_edition bigint) returns jsonb
   language sql stable security invoker set search_path = ''
   as $$
     select coalesce(jsonb_agg(jsonb_build_object(
              'lesson_id', l.id, 'pickup_address', t.pickup_address, 'pickup_time', t.pickup_time,
-             'driver_name', t.driver_name, 'driver_phone', t.driver_phone, 'arranged', coalesce(t.arranged, false),
-             'approval', l.approval, 'pickup_min', t.pickup_min)
+             'driver_name', t.driver_name, 'driver_phone', t.driver_phone, 'arranged', l.transport_arranged,
+             'state', case when l.transport_arranged then 'arranged' else 'requested' end, 'pickup_min', t.pickup_min)
              order by l.id), '[]'::jsonb)
       from public.lessons l
       left join public.transport_details t on t.lesson_id = l.id
-     where l.edition_id = p_edition and l.state = 'closed' and l.transport <> 'none' and l.approval in ('pending', 'approved')
+     where l.edition_id = p_edition and l.state = 'closed' and l.transport <> 'none'
        and app.may_see_transport(l.id)
   $$;
 
@@ -8021,10 +8200,9 @@ grant execute on function public.set_availability_ranges(bigint, bigint, integer
 grant select on public.transport_details to authenticated;
 grant execute on function app.may_see_transport(bigint) to authenticated;
 grant execute on function public.get_transport_details(bigint) to authenticated;
-grant execute on function public.set_transport_details(bigint, text, text, text, text, boolean) to authenticated;
-grant execute on function public.set_transport_request(bigint, jsonb) to authenticated;   -- v18: the pickup, by the handler
-grant execute on function public.set_transport_driver(bigint, jsonb) to authenticated;    -- v18: the driver, by logistics
-grant execute on function public.set_payment(bigint, integer, numeric, text) to authenticated;
+grant execute on function public.set_transport_request(bigint, jsonb) to authenticated;   -- v18: the pickup, by the handler; v25 the kind too
+grant execute on function public.set_transport_driver(bigint, jsonb) to authenticated;    -- v18: the driver, by logistics; v25 arranged, cancelled
+grant execute on function public.set_payment(bigint, integer, numeric) to authenticated;  -- v25: the amount alone
 grant execute on function public.decide_payments(bigint[], integer[], text, text) to authenticated;
 grant execute on function public.mark_confirm_sent(bigint, integer) to authenticated;
 grant execute on function public.set_escort(bigint, integer, bigint, boolean, text) to authenticated;

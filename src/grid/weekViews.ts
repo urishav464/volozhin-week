@@ -93,8 +93,8 @@ export interface TransportCell extends ShiftPlace {
 /** The frame's cells, by kind — what RotaWeek draws and the details panel lists. */
 export type ShiftCells = { kind: "duties"; shifts: LensShift[][] } | { kind: "staff"; shifts: StaffCell[][] } | { kind: "transports"; shifts: TransportCell[][] };
 
-/** A transport's state in a word (הסעה: feminine) — the board's BoardState. */
-export const TRANSPORT_STATE_LABEL: Record<BoardState, string> = { pending: "ממתינה", approved: "אושרה", arranged: "סודרה" };
+/** A transport's state in a word (הסעה: feminine) — the board's BoardState (v25: no approval step). */
+export const TRANSPORT_STATE_LABEL: Record<BoardState, string> = { requested: "התבקשה", arranged: "סודרה" };
 
 /** «תורנויות חניכים»: the lens's cells, the duties alone — the shift's staff are the next view's. */
 export function dutyCells(edition: RotaEdition, data: RotaData): LensShift[][] {
@@ -143,7 +143,8 @@ export function transportCells(week: TransportWeek, details: readonly LessonTran
         speaker: lane.speaker,
         title: lane.title,
         state: lane.state,
-        driver: lane.details?.driver_name?.trim() || null,
+        // the driver once arranged (v25: a requested row has none — a name left from v24 is not one)
+        driver: lane.state === "arranged" ? lane.details?.driver_name?.trim() || null : null,
       };
       const pickup = boardPickupMin(l.start_min, lane.details);
       const there = pickup == null ? { day, from: l.start_min } : tripPieces(day, pickup, l.start_min)[0];

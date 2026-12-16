@@ -137,8 +137,8 @@ export interface TransportLeg {
   start: number;
   /** The lesson's speakers («» when none is named). */
   speaker: string;
-  /** Where it stands, as the board says it: waits for the decision, approved, approved and «סודר». */
-  state: "pending" | "approved" | "arranged";
+  /** Where it stands, as the board says it (v25): «התבקשה» (requested) or «סודרה» (arranged). */
+  state: "requested" | "arranged";
 }
 
 /** A leg in the schedule: its column (the staff's clock — a pickup before 06:30 is the night before) and its row. */

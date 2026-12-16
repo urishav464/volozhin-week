@@ -56,24 +56,26 @@ describe("a failed read, said or quiet (the last review)", () => {
 });
 
 describe("the board's key", () => {
-  it("a pickup corrected or a driver arranged changes no lesson — the key stays, which is why the read polls too", async () => {
+  it("a pickup corrected or a payment decided moves no transport — v25: arranging does (the lesson's own state); the read polls for the rest", async () => {
     const port = new DemoPort();
     const cmds = port.commands(1);
     const week = await port.loadWeek(1);
-    const lesson = week.lessons.find((l) => l.state === "closed" && l.approval === "pending" && l.transport !== "none")!;
-    expect(lesson, "a pending transport in the demo").toBeDefined();
+    const lesson = week.lessons.find((l) => l.state === "closed" && l.approval === "pending" && l.transport !== "none" && !l.transport_arranged)!;
+    expect(lesson, "a requested transport with a pending payment in the demo").toBeDefined();
     await cmds.setTransportRequest(lesson.id, { pickup_time: "07:00", pickup_min: 420 });
     const key = boardKey(await port.loadWeek(1));
     await cmds.setTransportRequest(lesson.id, { pickup_time: "05:30", pickup_min: 330 }); // the pickup corrected alone
     expect(boardKey(await port.loadWeek(1))).toBe(key);
     expect((await cmds.transports()).find((t) => t.lesson_id === lesson.id)).toMatchObject({ pickup_time: "05:30", pickup_min: 330 });
-    // approved, then a driver arranged: the approval changes the key, the driver does not
+    // the payment approved: its version moves (the board re-reads), the state stays «התבקשה»
     const v = (await port.loadWeek(1)).lessons.find((l) => l.id === lesson.id)!.version;
     await cmds.decidePayments([{ lesson_id: lesson.id, version: v }], "approved");
     const approved = boardKey(await port.loadWeek(1));
     expect(approved).not.toBe(key);
+    expect(approved).toContain(`${lesson.id}:${v + 1}:requested`);
+    // arranged: the lesson says so — the key moves with it
     await cmds.setTransportDriver(lesson.id, { driver_name: "נהג/ת לדוגמה", arranged: true });
-    expect(boardKey(await port.loadWeek(1))).toBe(approved);
-    expect((await cmds.transports()).find((t) => t.lesson_id === lesson.id)?.arranged).toBe(true);
+    expect(boardKey(await port.loadWeek(1))).toContain(`${lesson.id}:${v + 2}:arranged`);
+    expect((await cmds.transports()).find((t) => t.lesson_id === lesson.id)).toMatchObject({ arranged: true, state: "arranged" });
   });
 });

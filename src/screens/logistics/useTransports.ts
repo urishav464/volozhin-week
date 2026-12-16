@@ -45,11 +45,14 @@ export function sayFailure(quiet: boolean, shown: boolean): boolean {
   return !quiet || !shown;
 }
 
-/** The board's key: each lesson it shows, its version and decision — a request sent, changed or decided reads again. */
+/**
+ * The board's key: each lesson it shows, its version and its transport's state (v25: «התבקשה» / «סודרה» — before, the
+ * request's decision) — a transport asked, changed, arranged or cancelled reads again.
+ */
 export function boardKey(week: Pick<Week, "lessons">): string {
   return week.lessons
     .filter(onBoard)
-    .map((l) => `${l.id}:${l.version}:${l.approval}`)
+    .map((l) => `${l.id}:${l.version}:${l.transport_arranged ? "arranged" : "requested"}`)
     .join(",");
 }
 

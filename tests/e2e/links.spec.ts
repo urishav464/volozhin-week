@@ -99,7 +99,7 @@ test.describe("demo build", () => {
     await expect(page.getByText("במכשיר משותף: ההיסטוריה של הדפדפן שומרת את הקישור כפי שנפתח, ולכן מוחקים אותו משם.")).toBeVisible();
     await expect(page.getByText("טלפון המרצה")).toHaveCount(0);
     await expect(page.getByText("טלפון לדוגמה")).toHaveCount(0);
-    await expect(page.getByRole("form", { name: "כתובת איסוף" })).toHaveCount(0); // no transport approved for these
+    await expect(page.getByRole("form", { name: "כתובת איסוף" })).toHaveCount(0); // no transport asked for these
     await noSidewaysScroll(page);
 
     // a tick keeps its time; unticked, it is gone
@@ -123,20 +123,14 @@ test.describe("demo build", () => {
     await expect(page.getByText(/כדי שלא יישאר בהיסטוריה/)).toHaveCount(0); // never promised: the browser's history keeps what was opened
   });
 
-  test("the pickup address: offered where transport was approved, sent to the team, never shown back", async ({ page }) => {
+  test("the pickup address: not offered once logistics arranged the transport (v25) — the rest of the card as before", async ({ page }) => {
     await page.goto(`${demoUrl()}/e#${SEEDED.escort(1)}`);
     const l = escortLessons(page).first();
     await expect(l).toContainText("פתיחת השבוע (לדוגמה)");
     await expect(l.getByRole("checkbox", { name: /^הזכרתי למרצה/ })).toBeChecked(); // the demo's ticks
     await expect(l.getByRole("checkbox", { name: /^פגשתי בחניה/ })).toBeChecked();
-    const pickup = l.getByRole("form", { name: "כתובת איסוף" });
-    await expect(pickup.getByLabel("כתובת איסוף למרצה")).toHaveValue(""); // what is stored is never read back
-    await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
-    await expect(pickup.getByRole("alert")).toHaveText("צריך לכתוב כתובת.");
-    await pickup.getByLabel("כתובת איסוף למרצה").fill("כתובת חדשה לדוגמה");
-    await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
-    await expect(pickup.getByRole("status")).toHaveText("הכתובת נשלחה לצוות. היא לא מוצגת כאן, כדי לשמור על פרטיות המרצה.");
-    await expect(pickup.getByLabel("כתובת איסוף למרצה")).toHaveValue("");
+    // the demo's Sunday 08:30 is «סודרה»: the address is logistics' now (escort_pickup refuses it); a demo edition shows no driver
+    await expect(l.getByRole("form", { name: "כתובת איסוף" })).toHaveCount(0);
     await page.getByRole("button", { name: "טעינה מחדש" }).click();
     await expect(page.getByText("כתובת חדשה לדוגמה")).toHaveCount(0);
     await expect(page.getByText("כתובת לדוגמה")).toHaveCount(0);
@@ -876,13 +870,13 @@ test.describe("mock build", () => {
       {
         lesson_id: 41, kind: "lesson", day: 1, date: addDays(start, 1), start_min: 1200, end_min: 1275, room: "חדר לדוגמה",
         speaker: { name: "ד״ר מרצה לדוגמה", gender: "f" }, title: "כותרת לדוגמה", self_intro: false, duty_notes: ["ניסוח לדוגמה"],
-        escort_note: "הערה לדוגמה", phone: "טלפון לדוגמה מהשרת", transport: true, driver: { name: "נהג/ת לדוגמה", phone: "טלפון נהג/ת לדוגמה" },
+        escort_note: "הערה לדוגמה", phone: "טלפון לדוגמה מהשרת", transport: false, driver: { name: "נהג/ת לדוגמה", phone: "טלפון נהג/ת לדוגמה" }, // v25: arranged — no pickup form
         ticks: { reminded: null, met: null, introduced: null, gift: null }, presentation: "none",
       },
       {
         lesson_id: 42, kind: "lesson", day: 2, date: addDays(start, 2), start_min: 510, end_min: 585, room: "חדר לדוגמה",
         speaker: { name: "מרצה בלי טלפון לדוגמה", gender: "m" }, title: "כותרת שנייה לדוגמה", self_intro: true, duty_notes: [],
-        escort_note: null, phone: null, transport: false, driver: null, ticks: { reminded: null, met: null, introduced: null, gift: null }, presentation: "none",
+        escort_note: null, phone: null, transport: true, driver: null, ticks: { reminded: null, met: null, introduced: null, gift: null }, presentation: "none", // asked, not arranged
       },
       {
         lesson_id: 43, kind: "memorial", day: 2, date: addDays(start, 2), start_min: 780, end_min: 795, room: "חדר לדוגמה",
@@ -987,12 +981,38 @@ test.describe("mock build", () => {
     await expect(memorial).not.toContainText("טלפון המרצה");
     await l.getByRole("checkbox", { name: /^הזכרתי למרצה/ }).check();
     await expect(l.getByRole("checkbox", { name: /^הזכרתי למרצה/ })).toBeChecked();
-    await l.getByLabel("כתובת איסוף למרצה").fill("  כתובת לדוגמה  ");
-    await l.getByRole("button", { name: "שליחה לצוות" }).click();
-    await expect(l.getByRole("status")).toContainText("הכתובת נשלחה לצוות");
+    // v25: the arranged one (a driver) takes no address; the one asked and not arranged does
+    await expect(l.getByRole("form", { name: "כתובת איסוף" })).toHaveCount(0);
+    const pickup = noPhone.getByRole("form", { name: "כתובת איסוף" });
+    await expect(pickup).toContainText("התבקשה הסעה.");
+    await expect(pickup.getByLabel("כתובת איסוף למרצה")).toHaveValue(""); // what is stored is never read back
+    await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
+    await expect(pickup.getByRole("alert")).toHaveText("צריך לכתוב כתובת.");
+    await pickup.getByLabel("כתובת איסוף למרצה").fill("  כתובת לדוגמה  ");
+    await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
+    await expect(pickup.getByRole("status")).toHaveText("הכתובת נשלחה לצוות. היא לא מוצגת כאן, כדי לשמור על פרטיות המרצה.");
+    await expect(pickup.getByLabel("כתובת איסוף למרצה")).toHaveValue("");
     expect(sb.rpc.get("escort_view")).toEqual([{ p_token: TOKEN }]);
     expect(sb.rpc.get("escort_tick")).toEqual([{ p_token: TOKEN, p_lesson: 41, p_item: "reminded", p_on: true }]);
-    expect(sb.rpc.get("escort_pickup")).toEqual([{ p_token: TOKEN, p_lesson: 41, p_address: "  כתובת לדוגמה  " }]);
+    expect(sb.rpc.get("escort_pickup")).toEqual([{ p_token: TOKEN, p_lesson: 42, p_address: "  כתובת לדוגמה  " }]);
+    // the review (L5; the second review): arranged meanwhile — the escort's own sentence (not the team's), and the page
+    // read again; the link then answers as the database does once arranged (no pickup to write, the driver): the form
+    // goes, the sentence stays in the card, and the driver shows
+    await page.route("**/rest/v1/rpc/escort_pickup", (route) =>
+      route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ code: "P0001", message: "transport_arranged", details: null, hint: null }) }),
+    );
+    sb.answers.set("escort_view", {
+      ...escortView,
+      lessons: escortView.lessons.map((x) => (x.lesson_id === 42 ? { ...x, transport: false, driver: { name: "נהג/ת שני/ה לדוגמה", phone: "טלפון נהג/ת שני/ה לדוגמה" } } : x)),
+    } satisfies EscortView);
+    const views = sb.count("/rest/v1/rpc/escort_view");
+    await pickup.getByLabel("כתובת איסוף למרצה").fill("כתובת נוספת לדוגמה");
+    await pickup.getByRole("button", { name: "שליחה לצוות" }).click();
+    await expect.poll(() => sb.count("/rest/v1/rpc/escort_view")).toBeGreaterThan(views);
+    await expect(noPhone.getByRole("form", { name: "כתובת איסוף" })).toHaveCount(0);
+    await expect(noPhone.locator("[data-pickup-arranged]")).toHaveText("ההסעה כבר סודרה על ידי הלוגיסטיקה, ולכן הכתובת לא נשלחה. הדף נטען מחדש.");
+    await expect(noPhone).toContainText("נהג/ת שני/ה לדוגמה");
+    await page.unroute("**/rest/v1/rpc/escort_pickup");
 
     // the sign-up: the sessions with their dates, one book, one call, the same answer
     await page.goto(`${mockUrl()}/k#${TOKEN}`);

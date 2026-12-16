@@ -3,8 +3,8 @@
 // who introduces the speaker, «משהו שחשוב לדעת»; the speaker's phone only from
 // W−7 (public.escort_view decides — the page shows what came); the driver once
 // the transport is arranged; the four ticks; and, for a lesson whose transport
-// was approved, a pickup address the escort may send — write-only, never shown
-// back. Phone first: one card per lesson. v20: the escort opens the lesson's
+// is asked and not yet arranged (v25), a pickup address the escort may send —
+// write-only, never shown back. Phone first: one card per lesson. v20: the escort opens the lesson's
 // presentation in the hall — escort_view says its state alone (`presentation`),
 // and the card says where the file is on the hall's computer: the day's folder
 // and the name's start, from the day, the start and the room by `entryPrefix`,
@@ -128,6 +128,9 @@ function LessonCard({
   // from W−7 the phones come; a lesson whose speaker has none on file says where it is, so it is not taken for a fault
   const phoneAtTeam = !memorial && l.speaker != null && !l.phone && view.phones_from != null && israelDate(new Date().toISOString()) >= view.phones_from;
   const presentation = memorial ? null : escortPresentationLine(l.presentation, l.day, l.start_min, l.room);
+  // the second review: a pickup sent after logistics arranged the transport — said in the card, where it stays after the
+  // page is read again (the form goes then: the link answers `transport` false once arranged)
+  const [arrangedNote, setArrangedNote] = useState(false);
   return (
     <article aria-labelledby={`${id}-h`} data-escort-lesson={l.lesson_id} className="space-y-3 rounded-xl border border-line bg-card p-4 shadow-sm">
       <div>
@@ -199,7 +202,12 @@ function LessonCard({
       )}
       {/* a memorial slot has no speaker to remind, meet or introduce: the liaison's role instead (no family contact) */}
       {ticksApply(l) ? <Ticks lesson={l} port={port} token={token} onTicks={onTicks} onLost={onLost} /> : <p className="text-sm font-bold">{liaisonLine(view.escort.gender)}</p>}
-      {l.transport && <Pickup lesson={l} port={port} token={token} onLost={onLost} />}
+      {arrangedNote && (
+        <p role="alert" data-pickup-arranged className="rounded-lg bg-sand-soft px-3 py-2 text-sm">
+          {ESCORT_ARRANGED}
+        </p>
+      )}
+      {l.transport && <Pickup lesson={l} port={port} token={token} onLost={onLost} onArranged={() => setArrangedNote(true)} />}
     </article>
   );
 }
@@ -287,8 +295,11 @@ function Ticks({
   );
 }
 
+/** An escort's pickup sent after logistics arranged the transport (escort_pickup's `transport_arranged`). */
+export const ESCORT_ARRANGED = "ההסעה כבר סודרה על ידי הלוגיסטיקה, ולכן הכתובת לא נשלחה. הדף נטען מחדש.";
+
 /** The pickup address: sent to the team, never read back through the link. */
-function Pickup({ lesson: l, port, token, onLost }: { lesson: EscortLesson; port: PublicPort; token: string; onLost: () => void }) {
+function Pickup({ lesson: l, port, token, onLost, onArranged }: { lesson: EscortLesson; port: PublicPort; token: string; onLost: () => void; onArranged: () => void }) {
   const id = useId();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -311,6 +322,11 @@ function Pickup({ lesson: l, port, token, onLost }: { lesson: EscortLesson; port
       else if (code === "link_invalid") {
         setProblem("הכתובת לא נשלחה: השיעור כבר לא מופיע בקישור הזה. הדף נטען מחדש.");
         onLost();
+      } else if (code === "transport_arranged") {
+        // the review (L5): arranged meanwhile — the escort's own words (not the trainees'), said by the card (it stays
+        // after the read: this form goes), and the page read again, where the driver now shows
+        onArranged();
+        onLost();
       } else setProblem(code ? errorMessage(code) : "הכתובת לא נשלחה. אפשר לנסות שוב.");
     } finally {
       setBusy(false);
@@ -322,7 +338,7 @@ function Pickup({ lesson: l, port, token, onLost }: { lesson: EscortLesson; port
         כתובת איסוף למרצה
       </label>
       <p id={`${id}-hint`} className="text-xs text-ink-soft">
-        ההסעה אושרה. אם {byGender(g, "המרצה מסר לך מאיפה לאסוף אותו", "המרצה מסרה לך מאיפה לאסוף אותה", "המרצה מסר/ה לך מאיפה לאסוף אותו/ה")}, כותבים
+        התבקשה הסעה. אם {byGender(g, "המרצה מסר לך מאיפה לאסוף אותו", "המרצה מסרה לך מאיפה לאסוף אותה", "המרצה מסר/ה לך מאיפה לאסוף אותו/ה")}, כותבים
         כאן. הכתובת עוברת לצוות, ולא מוצגת בדף הזה שוב.
       </p>
       <input

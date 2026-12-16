@@ -1,13 +1,13 @@
 // From placement to arrival (milestone 3) in a real browser — the stages on the lesson page (since the reset's phase 5
 // the writing grid's panel shows a closed lesson's summary: its five dots, «לדף השיעור», «פעולות נוספות»). Demo build,
 // every width: a payment request saved on the lesson page and approved (and another refused) from «אישורים», the badge
-// counting requests; the summary message (blocked without a template and while the date is TBD, then sent; a change
+// counting payments — and (v25) the transport asked beside it, arranged on the board, the dot done only then; the summary message (blocked without a template and while the date is TBD, then sent; a change
 // after it raises «לעדכן את המרצה», sending again clears it), an escort with the gap warning — on the escorts' page,
 // the lesson page's step reading it (the panel lists the warning once saved) —, sources and their dot, a trainee's delete listing the lessons they escort; on «ימים» a closed lesson's next
 // step — in the words «המרצים שלי» had — opens its lesson page at that step. Mock build: every stage RPC goes out by the
 // contract's parameter names (tests/sql/stages.test.ts pins them in the database) with the member's own token — the
-// transport as the request's pickup (set_transport_request) and the driver's half (set_transport_driver), never the old
-// whole-details write; staff's `/grid` is their week at `/`; an archive's lesson reads its sheet and transport only; a
+// transport as the request with its kind and pickup (set_transport_request) — the lesson page never arranges one
+// (set_transport_driver is the board's), never the old whole-details write; staff's `/grid` is their week at `/`; an archive's lesson reads its sheet and transport only; a
 // logistics member (`/grid` → «השבוע») is offered «שולם» and the transport only, and decides nothing in a practice week. Synthetic people and wording only («נוסח לדוגמה»):
 // the real template is the instructor's. «אישורים» and the transport board themselves: approvals.spec.ts.
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
@@ -69,42 +69,48 @@ test.describe("demo build", () => {
     await expect(body).toBeFocused();
   });
 
-  test("payment: the handler asks on the lesson page, the instructor approves (and rejects) from the queue; the badge counts requests", async ({ page }, info) => {
+  test("payment: the handler asks on the lesson page, the instructor approves (and rejects) from the queue; the badge counts payments; the transport is arranged on the board (v25)", async ({ page }, info) => {
     await page.goto(demoUrl());
     const badge = nav(page).getByRole("link", { name: /אישורים/ });
-    await expect(badge).toHaveAccessibleName("אישורים, 2 ממתינים"); // the demo's waiting request, and a speaker who agreed and waits (v14)
+    await expect(badge).toHaveAccessibleName("אישורים, 2 ממתינים"); // the demo's waiting payment, and a speaker who agreed and waits (v14)
 
     // the grid's panel is a summary: the stages are worked on the lesson page
     const pay = await lessonPage(page, info, "ראשון", "מרצה 07", "pay");
     await expect(pay).toHaveAttribute("data-state", "na");
-    const form = pay.getByRole("form", { name: "בקשת תשלום והסעה" });
+    const form = pay.getByRole("form", { name: "בקשת תשלום" });
     await form.getByRole("radio", { name: "תשלום", exact: true }).check();
     await form.getByRole("button", { name: "שליחה לאישור" }).click();
     await expect(form.getByRole("alert")).toContainText("צריך לכתוב את הסכום"); // never a default amount
     await form.getByLabel("סכום בשקלים").fill("150");
-    await form.getByRole("radio", { name: "הלוך ושוב" }).check();
-    // a transport asks for its pickup (the demo's user is a global admin: the pickup is theirs to read)
-    await form.getByLabel("כתובת איסוף").fill("כתובת לדוגמה 7");
-    await form.getByLabel("שעת איסוף").fill("13:30");
     await form.getByRole("button", { name: "שליחה לאישור" }).click();
-    await expect(toast(page, "הבקשה נשלחה לאישור")).toBeVisible();
+    await expect(toast(page, "בקשת התשלום נשלחה לאישור")).toBeVisible();
     await expect(pay).toHaveAttribute("data-state", "waiting");
     await expect(pay).toContainText("150 ₪");
-    // one primary action: the decision (the demo's user is the instructor); the saved request waits behind «שינוי הבקשה»
+    // the decision (the demo's user is the instructor); the saved request waits behind «שינוי הבקשה»
     await expect(pay.getByRole("group", { name: "החלטה על הבקשה" })).toBeVisible();
-    await expect(pay.getByRole("form", { name: "בקשת תשלום והסעה" })).toHaveCount(0);
+    await expect(pay.getByRole("form", { name: "בקשת תשלום" })).toHaveCount(0);
     await pay.getByRole("button", { name: "שינוי הבקשה" }).click();
-    await expect(pay.getByRole("form", { name: "בקשת תשלום והסעה" }).getByLabel("סכום בשקלים")).toHaveValue("150");
-    await pay.getByRole("form", { name: "בקשת תשלום והסעה" }).getByRole("button", { name: "ביטול" }).click();
-    await expect(pay.getByRole("form", { name: "בקשת תשלום והסעה" })).toHaveCount(0);
+    await expect(pay.getByRole("form", { name: "בקשת תשלום" }).getByLabel("סכום בשקלים")).toHaveValue("150");
+    await pay.getByRole("form", { name: "בקשת תשלום" }).getByRole("button", { name: "ביטול" }).click();
+    await expect(pay.getByRole("form", { name: "בקשת תשלום" })).toHaveCount(0);
     await expect(pay.getByRole("button", { name: "שינוי הבקשה" })).toBeFocused();
     await expect(badge).toHaveAccessibleName("אישורים, 3 ממתינים");
+    // the transport: its own request — asked with its pickup (the demo's user is a global admin: the pickup is theirs to read)
+    const transport = pay.getByRole("form", { name: "בקשת הסעה" });
+    await transport.getByRole("radio", { name: "הלוך ושוב" }).check();
+    await transport.getByLabel("כתובת איסוף").fill("כתובת לדוגמה 7");
+    await transport.getByLabel("שעת איסוף").fill("13:30");
+    await transport.getByRole("button", { name: "בקשת הסעה" }).click();
+    await expect(toast(page, "ההסעה התבקשה — הלוגיסטיקה תסדר אותה")).toBeVisible();
+    await expect(pay.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "requested");
+    await expect(badge).toHaveAccessibleName("אישורים, 3 ממתינים"); // a transport waits for no approval
     await noSidewaysScroll(page);
 
     await badge.click();
-    const requests = page.getByRole("list", { name: "בקשות שממתינות לאישור" });
+    const requests = page.getByRole("list", { name: "בקשות תשלום שממתינות לאישור" });
     await expect(requests.getByRole("listitem")).toHaveCount(2);
-    await expect(requests.getByRole("listitem").filter({ hasText: "מרצה 07" })).toContainText("150 ₪ · הלוך ושוב");
+    await expect(requests.getByRole("listitem").filter({ hasText: "מרצה 07" })).toContainText("150 ₪");
+    await expect(requests.getByRole("listitem").filter({ hasText: "מרצה 07" })).not.toContainText("הלוך ושוב"); // payments only
     await noSidewaysScroll(page);
     await requests.getByRole("button", { name: "אישור הבקשה של מרצה 07" }).click();
     await expect(toast(page, "הבקשה אושרה")).toBeVisible();
@@ -115,10 +121,32 @@ test.describe("demo build", () => {
     await page.getByRole("group", { name: "דחיית הבקשה של פרופ׳ מרצה 04" }).getByLabel("למה? (לא חובה, גלוי לצוות)").fill("נתון לדוגמה: לבדוק שוב");
     await page.getByRole("button", { name: "לא לאשר" }).click();
     await expect(toast(page, "הבקשה לא אושרה")).toBeVisible();
-    await expect(page.getByText("אין בקשות שממתינות לאישור.")).toBeVisible();
+    await expect(page.getByText("אין בקשות תשלום שממתינות לאישור.")).toBeVisible();
     await expect(badge).toHaveAccessibleName("אישורים, 1 ממתין");
 
-    // back on the week: approved — the card's first dot is done
+    // back on the week: the payment approved, the transport not yet arranged — the card's first dot still waits
+    await nav(page).getByRole("link", { name: "השבוע" }).click();
+    if (info.project.name !== "desktop") await page.getByRole("tab", { name: "ראשון" }).click();
+    await expect(card(page, "מרצה 07").locator('[data-stage="pay"]')).toHaveAttribute("data-state", "waiting");
+
+    // the request is on the board — arranged there; the lesson page then says «סודרה» with the driver's name
+    const again = await lessonPage(page, info, "ראשון", "מרצה 07", "pay");
+    await again.locator("[data-to-board]").click();
+    await expect(page).toHaveURL(/\/logistics\/speakers\/transports\?day=0$/);
+    const row = page.locator("li[data-transport-row]").filter({ hasText: "מרצה 07" });
+    await expect(row).toHaveAttribute("data-state", "requested");
+    await row.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    const arrange = row.getByRole("form", { name: /^סידור ההסעה/ });
+    await expect(arrange.getByLabel("שעת איסוף")).toHaveValue("13:30"); // the request's time
+    await arrange.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await arrange.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(toast(page, "ההסעה סודרה")).toBeVisible();
+    await expect(row).toHaveAttribute("data-state", "arranged");
+    await row.getByRole("link", { name: /^לדף השיעור/ }).click();
+    const done = page.locator('[data-page-step="pay"]');
+    await expect(done.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "arranged");
+    await expect(done.locator("[data-driver]")).toHaveText("נהג/ת לדוגמה");
+    await expect(done).toHaveAttribute("data-state", "done");
     await nav(page).getByRole("link", { name: "השבוע" }).click();
     if (info.project.name !== "desktop") await page.getByRole("tab", { name: "ראשון" }).click();
     await expect(card(page, "מרצה 07").locator('[data-stage="pay"]')).toHaveAttribute("data-state", "done");
@@ -323,7 +351,25 @@ test.describe("demo build", () => {
     await expect(toast(page, "הבקשה אושרה")).toBeVisible();
     await nav(page).getByRole("link", { name: "ימים" }).click();
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^שני/ }).click();
+    // the review (M3): the payment decided, the handler's own next step — the transport, not yet arranged, said beside it
     await expect(slot("מרצה 04")).toContainText("לשלוח סיכום");
+    await expect(slot("מרצה 04")).toContainText("ההסעה מחכה לסידור של הלוגיסטיקה");
+    // arranged on the board (its link from the lesson page): the line goes
+    await slot("מרצה 04").getByRole("link", { name: "לשיעור" }).click();
+    const payStep = page.locator('[data-page-step="pay"]');
+    if ((await payStep.locator("h3 button").getAttribute("aria-expanded")) !== "true") await payStep.locator("h3 button").click(); // it opens on «לשלוח סיכום»
+    await payStep.locator("[data-to-board]").click();
+    const row = page.locator("li[data-transport-row]").filter({ hasText: "מרצה 04" });
+    await row.getByRole("button", { name: /^סידור ההסעה/ }).click();
+    const arrange = row.getByRole("form", { name: /^סידור ההסעה/ });
+    await arrange.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await arrange.getByLabel("שעת איסוף").fill("07:00");
+    await arrange.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(toast(page, "ההסעה סודרה")).toBeVisible();
+    await nav(page).getByRole("link", { name: "ימים" }).click();
+    await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^שני/ }).click();
+    await expect(slot("מרצה 04")).toContainText("לשלוח סיכום");
+    await expect(slot("מרצה 04")).not.toContainText("ההסעה מחכה לסידור");
 
     // the other days' steps: «חסרים מקורות», «חסר מלווה» (its link at the escort's step), and one all in place
     await page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: /^רביעי/ }).click();
@@ -365,21 +411,24 @@ test.describe("mock build", () => {
     await expect(page.getByRole("grid", { name: "רשת השבוע" })).toBeVisible();
     const lessonOf = (day: number, start: number) => week.lessons.find((l) => l.day === day && l.start_min === start && l.state === "closed")!.id;
 
-    // a lesson with nothing yet, on its page: the request (and its pickup), the escort, the sources
+    // a lesson with nothing yet, on its page: the payment, then the transport (and its pickup) — v25: two calls; the escort, the sources
     const seven = lessonOf(0, 870);
     await page.goto(`${mockUrl()}/lesson/${seven}?step=pay`);
     const pay = step(page, "pay");
-    await pay.getByRole("radio", { name: "תשלום", exact: true }).check();
-    await pay.getByLabel("סכום בשקלים").fill("1,500");
-    await pay.getByRole("radio", { name: "הלוך", exact: true }).check();
-    await expect(pay.getByLabel("כתובת איסוף")).toHaveValue("כתובת לדוגמה"); // as read
-    await pay.getByLabel("שעת איסוף").fill("13:45");
-    await pay.getByRole("button", { name: "שליחה לאישור" }).click();
+    const payment = pay.getByRole("form", { name: "בקשת תשלום" });
+    await payment.getByRole("radio", { name: "תשלום", exact: true }).check();
+    await payment.getByLabel("סכום בשקלים").fill("1,500");
+    await payment.getByRole("button", { name: "שליחה לאישור" }).click();
+    await expect.poll(() => sb.rpc.get("set_payment")).toEqual([{ p_lesson: seven, p_version: 1, p_pay_amount: 1500 }]);
+    const transport = pay.getByRole("form", { name: "בקשת הסעה" });
+    await transport.getByRole("radio", { name: "הלוך", exact: true }).check();
+    await expect(transport.getByLabel("כתובת איסוף")).toHaveValue("כתובת לדוגמה"); // as read
+    await transport.getByLabel("שעת איסוף").fill("13:45");
+    await transport.getByRole("button", { name: "בקשת הסעה" }).click();
     await expect.poll(() => sb.rpc.get("set_transport_request")).toEqual([
-      // 13:45 on the lesson's day: minute 825, before the 14:30 start
-      { p_lesson: seven, p_fields: { pickup_address: "כתובת לדוגמה", pickup_time: "13:45", pickup_min: 825 } },
+      // the kind and the pickup; 13:45 on the lesson's day: minute 825, before the 14:30 start
+      { p_lesson: seven, p_fields: { transport: "one_way", pickup_address: "כתובת לדוגמה", pickup_time: "13:45", pickup_min: 825 } },
     ]);
-    expect(sb.rpc.get("set_payment")).toEqual([{ p_lesson: seven, p_version: 1, p_pay_amount: 1500, p_transport: "one_way" }]);
 
     const sources = (await openStep(page, "sources")).getByRole("form", { name: "מקורות", exact: true });
     await sources.getByRole("radio", { name: "דף מקורות ומצגת" }).check();
@@ -398,22 +447,19 @@ test.describe("mock build", () => {
     await escort.getByRole("button", { name: "שמירה", exact: true }).click();
     await expect.poll(() => sb.rpc.get("set_escort")).toEqual([{ p_lesson: seven, p_version: 1, p_roster: 1, p_self_intro: false, p_note: "נתון לדוגמה" }]);
 
-    // an approved transport: the details read one lesson at a time; the staff set the driver's half only
+    // an arranged transport (v25): the details read one lesson at a time — «סודרה», the driver's name, never the phone;
+    // the lesson page arranges nothing (the board does), and the request is shut: logistics change it now
     const one = lessonOf(0, 510);
+    sb.answers.set("get_transport_details", { pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: "נהג/ת לדוגמה", driver_phone: "123 456 789", arranged: true });
     await page.goto(`${mockUrl()}/lesson/${one}?step=pay`);
-    const details = step(page, "pay").getByRole("group", { name: "פרטי ההסעה" });
+    const details = step(page, "pay").getByRole("group", { name: "הסעה" });
+    await expect(details.locator("[data-transport-state]")).toHaveAttribute("data-transport-state", "arranged");
     await expect(details).toContainText("כתובת לדוגמה");
+    await expect(details.locator("[data-driver]")).toHaveText("נהג/ת לדוגמה");
+    await expect(details).not.toContainText("123 456 789");
+    await expect(details.locator("[data-ask-logistics]")).toBeVisible();
+    await expect(details.getByRole("button")).toHaveCount(0);
     expect(sb.rpc.get("get_transport_details")).toContainEqual({ p_lesson: one });
-    await expect(details.getByRole("button", { name: "עריכת פרטי ההסעה" })).toHaveCount(0); // the old whole-details form is gone
-    await details.getByRole("button", { name: "עריכת הנהג/ת" }).click();
-    const driver = details.getByRole("form", { name: /^עריכת הנהג\/ת/ });
-    await driver.getByLabel("טלפון הנהג/ת").fill("123 456 789");
-    await driver.getByRole("checkbox", { name: "סודר" }).check();
-    // meanwhile the escort sends a pickup address through their link: the driver's half never writes the pickup
-    sb.answers.set("get_transport_details", { pickup_address: "כתובת מהמלווה לדוגמה", pickup_time: null, pickup_min: null, driver_name: null, driver_phone: null, arranged: false });
-    await driver.getByRole("button", { name: "שמירה", exact: true }).click();
-    await expect.poll(() => sb.rpc.get("set_transport_driver")).toEqual([{ p_lesson: one, p_fields: { driver_phone: "123 456 789", arranged: true } }]);
-    await expect(toast(page, "פרטי הנהג/ת נשמרו")).toBeVisible();
 
     // an approved payment: «שולם»; the message: «סומן כנשלח»
     const twelve = lessonOf(1, 1200);
@@ -451,13 +497,14 @@ test.describe("mock build", () => {
     ]);
 
     // every one of them carried the member's own token; the old whole-details write never went (the reset, phase 5)
-    const rpcs = ["set_payment", "set_transport_request", "set_escort", "set_sources", "get_transport_details", "set_transport_driver", "set_paid", "get_speaker_contacts", "mark_confirm_sent", "decide_payments", "set_confirm_template", "set_duty_phrases"];
+    const rpcs = ["set_payment", "set_transport_request", "set_escort", "set_sources", "get_transport_details", "set_paid", "get_speaker_contacts", "mark_confirm_sent", "decide_payments", "set_confirm_template", "set_duty_phrases"];
     for (const fn of rpcs) {
       const calls = sb.calls.filter((c) => c.path === `/rest/v1/rpc/${fn}`);
       expect(calls.length, fn).toBeGreaterThan(0);
       for (const c of calls) expect(c.auth, fn).toBe(`Bearer ${session.access_token}`);
     }
     expect(sb.rpc.get("set_transport_details")).toBeUndefined();
+    expect(sb.rpc.get("set_transport_driver")).toBeUndefined(); // v25: the lesson page never arranges
   });
 
   test("an archive's lesson: the pay step reads last year's sheet and transport — no form, no driver, nothing written", async ({ page }, info) => {
@@ -500,7 +547,7 @@ test.describe("mock build", () => {
     for (const fn of ["set_transport_details", "set_transport_driver", "set_transport_request", "set_payment"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 
-  test("logistics: reads the schedule and the amounts, marks «שולם», sees approved transport — and is offered nothing else", async ({ page }, info) => {
+  test("logistics: reads the schedule and the amounts, marks «שולם», sees an arranged transport — and is offered nothing else", async ({ page }, info) => {
     test.skip(info.project.name !== "desktop", "one width is enough for the permissions");
     const week = demoWeek();
     week.edition.id = 7;
@@ -527,7 +574,7 @@ test.describe("mock build", () => {
     await expect(page).toHaveURL(new RegExp(`/lesson/${lessonOf(1, 1200)}$`));
     const pay = await openStep(page, "pay");
     await expect(pay).toContainText("200 ₪");
-    await expect(pay.getByRole("form", { name: "בקשת תשלום והסעה" })).toHaveCount(0);
+    await expect(pay.getByRole("form")).toHaveCount(0);
     await pay.getByRole("button", { name: "סימון ששולם" }).click();
     await expect.poll(() => sb.rpc.get("set_paid")).toEqual([{ p_lesson: lessonOf(1, 1200), p_paid: true }]);
     const msg = await openStep(page, "msg");
@@ -544,16 +591,17 @@ test.describe("mock build", () => {
     await expect(close.getByRole("region", { name: "פרטי השיעור" }).getByRole("button", { name: "עריכה" })).toHaveCount(0);
     await expect(page.getByLabel("כותרת")).toHaveCount(0);
 
-    // an approved transport: the pickup and the driver, through the policy
+    // an arranged transport (v25: «סודרה» is the lesson's): the pickup and the driver, through the policy — nothing to press
     await page.goto(`${mockUrl()}/lesson/${lessonOf(0, 510)}?step=pay`);
-    const details = step(page, "pay").getByRole("group", { name: "פרטי ההסעה" });
-    await expect(details).toContainText("נהג/ת לדוגמה");
-    await expect(details).toContainText("ההסעה סודרה");
+    const details = step(page, "pay").getByRole("group", { name: "הסעה" });
+    await expect(details.locator("[data-driver]")).toHaveText("נהג/ת לדוגמה");
+    await expect(details.locator("[data-transport-state]")).toContainText("סודרה");
+    await expect(details.getByRole("button")).toHaveCount(0);
     expect(sb.rpc.get("get_transport_details")).toEqual([{ p_lesson: lessonOf(0, 510) }]);
     for (const fn of ["get_transport_details", "set_paid"]) {
       for (const c of sb.calls.filter((x) => x.path === `/rest/v1/rpc/${fn}`)) expect(c.auth, fn).toBe(`Bearer ${session.access_token}`);
     }
     // nothing a logistics member may not write was ever sent
-    for (const fn of ["set_payment", "decide_payments", "mark_confirm_sent", "set_escort", "set_sources", "update_lesson", "set_transport_details"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
+    for (const fn of ["set_payment", "decide_payments", "mark_confirm_sent", "set_escort", "set_sources", "update_lesson", "set_transport_details", "set_transport_request", "set_transport_driver"]) expect(sb.rpc.get(fn), fn).toBeUndefined();
   });
 });

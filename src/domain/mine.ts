@@ -150,7 +150,7 @@ export function teamBoard(week: Week): { owners: TeamBlock[]; unowned: MineRow[]
   return { owners, unowned };
 }
 
-/** A payment/transport request waiting for a decision (the staff's or logistics'), with who teaches it and who handles it. */
+/** A payment request waiting for a decision («צוות לוגיסטיקה»'s), with who teaches it and who handles it. */
 export interface PaymentRow {
   lesson: Lesson;
   /** The lead speaker. */
@@ -159,11 +159,14 @@ export interface PaymentRow {
   handler: number | null;
 }
 
-/** The payment and transport requests: closed lessons whose request waits (`pending`), by time (src/domain/approvals.ts). */
+/**
+ * The payment requests: closed lessons whose amount waits (`pending`), by time (src/domain/approvals.ts). v25: payments
+ * only — 'pending' is only ever an amount's (a transport has no approval).
+ */
 export function pendingPayments(week: Week): PaymentRow[] {
   const speakerById = new Map(week.speakers.map((s) => [s.id, s]));
   return week.lessons
-    .filter((l) => l.state === "closed" && l.approval === "pending")
+    .filter((l) => l.state === "closed" && l.approval === "pending" && l.pay_amount != null)
     .sort(byTime)
     .map((lesson) => {
       const lead = week.lessonSpeakers.find((x) => x.lesson_id === lesson.id && x.role === "lead");

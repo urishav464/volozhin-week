@@ -6,7 +6,7 @@
 // the lesson panel and page, «היום שלי», the progress table, the tracking table and the reader's manifest
 // all say the same.
 import { amountText } from "./message";
-import type { Approval, Lesson, PrintWhen, SourcesKind, Transport, Week } from "./types";
+import type { Approval, Lesson, PrintWhen, SourcesKind, Transport, TransportState, Week } from "./types";
 
 export type StageKey = "pay" | "msg" | "escort" | "sources" | "reader";
 /** done · open (a step to take) · waiting (on someone else) · problem (something to fix) · na (not needed). */
@@ -41,12 +41,39 @@ export const SOURCES_LABEL: Record<SourcesKind, string> = {
 
 export const PRINT_WHEN_LABEL: Record<PrintWhen, string> = { none: "לא צריך להדפיס", before: "להדפיס מראש", same_day: "להדפיס באותו יום" };
 
+/** The payment's word (v25: the payment's alone). */
 export const APPROVAL_LABEL: Record<Approval, string> = {
   none: "לא התבקשו",
   pending: "ממתין לאישור",
   approved: "אושר",
   rejected: "לא אושר",
 };
+
+/** v25: a transport's own state, in words — the lesson page, the board, the tracking table. */
+export const TRANSPORT_STATE_LABEL: Record<TransportState, string> = { none: "בלי הסעה", requested: "התבקשה", arranged: "סודרה" };
+
+/**
+ * v25: where a lesson's transport stands — none asked; «התבקשה» (a kind, logistics not yet arranged it); «סודרה»
+ * (lessons.transport_arranged: a driver and a time set by logistics). No approval step.
+ */
+export function transportState(l: Pick<Lesson, "transport" | "transport_arranged">): TransportState {
+  if (l.transport === "none") return "none";
+  return l.transport_arranged ? "arranged" : "requested";
+}
+
+/**
+ * The payment and the transport, as the tracking table writes them (v25: each its own state): «1,500 ₪ · אושר · טרם
+ * שולם · הלוך ושוב · סודרה», «בלי תשלום · הלוך · התבקשה»; «לא התבקשו» when nothing was.
+ */
+export function requestStatusText(l: Pick<Lesson, "pay_amount" | "transport" | "transport_arranged" | "approval" | "paid_at">): string {
+  if (l.pay_amount == null && l.transport === "none") return "לא התבקשו";
+  const pay =
+    l.pay_amount == null
+      ? "בלי תשלום"
+      : `${shekels(l.pay_amount)} · ${l.approval === "approved" ? (l.paid_at ? "אושר · שולם" : "אושר · טרם שולם") : l.approval === "none" ? IMPORTED_PAY : APPROVAL_LABEL[l.approval]}`;
+  const transport = l.transport === "none" ? TRANSPORT_LABEL.none : `${TRANSPORT_LABEL[l.transport]} · ${TRANSPORT_STATE_LABEL[transportState(l)]}`;
+  return `${pay} · ${transport}`;
+}
 
 /** «1,500 ₪» — digits as the message writes them, and the sign. */
 export function shekels(n: number): string {
@@ -96,34 +123,64 @@ const readerFileMissing = (l: Pick<Lesson, "sources_kind" | "in_reader">, files:
 
 type StageFields = Pick<
   Lesson,
-  "pay_amount" | "transport" | "approval" | "paid_at" | "confirm_sent_at" | "needs_reconfirm" | "escort_roster_id" | "self_intro" | "sources_kind" | "in_reader"
+  "pay_amount" | "transport" | "transport_arranged" | "approval" | "paid_at" | "confirm_sent_at" | "needs_reconfirm" | "escort_roster_id" | "self_intro" | "sources_kind" | "in_reader"
 >;
 
 /** An imported archive lesson's amount: what last year's tracking sheet said — a record, never a request waiting. */
 export const IMPORTED_PAY = "מגיליון המעקב של אשתקד";
 
+/**
+ * v25: is the «תשלום/הסעה» stage settled — the payment approved (or none asked, or last year's record) AND the
+ * transport none or arranged? The dot and the next step both follow it.
+ */
+export function payStageSettled(l: Pick<StageFields, "pay_amount" | "approval" | "transport" | "transport_arranged">): boolean {
+  const paySettled = l.pay_amount == null || l.approval === "approved" || l.approval === "none";
+  return paySettled && transportState(l) !== "requested";
+}
+
+/**
+ * The «תשלום/הסעה» stage (v25: two parts, each its own state) — nothing asked: not needed; the payment refused: a
+ * problem (the handler's to update); the payment waiting for its approval or the transport not yet arranged by
+ * logistics: waiting; else done. An amount with no request behind it (approval 'none'): only the import of last year's
+ * sheet writes one — the record, not a request.
+ */
+function payStage(l: StageFields): Pick<Stage, "state" | "note"> {
+  const transport = transportState(l);
+  if (l.pay_amount == null && transport === "none") return { state: "na", note: "לא התבקשו" };
+  const payNote =
+    l.pay_amount == null
+      ? null
+      : l.approval === "approved"
+        ? l.paid_at ? "אושר ושולם" : "אושר, טרם שולם"
+        : l.approval === "rejected"
+          ? "התשלום לא אושר: לעדכן את הבקשה"
+          : l.approval === "pending"
+            ? "התשלום ממתין לאישור"
+            : IMPORTED_PAY;
+  const transportNote = transport === "none" ? null : transport === "arranged" ? "ההסעה סודרה" : "ההסעה התבקשה, עוד לא סודרה";
+  const note = [payNote, transportNote].filter(Boolean).join(" · ");
+  if (l.pay_amount != null && l.approval === "rejected") return { state: "problem", note };
+  if (!payStageSettled(l)) return { state: "waiting", note };
+  // last year's record alone: a record, never a step
+  if (l.pay_amount != null && l.approval === "none" && transport === "none") return { state: "na", note };
+  return { state: "done", note };
+}
+
 /** The five stages of a closed lesson, in the card's order; `files`: readerFilesOf(week, l.id). */
 export function stagesOf(l: StageFields, files: ReaderFiles): Stage[] {
   const stage = (key: StageKey, state: StageState, note: string): Stage => ({ key, label: STAGE_LABEL[key], state, note });
-  const asked = l.pay_amount != null || l.transport !== "none";
-  // an amount with no request behind it: only the import of last year's sheet writes one (the record, not a request)
-  const pay = !asked
-    ? stage("pay", "na", "לא התבקשו")
-    : l.approval === "none"
-      ? stage("pay", "na", IMPORTED_PAY)
-      : l.approval === "approved"
-      ? stage("pay", "done", l.pay_amount == null ? "אושר" : l.paid_at ? "אושר ושולם" : "אושר, טרם שולם")
-      : l.approval === "rejected"
-        ? stage("pay", "problem", "לא אושר: לעדכן את הבקשה")
-        : stage("pay", "waiting", "ממתין לאישור");
+  const p = payStage(l);
+  const pay = stage("pay", p.state, p.note);
+  // the message waits for the payment's decision (mark_confirm_sent refuses it); never for the transport — the
+  // message says logistics will arrange it (v25)
   const msg = l.needs_reconfirm
     ? stage("msg", "problem", "השיעור השתנה: לעדכן את המרצה")
     : l.confirm_sent_at
       ? stage("msg", "done", "נשלחה")
       : l.approval === "pending"
-        ? stage("msg", "waiting", "מחכה לאישור התשלום/ההסעה")
+        ? stage("msg", "waiting", "מחכה לאישור התשלום")
         : l.approval === "rejected"
-          ? stage("msg", "waiting", "מחכה לעדכון הבקשה")
+          ? stage("msg", "waiting", "מחכה לעדכון בקשת התשלום")
           : stage("msg", "open", "טרם נשלחה");
   const escort =
     l.escort_roster_id != null
@@ -163,16 +220,21 @@ export function reopenLoses(
   return out;
 }
 
+/** Said beside a slot's step (or in place of «הכול מוכן») while logistics have not arranged its transport (the review, M3). */
+export const TRANSPORT_WAIT = "ההסעה מחכה לסידור של הלוגיסטיקה";
+
 /** What the handler does next with a closed lesson — «היום שלי» groups by it (null: everything is in place). */
 export type LessonStep = "payment" | "reconfirm" | "send" | "escort" | "sources";
 
 /**
- * In this order: a payment/transport request waiting for the instructor or rejected (the message
- * cannot go before it is settled), the speaker to be told again, the message to send, an escort, the sources —
- * not received yet, or marked «במקראה» with no PDF or picture uploaded that the reader can print (`files`: readerFilesOf(week, l.id)).
+ * In this order: the payment not settled (v25, the review M3: waiting for its approval, or refused — an amount's; a
+ * transport logistics have not arranged yet holds none of the handler's own steps: the dot waits for it,
+ * payStageSettled, and the slot says it beside the step — TRANSPORT_WAIT), the speaker to be told again, the message
+ * to send, an escort, the sources — not received yet, or marked «במקראה» with no PDF or picture uploaded that the
+ * reader can print (`files`: readerFilesOf(week, l.id)).
  */
 export function nextLessonStep(l: StageFields, files: ReaderFiles): LessonStep | null {
-  if (l.approval === "pending" || l.approval === "rejected") return "payment";
+  if (l.pay_amount != null && (l.approval === "pending" || l.approval === "rejected")) return "payment";
   if (l.needs_reconfirm) return "reconfirm";
   if (!l.confirm_sent_at) return "send";
   if (l.escort_roster_id == null && !l.self_intro) return "escort";

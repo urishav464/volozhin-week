@@ -100,12 +100,14 @@ export class SupabaseOutputs implements OutputsPort {
     for (const ids of chunks(speakerIds, 100)) {
       contacts.push(...(await rows<SpeakerContacts & { speaker_id: number }>(this.sb.from("speaker_contacts").select("speaker_id,phone,email,secretary_note,notes").in("speaker_id", ids))));
     }
+    // v25: `arranged` is the lesson's (lessons.transport_arranged — transport_details.arranged moved there), read
+    // beside the row through the foreign key, so the personal-data file keeps its five fields
+    type Row = Omit<TransportDetails, "arranged"> & { lesson_id: number; lessons?: { transport_arranged?: boolean } | null };
     const transport: (TransportDetails & { lesson_id: number })[] = [];
     for (const ids of chunks(lessonIds, 100)) {
+      const got = await rows<Row>(this.sb.from("transport_details").select("lesson_id,pickup_address,pickup_time,driver_name,driver_phone,lessons(transport_arranged)").in("lesson_id", ids));
       transport.push(
-        ...(await rows<TransportDetails & { lesson_id: number }>(
-          this.sb.from("transport_details").select("lesson_id,pickup_address,pickup_time,driver_name,driver_phone,arranged").in("lesson_id", ids),
-        )),
+        ...got.map(({ lessons, ...t }) => ({ ...t, arranged: lessons?.transport_arranged === true })),
       );
     }
     const knowledge = new SupabaseKnowledge(this.sb);

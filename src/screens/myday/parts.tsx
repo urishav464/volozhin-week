@@ -8,7 +8,7 @@ import { MINE_GROUPS } from "../../domain/mine";
 import type { MyDay, SlotCard } from "../../domain/myDay";
 import { byGender, displayName } from "../../domain/names";
 import { lessonPath, speakerPath, speakersPath } from "../../domain/routes";
-import { nextLessonStep, readerFilesOf } from "../../domain/stages";
+import { nextLessonStep, readerFilesOf, TRANSPORT_WAIT, transportState } from "../../domain/stages";
 import { DAY_NAMES, dateOf, fmtRange, hebrewDate, shortDate } from "../../domain/time";
 import type { Approach, Lesson } from "../../domain/types";
 import { needText } from "../../grid/DayHeader";
@@ -183,9 +183,18 @@ export function SlotRow({
           </PillLink>
         );
       } else if (c.step.step) {
-        hint = lesson ? stepWords(lesson, week) : null;
+        // the review (M3): the handler's own step first; a transport logistics have not arranged yet, said beside it
+        hint = lesson ? [stepWords(lesson, week), transportState(lesson) === "requested" ? TRANSPORT_WAIT : null].filter(Boolean).join(" · ") || null : null;
         action = (
           <PillLink to={c.step.to} kind="primary">
+            לשיעור
+          </PillLink>
+        );
+      } else if (lesson && transportState(lesson) === "requested") {
+        // nothing left for the handler — the transport is logistics' to arrange
+        hint = TRANSPORT_WAIT;
+        action = (
+          <PillLink to={c.step.to} kind="quiet">
             לשיעור
           </PillLink>
         );
@@ -221,8 +230,9 @@ export function SlotRow({
         {fmtRange(c.start, c.end)}
       </bdi>
       <div className="min-w-0 flex-1 basis-48">{body}</div>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
-        {hint && <span className="text-sm text-ink-soft">{hint}</span>}
+      {/* a phone: the hint wraps on its own line (a step and the transport's wait together are long) */}
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 sm:shrink-0">
+        {hint && <span className="min-w-0 break-words text-sm text-ink-soft">{hint}</span>}
         {action}
       </div>
     </li>

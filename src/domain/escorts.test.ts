@@ -47,11 +47,12 @@ describe("escorts", () => {
       { when: "transport", text: "ניסוח לדוגמה 4" },
       { when: "memorial", text: "ניסוח לדוגמה 5" },
     ];
-    const base = { kind: "lesson" as const, self_intro: false, transport: "none" as const, approval: "none" as const };
+    const base = { kind: "lesson" as const, self_intro: false, transport: "none" as const };
     expect(dutyNotes(base, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 3"]);
     expect(dutyNotes({ ...base, self_intro: true }, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 2"]);
-    expect(dutyNotes({ ...base, transport: "one_way", approval: "pending" }, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 3"]);
-    expect(dutyNotes({ ...base, transport: "round_trip", approval: "approved" }, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 3", "ניסוח לדוגמה 4"]);
+    // v25: a transport asked is a transport — no approval stands before it
+    expect(dutyNotes({ ...base, transport: "one_way" }, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 3", "ניסוח לדוגמה 4"]);
+    expect(dutyNotes({ ...base, transport: "round_trip" }, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 3", "ניסוח לדוגמה 4"]);
     expect(dutyNotes({ ...base, kind: "memorial" }, phrases)).toEqual(["ניסוח לדוגמה 1", "ניסוח לדוגמה 5"]);
     expect(dutyNotes(base, undefined)).toEqual([]); // none pasted yet: none
     expect(Object.keys(DUTY_WHEN_LABEL)).toEqual(["always", "self_intro", "escort_intro", "transport", "memorial"]);

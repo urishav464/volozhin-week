@@ -6,7 +6,7 @@
 // a page's tasks under it, a page with none just its link — with no date thresholds. A task is
 //   done     what it asks is there («כל הספרים הוזמנו»);
 //   open     something is left, said in numbers («2 ספרים עוד לא הוזמנו»);
-//   empty    nothing to do yet — no cohorts, no books, no transport approved: never a false «done»;
+//   empty    nothing to do yet — no cohorts, no books, no transport asked: never a false «done»;
 //   unknown  its read failed («לא נטען»), or the requests and transports for a viewer the read answers none here («לא זמין במחזור הזה»).
 // A failed read turns only its own tasks unknown. Each task links to the page that does it. Every count is one of the
 // rules the pages themselves use (rotaWarnings, pendingPayments, printRows, paymentRows, boardCounts, the reader's
@@ -27,7 +27,7 @@ import { prepCounts, shoppingOf } from "../../exports/rota";
 import { todayColumn } from "../../offline/view";
 import { filesAfterSent, readerManifest, readerRows } from "../../reader/model";
 import { LOGISTICS_AREAS, type LogisticsArea, logisticsPath, type PageKey } from "./areas";
-import { boardCounts } from "./lanes";
+import { boardCounts, boardPickupMin, onBoard } from "./lanes";
 
 export type TaskState = "done" | "open" | "empty" | "unknown";
 export type TaskKey = "requests" | "drivers" | "payments" | "presence" | "assign" | "prep" | "shopping" | "catering" | "escorts" | "signups" | "books" | "prints" | "reader";
@@ -168,15 +168,16 @@ function assignTask(rota: RotaData | null, week: Week): Task {
 }
 
 /**
- * «בקשות שממתינות»: the payment and transport requests waiting for a decision (pendingPayments) — for the staff of a real
- * live edition (v22: who decides them is «צוות לוגיסטיקה»; the count is the same for every reader of the requests' page).
+ * «בקשות שממתינות»: the payment requests waiting for a decision (pendingPayments) — for the staff of a real live edition
+ * (v22: who decides them is «צוות לוגיסטיקה»; the count is the same for every reader of the requests' page). v25: payments
+ * only — a transport has no approval (driversTask).
  */
 function requestsTask(week: Week, seesTransports: boolean): Task {
   const base: Base = { key: "requests", title: "בקשות שממתינות", page: "speakers/requests" };
   if (!seesTransports) return task(base, "unknown", NOT_HERE);
-  if (!week.lessons.some((l) => l.state === "closed" && l.approval !== "none")) return task(base, "empty", "עוד לא התבקשו תשלומים או הסעות");
+  if (!week.lessons.some((l) => l.state === "closed" && l.pay_amount != null && l.approval !== "none")) return task(base, "empty", "עוד לא התבקשו תשלומים");
   const n = pendingPayments(week).length;
-  return n > 0 ? task(base, "open", count(n, "בקשה אחת ממתינה", (k) => `${k} בקשות ממתינות`)) : task(base, "done", "אין בקשות שממתינות");
+  return n > 0 ? task(base, "open", count(n, "בקשת תשלום אחת ממתינה", (k) => `${k} בקשות תשלום ממתינות`)) : task(base, "done", "אין בקשות תשלום שממתינות");
 }
 
 /** «ספרים»: the groups with a book, each with its order marked «הוזמן» (a line with no «הוזמן», or none at all, waits). */
@@ -201,15 +202,26 @@ function printsTask(week: Week): Task {
   return none > 0 ? task(base, "open", count(none, "שיעור אחד עוד בלי קבצים", (n) => `${n} שיעורים עוד בלי קבצים`)) : task(base, "done", "לכל השיעורים להדפסה יש קבצים");
 }
 
-/** «נהגים»: the approved transports, each «סודר» (the board's counts, boardCounts — the read alone says who is arranged). */
+/**
+ * «הסעות» (v25 — logistics' own, no approval): every transport asked, each «סודרה» — the board's counts from the Week
+ * (boardCounts: the state is the lesson's); of those still «התבקשה», the read adds how many have no pickup time yet
+ * (nothing added when it failed: the count stands without it).
+ */
 function driversTask(week: Week, transports: readonly LessonTransport[] | null, seesTransports: boolean): Task {
-  const base: Base = { key: "drivers", title: "נהגים", page: "speakers/transports" };
+  const base: Base = { key: "drivers", title: "הסעות", page: "speakers/transports" };
   if (!seesTransports) return task(base, "unknown", NOT_HERE);
-  if (!transports) return task(base, "unknown", NOT_LOADED);
-  const c = boardCounts(week, transports);
-  if (c.approved === 0) return task(base, "empty", "אין הסעות שאושרו");
-  const waiting = c.approved - c.arranged;
-  return waiting > 0 ? task(base, "open", count(waiting, "הסעה אחת עוד בלי נהג/ת", (n) => `${n} הסעות עוד בלי נהג/ת`)) : task(base, "done", "כל ההסעות סודרו");
+  const c = boardCounts(week);
+  if (c.requested + c.arranged === 0) return task(base, "empty", "עוד לא התבקשו הסעות");
+  if (c.requested === 0) return task(base, "done", "כל ההסעות סודרו");
+  const requested = new Set(week.lessons.filter((l) => onBoard(l) && !l.transport_arranged).map((l) => l.id));
+  const timeless = transports
+    ? [...requested].filter((id) => {
+        const l = week.lessons.find((x) => x.id === id)!;
+        return boardPickupMin(l.start_min, transports.find((t) => t.lesson_id === id)) == null;
+      }).length
+    : 0;
+  const text = count(c.requested, "הסעה אחת עוד לא סודרה", (n) => `${n} הסעות עוד לא סודרו`);
+  return task(base, "open", timeless > 0 ? `${text} · ${count(timeless, "אחת בלי שעת איסוף", (n) => `${n} בלי שעת איסוף`)}` : text);
 }
 
 /** «תשלומים»: the approved amounts (paymentRows), each marked «שולם». */

@@ -45,31 +45,41 @@ describe("the logistics demo", () => {
     const closedAt = (day: number, start: number) => week.lessons.find((l) => l.kind === "lesson" && l.state === "closed" && l.day === day && l.start_min === start)!;
     const rows = await port.commands(1).transports();
     const of = (day: number, start: number) => rows.find((t) => t.lesson_id === closedAt(day, start).id);
-    expect(of(0, 510)).toMatchObject({ approval: "approved", pickup_min: 435, arranged: true });
-    expect(of(1, 510)).toMatchObject({ approval: "pending", pickup_time: "06:10", pickup_min: 370 });
-    expect(of(3, 600)).toMatchObject({ approval: "approved", pickup_address: "כתובת לדוגמה", pickup_time: "08:45", pickup_min: 525, driver_name: null, arranged: false });
+    // v25: «סודרה» or «התבקשה» — no approval in a transport
+    expect(of(0, 510)).toMatchObject({ state: "arranged", pickup_min: 435, arranged: true });
+    expect(of(1, 510)).toMatchObject({ state: "requested", pickup_time: "06:10", pickup_min: 370 });
+    expect(of(3, 600)).toMatchObject({ state: "requested", pickup_address: "כתובת לדוגמה", pickup_time: "08:45", pickup_min: 525, driver_name: null, arranged: false });
+    expect(rows.every((t) => !("approval" in t))).toBe(true);
     expect(JSON.stringify(week)).not.toMatch(/pickup_min|כתובת לדוגמה/); // never in a Week
   });
 
-  it("v22: never decides a request — «צוות לוגיסטיקה» does; reads it as before", async () => {
+  it("v22: never decides a payment — «צוות לוגיסטיקה» does; v25: arranges a transport, its payment still waiting", async () => {
     const port = logisticsDemo();
+    const cmds = port.commands(1);
     const monday = (await port.loadWeek(1)).lessons.find((l) => l.kind === "lesson" && l.state === "closed" && l.day === 1 && l.start_min === 510)!;
-    expect(await code(port.commands(1).decidePayments([{ lesson_id: monday.id, version: monday.version }], "approved", null))).toBe("forbidden");
-    expect((await port.commands(1).transports()).find((t) => t.lesson_id === monday.id)).toMatchObject({ approval: "pending", pickup_min: 370 });
+    expect(monday).toMatchObject({ approval: "pending", transport_arranged: false });
+    expect(await code(cmds.decidePayments([{ lesson_id: monday.id, version: monday.version }], "approved", null))).toBe("forbidden");
+    expect(await code(cmds.setTransportDriver(monday.id, { driver_name: "נהג/ת לדוגמה" }))).toBe("bad_value"); // a driver alone is no arrangement
+    expect(await code(cmds.setTransportDriver(monday.id, { driver_name: "נהג/ת לדוגמה", arranged: true }))).toBe("ok"); // its pickup time is there
+    expect((await cmds.transports()).find((t) => t.lesson_id === monday.id)).toMatchObject({ state: "arranged", driver_name: "נהג/ת לדוגמה", pickup_min: 370 });
+    expect((await port.loadWeek(1)).lessons.find((l) => l.id === monday.id)).toMatchObject({ approval: "pending", transport_arranged: true });
+    // the request side is shut now — logistics' own
+    expect(await code(cmds.setTransportRequest(monday.id, { pickup_time: "06:20", pickup_min: 380 }))).toBe("forbidden"); // logistics never asks
   });
 
-  it("«צוות לוגיסטיקה» (`?as=logistics_staff`) decides a request, then sets its driver — never before the approval", async () => {
+  it("«צוות לוגיסטיקה» (`?as=logistics_staff`) decides a payment and arranges a transport — two things, either order", async () => {
     const port = staffDemo();
     const cmds = port.commands(1);
     const monday = (await port.loadWeek(1)).lessons.find((l) => l.kind === "lesson" && l.state === "closed" && l.day === 1 && l.start_min === 510)!;
     expect(monday.approval).toBe("pending");
-    expect(await code(cmds.setTransportDriver(monday.id, { driver_name: "נהג/ת לדוגמה" }))).toBe("transport_hidden");
-    await cmds.decidePayments([{ lesson_id: monday.id, version: monday.version }], "approved", null);
-    expect((await port.loadWeek(1)).lessons.find((l) => l.id === monday.id)).toMatchObject({ approval: "approved", approved_by: 6 });
     await cmds.setTransportDriver(monday.id, { driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: true });
-    expect((await cmds.transports()).find((t) => t.lesson_id === monday.id)).toMatchObject({ driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: true, pickup_min: 370 });
+    expect((await cmds.transports()).find((t) => t.lesson_id === monday.id)).toMatchObject({ driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: true, state: "arranged", pickup_min: 370 });
+    const arranged = (await port.loadWeek(1)).lessons.find((l) => l.id === monday.id)!;
+    expect(arranged.version).toBe(monday.version + 1); // «סודרה» is the lesson's: its version moves
+    await cmds.decidePayments([{ lesson_id: monday.id, version: arranged.version }], "approved", null);
+    expect((await port.loadWeek(1)).lessons.find((l) => l.id === monday.id)).toMatchObject({ approval: "approved", approved_by: 6, transport_arranged: true });
     // a second answer on the same version is stale: one approval decides
-    expect(await code(cmds.decidePayments([{ lesson_id: monday.id, version: monday.version }], "rejected", null))).toBe("stale");
+    expect(await code(cmds.decidePayments([{ lesson_id: monday.id, version: arranged.version }], "rejected", null))).toBe("stale");
   });
 
   it("the rota has two more staff shifts: a typed name on Monday morning, the logistics member's on Wednesday (v20: no kind)", async () => {

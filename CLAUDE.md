@@ -90,7 +90,7 @@ folders). CI installs its own browser and runs the whole suite.
   `assertWeekOnly`), a link or a file except the archive's personal-data file; the purge after the
   week deletes them.
 - **anon** reaches `ping` and six link functions, keyed by a token; every link problem is the one
-  refusal `link_invalid`. The Security Advisor shows 83 warnings; a new SECURITY DEFINER function
+  refusal `link_invalid`. The Security Advisor shows 82 warnings; a new SECURITY DEFINER function
   adds one, so say so in the PR.
 - **Every schema version** adds a base to `tests/sql/upgrade.test.ts` (the commit production
   runs), and an archive file that changes shape bumps the archive's `format_version`.

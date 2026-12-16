@@ -10,13 +10,15 @@
 //     refusal, and the rule itself (a «לא» range touching a row wins, a «יכול/ה»
 //     range must cover the row whole, two never add up, the rest, only the days
 //     listed are replaced, their notes go, ONE line in the log and no note in it);
-//   * the transport details in two parts — set_transport_request (the handler,
-//     before the approval) and set_transport_driver (logistics, after it), each
-//     only by who may read it back (never a practice week's team, never an
-//     archived edition's own admin, before the purge or after it), and
-//     who reads a pickup: the handler, the edition's admins, logistics from the
-//     request on — through get_transport_details, the table and
-//     get_transports_for, for every state of the approval;
+//   * the transport details in two parts — set_transport_request (the handler;
+//     v25 the kind too, until it is arranged) and set_transport_driver (v25:
+//     logistics of the edition or a global admin, whatever the payment's
+//     approval — arranging takes a driver and a time), each only by who may read
+//     it back (never a practice week's team, never an archived edition's own
+//     admin, before the purge or after it), and who reads a pickup: the handler,
+//     the edition's admins, logistics from the request on — through
+//     get_transport_details, the table and get_transports_for, for every state of
+//     the payment's approval (v25; the whole v25 matrix is tests/sql/v25.test.ts);
 //   * lesson_import_notes, which shares that predicate: an archive's as before;
 //   * decide_payments — v18–v21 by an edition's admin and by its logistics; since
 //     v22 by its «צוות לוגיסטיקה» (logistics_staff) alone, with a global admin —
@@ -130,12 +132,16 @@ describe("the reset's data foundation (v18)", () => {
   let speakers = 0;
   const speaker = async () =>
     Number(await owner("insert into public.speakers (name, gender, vetted) values ($1, 'f', 'approved') returning id", [`מרצה לדוגמה ${++speakers}`]));
-  /** `email` places a new speaker and closes the lesson; with `transport`, asks for one (the request then waits). */
+  /**
+   * `email` places a new speaker and closes the lesson; with an amount, asks for it (the payment then waits — v25: the
+   * amount alone); with `transport`, asks for one (v25: «התבקשה», no approval).
+   */
   async function closedLesson(email: string, e: number, day: number, start: number, transport: "none" | "round_trip", amount: number | null = null): Promise<number> {
     const p = Number(await commitAs(email, "select (public.propose($1, $2, null, $3, $4, $5, null) ->> 'pitch_id')::bigint", [e, await speaker(), day, start, start + 90]));
     await commitAs(email, "select public.close_lesson($1)", [p]);
     const id = Number(await owner("select lesson_id from public.pitches where id = $1", [p]));
-    if (transport !== "none" || amount != null) await commitAs(email, "select public.set_payment($1, $2, $3, $4)", [id, await version(id), amount, transport]);
+    if (amount != null) await commitAs(email, "select public.set_payment($1, $2, $3)", [id, await version(id), amount]);
+    if (transport !== "none") await commitAs(email, "select public.set_transport_request($1, $2::jsonb)", [id, JSON.stringify({ transport })]);
     return id;
   }
 
@@ -174,11 +180,11 @@ describe("the reset's data foundation (v18)", () => {
     lesson.b2 = await closedLesson(B, ed, 2, 600, "round_trip", 450);
     // the pickup as the handler asked for it, before any approval
     await commitAs(A, "select public.set_transport_request($1, $2::jsonb)", [lesson.t, JSON.stringify({ pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435 })]);
-    // another live edition, a practice week, and last year's — each with a request waiting; last year's also an approved one
-    lesson.other = await closedLesson(O_C, edition.other, 1, 510, "round_trip");
-    lesson.practice = await closedLesson(P_C, edition.practice, 1, 510, "round_trip");
-    lesson.old = await closedLesson(OLD_C, edition.old, 1, 510, "round_trip");
-    lesson.oldPending = await closedLesson(OLD_C, edition.old, 2, 510, "round_trip");
+    // another live edition, a practice week, and last year's — each with a transport and a payment waiting; last year's also an approved one
+    lesson.other = await closedLesson(O_C, edition.other, 1, 510, "round_trip", 350);
+    lesson.practice = await closedLesson(P_C, edition.practice, 1, 510, "round_trip", 300);
+    lesson.old = await closedLesson(OLD_C, edition.old, 1, 510, "round_trip", 200);
+    lesson.oldPending = await closedLesson(OLD_C, edition.old, 2, 510, "round_trip", 250);
     await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.old, await version(lesson.old)]);
     await db.query("insert into public.transport_details (lesson_id, pickup_address, pickup_min) values ($1, $2, 435)", [lesson.old, ADDRESS]);
     await db.query("insert into public.transport_details (lesson_id, pickup_address, pickup_min) values ($1, $2, 435)", [lesson.practice, ADDRESS]);
@@ -206,12 +212,12 @@ describe("the reset's data foundation (v18)", () => {
     expect(await sig("set_availability_ranges")).toEqual([{ a: "p_edition bigint, p_speaker bigint, p_days integer[], p_ranges jsonb, p_rest text DEFAULT NULL::text", r: "integer" }]);
     expect(await sig("set_transport_request")).toEqual([{ a: "p_lesson bigint, p_fields jsonb", r: "void" }]);
     expect(await sig("set_transport_driver")).toEqual([{ a: "p_lesson bigint, p_fields jsonb", r: "void" }]);
-    // the old commands are as they were
-    expect(await sig("set_transport_details")).toEqual([{ a: "p_lesson bigint, p_pickup_address text, p_pickup_time text, p_driver_name text, p_driver_phone text, p_arranged boolean DEFAULT false", r: "void" }]);
+    // the old commands are as they were — but set_transport_details, dropped in v25
+    expect(await sig("set_transport_details")).toEqual([]);
     expect(await sig("set_slot_availability")).toEqual([{ a: "p_edition bigint, p_speaker bigint, p_day integer, p_row bigint, p_kind text, p_note text DEFAULT NULL::text", r: "void" }]);
     expect(await sig("decide_payments")).toEqual([{ a: "p_lessons bigint[], p_versions integer[], p_decision text, p_note text DEFAULT NULL::text", r: "void" }]);
     expect(await sig("get_transports_for")).toEqual([{ a: "p_edition bigint", r: "jsonb" }]);
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(24); // v24 since
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25); // v25 since
   });
 
   // ---------------------------------------------------------------- day owners
@@ -579,13 +585,14 @@ describe("the reset's data foundation (v18)", () => {
 
   // ---------------------------------------------------------------- transport in two parts
 
-  describe("the transport details in two parts", () => {
+  describe("the transport details in two parts (v18) — since v25 the transport's two sides", () => {
     const request = (run: Run, who: string, id: number, fields: unknown) =>
       code(run(who, "select public.set_transport_request($1, $2::jsonb)", [id, fields === undefined ? null : JSON.stringify(fields)]));
     const driver = (run: Run, who: string, id: number, fields: unknown) =>
       code(run(who, "select public.set_transport_driver($1, $2::jsonb)", [id, fields === undefined ? null : JSON.stringify(fields)]));
+    /** The details' row and the lesson's state beside it (v25: `arranged` is the lesson's); null when there is no row. */
     const stored = async (run: Run, id: number) =>
-      (await run("owner", "select pickup_address, pickup_time, pickup_min, driver_name, driver_phone, arranged from public.transport_details where lesson_id = $1", [id])).rows[0] ?? null;
+      (await run("owner", "select t.pickup_address, t.pickup_time, t.pickup_min, t.driver_name, t.driver_phone, l.transport_arranged as arranged from public.transport_details t join public.lessons l on l.id = t.lesson_id where t.lesson_id = $1", [id])).rows[0] ?? null;
     const logged = async (run: Run, id: number) =>
       (await run("owner", "select actor, detail from public.activity where entity = 'lessons' and entity_id = $1 and kind = 'transport' order by id", [id])).rows.map((r) => ({ actor: Number(r.actor), detail: r.detail }));
     const approval = (run: Run, id: number, to: string) => run("owner", "update public.lessons set approval = $2 where id = $1", [id, to]);
@@ -594,26 +601,27 @@ describe("the reset's data foundation (v18)", () => {
       await inTx(async (run) => {
         for (const who of [A, ED_ADMIN, ADMIN]) expect(await request(run, who, lesson.t, { pickup_time: `07:${who.length}` }), who).toBe("ok");
         expect(await request(run, B, lesson.t, { pickup_time: "x" })).toBe("not_handler");
-        expect(await request(run, L, lesson.t, { pickup_time: "x" })).toBe("forbidden");
+        for (const who of [L, S]) expect(await request(run, who, lesson.t, { pickup_time: "x" }), who).toBe("forbidden");
         for (const who of [O_ADMIN, O_C, O_L, INACTIVE, STRANGER]) expect(await request(run, who, lesson.t, { pickup_time: "x" }), who).toBe("not_member");
         expect(await request(run, "anon", lesson.t, { pickup_time: "x" })).toBe("42501");
         // which lesson
         expect(await request(run, A, 999999, {})).toBe("stale");
         expect(await request(run, A, lesson.draft, {})).toBe("not_closed");
         expect(await request(run, B, lesson.draft, {})).toBe("not_closed");
-        expect(await request(run, A, lesson.plain, {})).toBe("no_transport");
-        expect(await request(run, ED_ADMIN, lesson.b, {})).toBe("no_transport"); // an amount asked, no transport
-        // the first failure wins: the lesson, who, its state, its transport — and only then the fields
+        expect(await request(run, A, lesson.plain, { pickup_time: "x" })).toBe("no_transport");
+        expect(await request(run, ED_ADMIN, lesson.b, { pickup_min: 400 })).toBe("no_transport"); // an amount asked, no transport
+        expect(await request(run, A, lesson.plain, {})).toBe("ok"); // nothing asked, nothing written
+        // the first failure wins: the lesson, who, its state — then (v25) the fields before the transport and the reader
         expect(await request(run, STRANGER, 999999, "x")).toBe("stale");
         expect(await request(run, L, lesson.draft, "x")).toBe("forbidden");
         expect(await request(run, B, lesson.t, "x")).toBe("not_handler");
-        expect(await request(run, A, lesson.plain, "x")).toBe("no_transport");
+        expect(await request(run, A, lesson.plain, "x")).toBe("bad_value");
         // last year's edition: content is told it is archived, logistics stay forbidden — and its admin, who reads
         // no pickup there (may_see_transport), writes none either
         expect(await request(run, OLD_C, lesson.old, { pickup_time: "x" })).toBe("archived");
         expect(await request(run, OLD_L, lesson.old, { pickup_time: "x" })).toBe("forbidden");
         expect(await request(run, OLD_ADMIN, lesson.old, { pickup_time: "x" })).toBe("transport_hidden");
-        expect(await request(run, OLD_ADMIN, lesson.old, "x")).toBe("transport_hidden"); // who reads, before the fields
+        expect(await request(run, OLD_ADMIN, lesson.old, "x")).toBe("bad_value"); // v25: the fields before the reader
       });
     });
 
@@ -622,27 +630,24 @@ describe("the reset's data foundation (v18)", () => {
         const P_L = "practice.logistics@example.org";
         await run("owner", "insert into public.members (email, display_name, role, edition_id) values ($1, $1, 'logistics', $2)", [P_L, edition.practice]);
         const before = await stored(run, lesson.practice);
-        // a practice week: its handler (who asked) and its admin read nothing back, so they write nothing — the old writer's answer
+        // a practice week: its handler (who asked) and its admin read nothing back, so they write no pickup
         for (const who of [P_C, P_ADMIN]) {
           expect(await val(run, who, "select public.get_transport_details($1)", [lesson.practice]), who).toBeNull();
           expect(await request(run, who, lesson.practice, { pickup_address: ADDRESS, pickup_time: "07:30", pickup_min: 420 }), who).toBe("transport_hidden");
-          expect(await code(run(who, "select public.set_transport_details($1, $2, null, null, null)", [lesson.practice, ADDRESS])), who).toBe("transport_hidden");
           expect(await request(run, who, lesson.practice, { pickup_address: null }), `${who} a blind clear`).toBe("transport_hidden");
         }
-        // once the global admin approves it: the practice week's logistics and its admin name no driver
-        await run(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.practice, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.practice])]);
-        for (const who of [P_L, P_ADMIN]) {
-          expect(await driver(run, who, lesson.practice, { driver_name: DRIVER, driver_phone: PHONE, arranged: true }), who).toBe("transport_hidden");
-          expect(await driver(run, who, lesson.practice, { driver_name: null }), `${who} a blind clear`).toBe("transport_hidden");
-          expect(await val(run, who, "select public.get_transports_for($1)", [edition.practice]), who).toEqual([]);
-        }
+        // v25: no approval to wait for — the practice week's logistics arrange nothing they could not read back, its admin nothing at all
+        expect(await driver(run, P_L, lesson.practice, { driver_name: DRIVER, driver_phone: PHONE, arranged: true })).toBe("transport_hidden");
+        expect(await driver(run, P_L, lesson.practice, { cancel: true })).toBe("transport_hidden");
+        expect(await driver(run, P_ADMIN, lesson.practice, { driver_name: DRIVER, arranged: true })).toBe("forbidden"); // v25: an edition's admin arranges none
+        for (const who of [P_L, P_ADMIN]) expect(await val(run, who, "select public.get_transports_for($1)", [edition.practice]), who).toEqual([]);
         expect(await driver(run, P_C, lesson.practice, { arranged: true })).toBe("forbidden"); // a trainee never arranges a driver
         expect(await stored(run, lesson.practice)).toEqual(before);
-        // the global admin reads it, so writes both halves, as before
+        // the global admin reads it, so writes both sides, as before
         expect(await request(run, ADMIN, lesson.practice, { pickup_time: "07:30" })).toBe("ok");
-        expect(await driver(run, ADMIN, lesson.practice, { arranged: true })).toBe("ok");
-        expect(await stored(run, lesson.practice)).toEqual({ ...before, pickup_time: "07:30", arranged: true });
-        expect((await logged(run, lesson.practice)).map((x) => x.actor)).toEqual([member[ADMIN], member[ADMIN]]);
+        expect(await driver(run, ADMIN, lesson.practice, { driver_name: DRIVER, arranged: true })).toBe("ok");
+        expect(await stored(run, lesson.practice)).toEqual({ ...before, pickup_time: "07:30", driver_name: DRIVER, arranged: true });
+        expect((await logged(run, lesson.practice)).map((x) => x.actor)).toEqual([member[P_C], member[ADMIN], member[ADMIN]]); // P_C's kind (beforeAll), then the admin's two
 
         // last year's edition, archived, then purged: its row is gone and stays gone — its own admin writes none back
         expect(await val(run, ADMIN, "select public.purge_edition_private($1, $2)", [edition.old, "שנה קודמת"])).toMatchObject({ transport_details: 1 });
@@ -650,17 +655,16 @@ describe("the reset's data foundation (v18)", () => {
         const old = (await run("owner", "select approval from public.lessons where id = $1", [lesson.old])).rows[0];
         expect(old.approval).toBe("approved");
         expect(await request(run, OLD_ADMIN, lesson.old, { pickup_address: ADDRESS, pickup_min: 435 })).toBe("transport_hidden");
-        expect(await driver(run, OLD_ADMIN, lesson.old, { driver_name: DRIVER, driver_phone: PHONE, arranged: true })).toBe("transport_hidden");
-        expect(await code(run(OLD_ADMIN, "select public.set_transport_details($1, $2, null, $3, $4, true)", [lesson.old, ADDRESS, DRIVER, PHONE]))).toBe("transport_hidden");
+        expect(await driver(run, OLD_ADMIN, lesson.old, { driver_name: DRIVER, driver_phone: PHONE, arranged: true })).toBe("forbidden");
         expect(await request(run, OLD_C, lesson.old, { pickup_address: ADDRESS })).toBe("archived");
         expect(await driver(run, OLD_L, lesson.old, { driver_name: DRIVER })).toBe("archived");
         expect(await stored(run, lesson.old)).toBeNull();
-        expect(await logged(run, lesson.old)).toEqual([]);
+        expect((await logged(run, lesson.old)).map((x) => x.detail)).toEqual([{ fields: ["transport"] }]); // OLD_C's ask, before the archive
         expect(await val(run, "owner", "select purged_at is not null from public.editions where id = $1", [edition.old])).toBe(true);
       });
     });
 
-    it("set_transport_request refuses what is not an object of its three keys, text that is not text, minutes outside the grid's day and a line too long — `bad_value`", async () => {
+    it("set_transport_request refuses what is not an object of its four keys, text that is not text, minutes outside the grid's day and a line too long — `bad_value`", async () => {
       await inTx(async (run) => {
         const before = await stored(run, lesson.t);
         const bad = async (fields: unknown, why: string) => expect(await request(run, A, lesson.t, fields), why).toBe("bad_value");
@@ -681,6 +685,9 @@ describe("the reset's data foundation (v18)", () => {
         await bad({ pickup_min: true }, "minutes that are a boolean");
         await bad({ pickup_address: "א".repeat(201) }, "an address of 201");
         await bad({ pickup_time: "א".repeat(61) }, "a time of 61");
+        await bad({ transport: "bus" }, "a kind that is none of the three");
+        await bad({ transport: null }, "a kind that is null");
+        await bad({ transport: "none", pickup_min: 400 }, "a withdrawal with a pickup");
         expect(await stored(run, lesson.t)).toEqual(before);
         // the limits themselves, and the ends of the day
         expect(await request(run, A, lesson.t, { pickup_address: "א".repeat(200), pickup_time: "א".repeat(60), pickup_min: 0 })).toBe("ok");
@@ -689,14 +696,14 @@ describe("the reset's data foundation (v18)", () => {
       });
     });
 
-    it("patches: a key that is there is written (cleaned; empty → NULL), a key that is not stays; the log names the changed fields in order, never a value; nothing changed, nothing logged — and the lesson's version never moves", async () => {
+    it("patches: a key that is there is written (cleaned; empty → NULL), a key that is not stays; the log names the changed fields in order, never a value; nothing changed, nothing logged — the lesson's version moves only with the kind", async () => {
       await inTx(async (run) => {
-        const v = await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t]);
+        const v = (await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])) as number;
         const base = (await logged(run, lesson.t)).length;
         expect(await stored(run, lesson.t)).toEqual({ pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435, driver_name: null, driver_phone: null, arranged: false });
         // nothing to write: an empty object, or the same values again
         expect(await request(run, A, lesson.t, {})).toBe("ok");
-        expect(await request(run, A, lesson.t, { pickup_address: `  ${ADDRESS}\n`, pickup_time: "07:15", pickup_min: 435 })).toBe("ok");
+        expect(await request(run, A, lesson.t, { transport: "round_trip", pickup_address: `  ${ADDRESS}\n`, pickup_time: "07:15", pickup_min: 435 })).toBe("ok");
         expect(await logged(run, lesson.t)).toHaveLength(base);
         // one key: the other two stay
         expect(await request(run, A, lesson.t, { pickup_time: "  07:45   בבוקר " })).toBe("ok");
@@ -706,122 +713,125 @@ describe("the reset's data foundation (v18)", () => {
         expect(await stored(run, lesson.t)).toMatchObject({ pickup_address: null, pickup_time: "07:45 בבוקר", pickup_min: null });
         expect(await request(run, A, lesson.t, { pickup_min: 465, pickup_time: null, pickup_address: ADDRESS })).toBe("ok");
         expect(await stored(run, lesson.t)).toEqual({ pickup_address: ADDRESS, pickup_time: null, pickup_min: 465, driver_name: null, driver_phone: null, arranged: false });
+        expect(await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])).toBe(v);
+        // v25: the kind changed — the version once, its name first in the line
+        expect(await request(run, A, lesson.t, { transport: "one_way", pickup_min: 470 })).toBe("ok");
+        expect(await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])).toBe(v + 1);
         expect((await logged(run, lesson.t)).slice(base)).toEqual([
           { actor: member[A], detail: { fields: ["pickup_time"] } },
           { actor: member[ED_ADMIN], detail: { fields: ["pickup_address", "pickup_min"] } },
           { actor: member[A], detail: { fields: ["pickup_address", "pickup_time", "pickup_min"] } },
+          { actor: member[A], detail: { fields: ["transport", "pickup_min"] } },
         ]);
         expect(JSON.stringify((await run("owner", "select detail from public.activity")).rows)).not.toMatch(/כתובת איסוף|07:45/);
-        expect(await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])).toBe(v);
         // a lesson with no row yet: the first key makes it, the rest empty
         expect(await stored(run, lesson.b2)).toBeNull();
         expect(await request(run, B, lesson.b2, { pickup_address: null })).toBe("ok"); // nothing to say: no row
         expect(await stored(run, lesson.b2)).toBeNull();
         expect(await request(run, B, lesson.b2, { pickup_min: 600 })).toBe("ok");
         expect(await stored(run, lesson.b2)).toEqual({ pickup_address: null, pickup_time: null, pickup_min: 600, driver_name: null, driver_phone: null, arranged: false });
+        // withdrawn: the row goes, its minutes with it
+        expect(await request(run, B, lesson.b2, { transport: "none" })).toBe("ok");
+        expect(await stored(run, lesson.b2)).toBeNull();
+        expect(await val(run, "owner", "select transport from public.lessons where id = $1", [lesson.b2])).toBe("none");
       });
     });
 
-    it("the request is the handler's whatever the approval says — waiting, approved or rejected — and never touches the driver", async () => {
+    it("the request is the handler's whatever the payment's approval says — waiting, approved or rejected — until logistics arranges it: then `transport_arranged`", async () => {
       await inTx(async (run) => {
         for (const state of ["pending", "approved", "rejected"]) {
           await approval(run, lesson.t, state);
           expect(await request(run, A, lesson.t, { pickup_time: `שעה ${state}` }), state).toBe("ok");
         }
-        await approval(run, lesson.t, "approved");
         expect(await driver(run, L, lesson.t, { driver_name: DRIVER, driver_phone: PHONE, arranged: true })).toBe("ok");
-        expect(await request(run, A, lesson.t, { pickup_address: "כתובת אחרת לדוגמה", pickup_time: null, pickup_min: null })).toBe("ok");
-        expect(await stored(run, lesson.t)).toEqual({ pickup_address: "כתובת אחרת לדוגמה", pickup_time: null, pickup_min: null, driver_name: DRIVER, driver_phone: PHONE, arranged: true });
+        const arranged = await stored(run, lesson.t);
+        expect(arranged).toMatchObject({ driver_name: DRIVER, driver_phone: PHONE, arranged: true });
+        for (const who of [A, ED_ADMIN]) expect(await request(run, who, lesson.t, { pickup_address: "כתובת אחרת לדוגמה" }), who).toBe("transport_arranged");
+        expect(await stored(run, lesson.t)).toEqual(arranged);
       });
     });
 
-    it("set_transport_driver: logistics or an admin of the lesson's edition, only once the transport is approved — a content member never, the handler included", async () => {
+    it("set_transport_driver: logistics (both roles) of the lesson's edition, or a global admin — whatever the payment's approval; never the edition's admin, never a content member, the handler included", async () => {
       await inTx(async (run) => {
-        // while the request waits, or after a «לא»: nobody arranges a driver
-        for (const state of ["pending", "rejected"]) {
+        for (const state of ["none", "pending", "approved", "rejected"]) {
           await approval(run, lesson.t, state);
-          for (const who of [L, ED_ADMIN, ADMIN]) expect(await driver(run, who, lesson.t, { driver_name: DRIVER }), `${who} ${state}`).toBe("transport_hidden");
-          expect(await driver(run, A, lesson.t, { driver_name: DRIVER }), state).toBe("forbidden"); // who, before when
+          for (const who of [L, S, ADMIN]) expect(await driver(run, who, lesson.t, { driver_name: `${DRIVER} ${who.length}`, arranged: true }), `${who} ${state}`).toBe("ok");
+          expect(await driver(run, ED_ADMIN, lesson.t, { arranged: false }), state).toBe("forbidden");
         }
-        await approval(run, lesson.t, "approved");
-        for (const who of [L, ED_ADMIN, ADMIN]) expect(await driver(run, who, lesson.t, { driver_name: `${DRIVER} ${who.length}` }), who).toBe("ok");
-        for (const who of [A, B]) expect(await driver(run, who, lesson.t, { driver_name: DRIVER }), who).toBe("forbidden");
-        for (const who of [O_ADMIN, O_C, O_L, INACTIVE, STRANGER]) expect(await driver(run, who, lesson.t, { driver_name: DRIVER }), who).toBe("not_member");
-        expect(await driver(run, "anon", lesson.t, { driver_name: DRIVER })).toBe("42501");
+        for (const who of [A, B]) expect(await driver(run, who, lesson.t, { arranged: false }), who).toBe("forbidden");
+        for (const who of [O_ADMIN, O_C, O_L, INACTIVE, STRANGER]) expect(await driver(run, who, lesson.t, { arranged: false }), who).toBe("not_member");
+        expect(await driver(run, "anon", lesson.t, { arranged: false })).toBe("42501");
         // which lesson: gone; nothing asked; an amount approved with no transport
         expect(await driver(run, L, 999999, {})).toBe("stale");
         expect(await driver(run, L, lesson.plain, {})).toBe("no_transport");
         await approval(run, lesson.b, "approved");
         expect(await driver(run, L, lesson.b, {})).toBe("no_transport");
-        // last year's edition (its lesson approved): logistics is told it is archived, content stays forbidden — its
-        // admin reads no driver there (may_see_transport), so writes none; the global admin does
-        expect(await driver(run, OLD_L, lesson.old, { driver_name: DRIVER })).toBe("archived");
-        expect(await driver(run, OLD_C, lesson.old, { driver_name: DRIVER })).toBe("forbidden");
-        expect(await driver(run, OLD_ADMIN, lesson.old, { driver_name: DRIVER })).toBe("transport_hidden");
-        expect(await driver(run, OLD_ADMIN, lesson.old, "x")).toBe("transport_hidden"); // who reads, before the fields
-        expect(await driver(run, ADMIN, lesson.old, { driver_name: DRIVER })).toBe("ok");
+        // last year's edition: logistics is told it is archived, content and its own admin forbidden; the global admin does
+        expect(await driver(run, OLD_L, lesson.old, { driver_name: DRIVER, arranged: true })).toBe("archived");
+        expect(await driver(run, OLD_C, lesson.old, { driver_name: DRIVER, arranged: true })).toBe("forbidden");
+        expect(await driver(run, OLD_ADMIN, lesson.old, { driver_name: DRIVER, arranged: true })).toBe("forbidden");
+        expect(await driver(run, OLD_ADMIN, lesson.old, "x")).toBe("forbidden"); // who, before the fields
+        expect(await driver(run, ADMIN, lesson.old, { driver_name: DRIVER, pickup_min: 430, arranged: true })).toBe("ok");
       });
     });
 
-    it("set_transport_driver patches its three keys: `bad_value` for anything else, `bad_phone` for a phone of fewer than six digits; the log names the fields, never a name or a number", async () => {
+    it("set_transport_driver patches its keys: `bad_value` for anything else, `bad_phone` for a phone of fewer than six digits; arranging takes a driver and a time, un-arranging clears the driver; the log names the fields, never a name or a number", async () => {
       await inTx(async (run) => {
-        await approval(run, lesson.t, "approved");
         const base = (await logged(run, lesson.t)).length;
         const bad = async (fields: unknown, why: string) => expect(await driver(run, L, lesson.t, fields), why).toBe("bad_value");
         await bad(undefined, "SQL NULL");
         await bad(null, "JSON null");
         await bad([], "an array");
         await bad("x", "a string");
-        await bad({ pickup_address: "x" }, "the request's key");
-        await bad({ driver_name: "x", pickup_min: 5 }, "one key of the other part");
+        await bad({ pickup_min: 1831 }, "a minute past the grid's");
+        await bad({ driver_name: "x", transport: "none" }, "the kind none: cancel's word (the review, L3: the address and the other kinds are logistics' too)");
         await bad({ driver_name: 5 }, "a name that is a number");
         await bad({ driver_phone: true }, "a phone that is a boolean");
         await bad({ driver_phone: 5550100 }, "a phone that is a number");
         await bad({ arranged: "yes" }, "arranged as text");
         await bad({ arranged: null }, "arranged as null");
         await bad({ arranged: 1 }, "arranged as a number");
-        await bad({ driver_name: "א".repeat(81) }, "a name of 81");
-        await bad({ driver_phone: "5".repeat(41) }, "a phone of 41");
+        await bad({ cancel: "yes" }, "cancel as text");
+        await bad({ cancel: true, driver_name: null }, "a cancel with anything beside it");
+        await bad({ driver_name: "א".repeat(81), arranged: true }, "a name of 81");
+        await bad({ driver_name: "x", driver_phone: "5".repeat(41), arranged: true }, "a phone of 41");
+        await bad({ driver_name: DRIVER }, "a driver without arranging");
+        await bad({ arranged: true, pickup_min: null }, "arranged with no time");
         expect(await driver(run, L, lesson.t, { driver_phone: "12345" })).toBe("bad_phone");
         expect(await driver(run, L, lesson.t, { driver_phone: "אין" })).toBe("bad_phone");
         expect(await driver(run, L, lesson.t, { driver_phone: "x", arranged: "x" })).toBe("bad_value"); // the shape before the values
         expect(await logged(run, lesson.t)).toHaveLength(base);
-        // the patch: each key by itself; the pickup stays where the handler left it
+        // the patch: nothing, the same, then arranged; the address stays where the handler left it
         expect(await driver(run, L, lesson.t, {})).toBe("ok");
         expect(await driver(run, L, lesson.t, { arranged: false, driver_name: null })).toBe("ok"); // as it is already
         expect(await logged(run, lesson.t)).toHaveLength(base);
-        expect(await driver(run, L, lesson.t, { driver_name: `  ${DRIVER} `, driver_phone: ` ${PHONE} ` })).toBe("ok");
-        expect(await driver(run, ED_ADMIN, lesson.t, { arranged: true })).toBe("ok");
+        expect(await driver(run, L, lesson.t, { driver_name: `  ${DRIVER} `, driver_phone: ` ${PHONE} `, arranged: true })).toBe("ok");
         expect(await stored(run, lesson.t)).toEqual({ pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435, driver_name: DRIVER, driver_phone: PHONE, arranged: true });
-        expect(await driver(run, L, lesson.t, { driver_phone: "" })).toBe("ok");
-        expect(await driver(run, L, lesson.t, { arranged: false, driver_name: DRIVER })).toBe("ok");
-        expect(await stored(run, lesson.t)).toEqual({ pickup_address: ADDRESS, pickup_time: "07:15", pickup_min: 435, driver_name: DRIVER, driver_phone: null, arranged: false });
+        expect(await driver(run, S, lesson.t, { driver_phone: "" })).toBe("ok");
+        expect(await driver(run, L, lesson.t, { pickup_time: "07:05", pickup_min: 425 })).toBe("ok");
+        expect(await driver(run, L, lesson.t, { arranged: false })).toBe("ok");
+        expect(await stored(run, lesson.t)).toEqual({ pickup_address: ADDRESS, pickup_time: "07:05", pickup_min: 425, driver_name: null, driver_phone: null, arranged: false });
         expect((await logged(run, lesson.t)).slice(base)).toEqual([
-          { actor: member[L], detail: { fields: ["driver_name", "driver_phone"] } },
-          { actor: member[ED_ADMIN], detail: { fields: ["arranged"] } },
-          { actor: member[L], detail: { fields: ["driver_phone"] } },
-          { actor: member[L], detail: { fields: ["arranged"] } },
+          { actor: member[L], detail: { fields: ["driver_name", "driver_phone", "arranged"] } },
+          { actor: member[S], detail: { fields: ["driver_phone"] } },
+          { actor: member[L], detail: { fields: ["pickup_time", "pickup_min"] } },
+          { actor: member[L], detail: { fields: ["driver_name", "arranged"] } },
         ]);
         expect(JSON.stringify((await run("owner", "select detail from public.activity")).rows)).not.toMatch(/נהג|555 0100/);
-        // a lesson with no row yet: the driver's key makes it
-        await approval(run, lesson.b2, "approved");
-        expect(await driver(run, L, lesson.b2, { arranged: true })).toBe("ok");
-        expect(await stored(run, lesson.b2)).toEqual({ pickup_address: null, pickup_time: null, pickup_min: null, driver_name: null, driver_phone: null, arranged: true });
+        // a lesson with no row yet: arranging makes it — with a driver and a time
+        expect(await driver(run, L, lesson.b2, { arranged: true })).toBe("bad_value");
+        expect(await driver(run, L, lesson.b2, { driver_name: DRIVER, pickup_min: 600, arranged: true })).toBe("ok");
+        expect(await stored(run, lesson.b2)).toEqual({ pickup_address: null, pickup_time: null, pickup_min: 600, driver_name: DRIVER, driver_phone: null, arranged: true });
+        // cancelled: the kind 'none', the row gone
+        expect(await driver(run, S, lesson.b2, { cancel: true })).toBe("ok");
+        expect(await stored(run, lesson.b2)).toBeNull();
+        expect((await run("owner", "select transport, transport_arranged from public.lessons where id = $1", [lesson.b2])).rows[0]).toEqual({ transport: "none", transport_arranged: false });
       });
     });
 
-    it("set_transport_details is as it was — all five replaced, the pickup's minutes left alone — and now also the edition's admin's, and logistics' on a request that waits", async () => {
+    it("set_transport_details is gone (v25): no one writes all five at once", async () => {
       await inTx(async (run) => {
-        expect(await code(run(L, "select public.set_transport_details($1, $2, '08:00', $3, $4, true)", [lesson.t, ADDRESS, DRIVER, PHONE]))).toBe("ok");
-        expect(await stored(run, lesson.t)).toEqual({ pickup_address: ADDRESS, pickup_time: "08:00", pickup_min: 435, driver_name: DRIVER, driver_phone: PHONE, arranged: true });
-        expect(await code(run(ED_ADMIN, "select public.set_transport_details($1, null, null, null, null)", [lesson.t]))).toBe("ok");
-        expect(await stored(run, lesson.t)).toEqual({ pickup_address: null, pickup_time: null, pickup_min: 435, driver_name: null, driver_phone: null, arranged: false });
-        expect(await code(run(B, "select public.set_transport_details($1, 'x', null, null, null)", [lesson.t]))).toBe("transport_hidden");
-        await approval(run, lesson.t, "rejected");
-        expect(await code(run(L, "select public.set_transport_details($1, 'x', null, null, null)", [lesson.t]))).toBe("transport_hidden");
-        // no transport any more: the whole row goes, its minutes with it
-        await run(A, "select public.set_payment($1, $2, null, 'none')", [lesson.t, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])]);
-        expect(await stored(run, lesson.t)).toBeNull();
+        for (const who of [ADMIN, L, A]) expect(await code(run(who, "select public.set_transport_details($1, $2, '08:00', $3, $4, true)", [lesson.t, ADDRESS, DRIVER, PHONE])), who).toBe("42883");
       });
     });
   });
@@ -840,21 +850,21 @@ describe("the reset's data foundation (v18)", () => {
       expect(table.length, `${who} table`).toBe(one == null ? 0 : 1);
       if (one != null) expect(Object.keys(one).sort(), who).toEqual(KEYS);
       if (listed != null) {
-        const { lesson_id: _l, approval: _a, pickup_min: _m, ...five } = listed;
+        const { lesson_id: _l, state: _s, pickup_min: _m, ...five } = listed;
         expect(five, `${who} list`).toEqual(one); // never more than get_transport_details shows
         expect(listed.pickup_min, `${who} minutes`).toBe(table[0]?.pickup_min ?? null);
       }
-      return { details: one != null && one.pickup_address === ADDRESS, listed: listed != null, approval: listed?.approval ?? null };
+      return { details: one != null && one.pickup_address === ADDRESS, listed: listed != null, state: listed?.state ?? null };
     }
 
-    it("the matrix: the handler and the edition's admins always; logistics while the request waits or is approved — not before one is asked, not after a «לא»; another trainee never", async () => {
-      // [who, sees it when the approval is none / pending / approved / rejected]
+    it("the matrix: the handler and the edition's admins always; logistics from the moment a transport is asked, whatever the payment's approval (v25); another trainee never", async () => {
+      // [who, sees it when the payment's approval is none / pending / approved / rejected — a transport asked each time]
       const MATRIX: [string, boolean, boolean, boolean, boolean][] = [
         [A, true, true, true, true], // handles the speaker
         [B, false, false, false, false], // another trainee
         [ED_ADMIN, true, true, true, true], // v18: handles none of it
-        [L, false, true, true, false], // v18: from the request, not only after the approval
-        [S, false, true, true, false], // v22: «צוות לוגיסטיקה» read as logistics do
+        [L, true, true, true, true], // v25: the transport is theirs to arrange, whatever the payment
+        [S, true, true, true, true], // v22: «צוות לוגיסטיקה» read as logistics do
         [ADMIN, true, true, true, true],
         [O_ADMIN, false, false, false, false], [O_C, false, false, false, false], [O_L, false, false, false, false], [O_S, false, false, false, false],
         [P_ADMIN, false, false, false, false], [OLD_L, false, false, false, false], [OLD_S, false, false, false, false], [INACTIVE, false, false, false, false], [STRANGER, false, false, false, false],
@@ -866,29 +876,32 @@ describe("the reset's data foundation (v18)", () => {
           for (const [who, ...may] of MATRIX) {
             const got = await sees(run, who, lesson.t);
             expect(got.details, `${who} ${state}`).toBe(may[i]);
-            // the list holds requests that wait or were approved — and only for who may read the pickup
-            expect(got.listed, `${who} ${state} listed`).toBe(may[i] && (state === "pending" || state === "approved"));
-            if (got.listed) expect(got.approval, `${who} ${state}`).toBe(state);
+            // the list holds every transport asked — and only for who may read the pickup
+            expect(got.listed, `${who} ${state} listed`).toBe(may[i]);
+            if (got.listed) expect(got.state, `${who} ${state}`).toBe("requested");
           }
         }
       });
     });
 
-    it("through the commands themselves: nothing asked, a request, the «כן», a «לא», asked again — logistics follows the request", async () => {
+    it("through the commands themselves: a request, withdrawn, asked again, arranged, cancelled — logistics follows the transport", async () => {
       await inTx(async (run) => {
-        const v = async () => val(run, "owner", "select version from public.lessons where id = $1", [lesson.t]);
         const who = async () => {
           const out: Record<string, boolean> = {};
           for (const w of [A, B, ED_ADMIN, L]) out[w] = (await sees(run, w, lesson.t)).details; // one connection: one at a time
           return out;
         };
-        expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true }); // waiting
-        await run(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'rejected', 'נימוק לדוגמה')", [lesson.t, await v()]); // v22: «צוות לוגיסטיקה»
-        expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: false }); // «לא»: logistics no more
-        await run(A, "select public.set_payment($1, $2, null, 'round_trip')", [lesson.t, await v()]); // asked again
+        expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true }); // asked
+        await run(A, "select public.set_transport_request($1, '{\"transport\": \"none\"}')", [lesson.t]); // withdrawn — the pickup with it
+        expect(await val(run, L, "select public.get_transport_details($1)", [lesson.t])).toBeNull();
+        expect(((await val(run, A, "select public.get_transport_details($1)", [lesson.t])) as { pickup_address: unknown }).pickup_address).toBeNull();
+        await run(A, "select public.set_transport_request($1, $2::jsonb)", [lesson.t, JSON.stringify({ transport: "round_trip", pickup_address: ADDRESS, pickup_min: 435 })]); // asked again
         expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true });
-        await run(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await v()]);
+        await run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.t, JSON.stringify({ driver_name: DRIVER, arranged: true })]);
         expect(await who()).toEqual({ [A]: true, [B]: false, [ED_ADMIN]: true, [L]: true });
+        expect((await sees(run, L, lesson.t)).state).toBe("arranged");
+        await run(S, "select public.set_transport_driver($1, '{\"cancel\": true}')", [lesson.t]);
+        expect(await val(run, L, "select public.get_transport_details($1)", [lesson.t])).toBeNull();
         // a lesson that asks for nothing: the handler and the admin read an empty row, logistics nothing
         for (const [w, expected] of [[A, "empty"], [ED_ADMIN, "empty"], [ADMIN, "empty"], [L, "hidden"], [B, "hidden"]] as const) {
           const one = (await val(run, w, "select public.get_transport_details($1)", [lesson.plain])) as Record<string, unknown> | null;
@@ -898,17 +911,24 @@ describe("the reset's data foundation (v18)", () => {
         // an amount approved with no transport is a payment, never logistics' to read as a transport
         await run("owner", "update public.lessons set approval = 'approved' where id = $1", [lesson.b]);
         expect(await val(run, L, "select public.get_transport_details($1)", [lesson.b])).toBeNull();
+      });
+      await inTx(async (run) => {
         // another trainee takes the speaker over: the pickup is theirs to read now, no longer the first one's
+        const who = async () => {
+          const out: Record<string, boolean> = {};
+          for (const w of [A, B, ED_ADMIN, L]) out[w] = (await sees(run, w, lesson.t)).details;
+          return out;
+        };
         const approach = Number(await val(run, "owner", "select a.id from public.approaches a join public.lesson_speakers x on x.speaker_id = a.speaker_id where x.lesson_id = $1 and a.edition_id = $2", [lesson.t, ed]));
         await run("owner", "update public.approaches set owner_member_id = $2 where id = $1", [approach, member[B]]);
         expect(await who()).toEqual({ [A]: false, [B]: true, [ED_ADMIN]: true, [L]: true });
       });
     });
 
-    it("get_transports_for: the closed lessons whose transport waits or is approved, each with its approval and pickup minutes — per person, per edition; a draft, a rejected one and an amount alone are never in it", async () => {
+    it("get_transports_for: the closed lessons that ask for a transport, each with its state and pickup minutes — per person, per edition; a draft and an amount alone are never in it", async () => {
       await inTx(async (run) => {
         const ids = async (who: string, e = ed) => (((await val(run, who, "select public.get_transports_for($1)", [e])) as { lesson_id: number }[] | null) ?? []).map((r) => Number(r.lesson_id));
-        // lesson.t (A's) and lesson.b2 (B's) wait; lesson.b asks an amount alone; lesson.plain nothing; lesson.draft is a draft
+        // lesson.t (A's) and lesson.b2 (B's) ask; lesson.b asks an amount alone; lesson.plain nothing; lesson.draft is a draft
         expect(await ids(ADMIN)).toEqual([lesson.t, lesson.b2]);
         expect(await ids(ED_ADMIN)).toEqual([lesson.t, lesson.b2]);
         expect(await ids(L)).toEqual([lesson.t, lesson.b2]);
@@ -918,17 +938,17 @@ describe("the reset's data foundation (v18)", () => {
         for (const who of [O_ADMIN, O_C, O_L, O_S, P_ADMIN, INACTIVE, STRANGER]) expect(await ids(who), who).toEqual([]);
         expect(await sqlstate(run("anon", "select public.get_transports_for($1)", [ed]))).toBe("42501");
         expect(await val(run, L, "select public.get_transports_for($1)", [ed])).toEqual([
-          { lesson_id: lesson.t, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false, approval: "pending", pickup_min: 435 },
-          { lesson_id: lesson.b2, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false, approval: "pending", pickup_min: null },
+          { lesson_id: lesson.t, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: 435 },
+          { lesson_id: lesson.b2, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null },
         ]);
-        // one approved and arranged, the other rejected: the first says so, the second is gone
-        await run(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.t])]);
+        // one arranged; the other's payment rejected — its transport is logistics' still
         await run(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.t, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
         await run(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'rejected')", [lesson.b2, await val(run, "owner", "select version from public.lessons where id = $1", [lesson.b2])]);
         expect(await val(run, L, "select public.get_transports_for($1)", [ed])).toEqual([
-          { lesson_id: lesson.t, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: DRIVER, driver_phone: PHONE, arranged: true, approval: "approved", pickup_min: 435 },
+          { lesson_id: lesson.t, pickup_address: ADDRESS, pickup_time: "07:15", driver_name: DRIVER, driver_phone: PHONE, arranged: true, state: "arranged", pickup_min: 435 },
+          { lesson_id: lesson.b2, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false, state: "requested", pickup_min: null },
         ]);
-        expect(await ids(B)).toEqual([]);
+        expect(await ids(B)).toEqual([lesson.b2]);
         // the other editions: their own staff, by the same rule; a practice week and last year give their team nothing
         expect(await ids(O_L, edition.other)).toEqual([lesson.other]);
         expect(await ids(O_S, edition.other)).toEqual([lesson.other]);
@@ -1015,9 +1035,12 @@ describe("the reset's data foundation (v18)", () => {
         expect(await code(run(S, "select public.set_paid($1, false)", [lesson.b]))).toBe("ok");
       });
       await inTx(async (run) => {
-        // «צוות לוגיסטיקה» approves a batch — an amount and a transport — and the global admin still does, as their all-editions row
+        // «צוות לוגיסטיקה» approves a batch — two amounts, one beside a transport — and the global admin still does, as their all-editions row
         expect(await decide(run, S, [lesson.b2, lesson.b], [await v(run, lesson.b2), await v(run, lesson.b)])).toBe("ok");
         for (const id of [lesson.b, lesson.b2]) expect(await state(run, id)).toMatchObject({ approval: "approved", by: member[S] });
+        // v25: a transport alone is nothing to decide — an amount asked on it is
+        expect(await decide(run, ADMIN, [lesson.t], [await v(run, lesson.t)])).toBe("stale");
+        await run(A, "select public.set_payment($1, $2, 200)", [lesson.t, await v(run, lesson.t)]);
         expect(await decide(run, ADMIN, [lesson.t], [await v(run, lesson.t)])).toBe("ok");
         expect(await state(run, lesson.t)).toMatchObject({ approval: "approved", by: member[ADMIN], updated_by: member[ADMIN] });
       });
@@ -1051,9 +1074,9 @@ describe("the reset's data foundation (v18)", () => {
         expect(await decide(run, DUAL, [lesson.other], [await v(run, lesson.other)], "rejected")).toBe("ok"); // «צוות לוגיסטיקה» there
         const dualThere = Number(await val(run, "owner", "select id from public.members where email = $1 and edition_id = $2", [DUAL, edition.other]));
         expect(await state(run, lesson.other)).toMatchObject({ approval: "rejected", by: dualThere, updated_by: dualThere });
-        // and the same person's reading follows each edition's role: nothing of this edition's pickup, the other's from the request
+        // and the same person's reading follows each edition's role: nothing of this edition's pickup, the other's from the
+        // request on — v25: its payment rejected or not
         expect(await val(run, DUAL, "select public.get_transport_details($1)", [lesson.t])).toBeNull();
-        await run(O_C, "select public.set_payment($1, $2, null, 'round_trip')", [lesson.other, await v(run, lesson.other)]); // asked again
         expect(await val(run, DUAL, "select public.get_transport_details($1)", [lesson.other])).not.toBeNull();
       });
     });
@@ -1164,13 +1187,14 @@ describe("the reset's data foundation (v18)", () => {
     await commitAs(ED_ADMIN, "select public.set_day_owners($1, 1, $2::bigint[])", [ed, [member[A], member[B]]]);
     await commitAs(A, "select public.mark_day_seen($1, 1)", [ed]);
     await commitAs(B, "select public.set_availability_ranges($1, $2, array[1, 4], $3::jsonb, 'can')", [ed, sp.av, JSON.stringify([{ day: 1, start: 600, end: 700, kind: "cannot" }])]);
+    await commitAs(A, "select public.set_payment($1, $2, 200)", [lesson.t, await version(lesson.t)]);
     await commitAs(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await version(lesson.t)]);
     await commitAs(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.t, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
     const snapshot = async () => ({
       owners: (await db.query("select edition_id, day, member_id, seen_at from public.day_owners order by 1, 2, 3")).rows,
       slots: (await db.query("select id, edition_id, speaker_id, day, row_id, kind, note, updated_by, updated_at from public.slot_availability order by id")).rows,
       transport: (await db.query("select * from public.transport_details order by lesson_id")).rows,
-      lessons: (await db.query("select id, approval, approved_by, approved_at, version from public.lessons order by id")).rows,
+      lessons: (await db.query("select id, approval, approved_by, approved_at, transport, transport_arranged, version from public.lessons order by id")).rows,
       log: (await db.query("select id, actor, edition_id, entity, entity_id, kind, detail from public.activity order by id")).rows,
     });
     const before = await snapshot();
@@ -1179,12 +1203,12 @@ describe("the reset's data foundation (v18)", () => {
     );
     expect(before.slots).toHaveLength(12 + 7);
     expect(before.transport.find((t) => Number(t.lesson_id) === lesson.t)).toEqual({
-      lesson_id: String(lesson.t), pickup_address: ADDRESS, pickup_time: "07:15", driver_name: DRIVER, driver_phone: PHONE, arranged: true, pickup_min: 435,
+      lesson_id: String(lesson.t), pickup_address: ADDRESS, pickup_time: "07:15", driver_name: DRIVER, driver_phone: PHONE, pickup_min: 435,
     });
     await db.query(SCHEMA);
     await db.query(SCHEMA);
     expect(await snapshot()).toEqual(before);
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(24); // v24 since
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25); // v25 since
     // and it all still answers as before
     await inTx(async (run) => {
       expect(((await val(run, B, "select public.load_week($1)", [ed])) as { dayOwners: unknown[] }).dayOwners).toHaveLength(2);

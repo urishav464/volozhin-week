@@ -603,7 +603,7 @@ describe("from placement to arrival (CONTRACT.md, milestone 3)", () => {
     for (const change of [
       () => e.updateLesson(id, l().version, { title: "כותרת אחרת" }),
       () => e.updateLesson(id, l().version, { teach_min: 60 }),
-      () => e.setPayment(id, l().version, 300, "none"),
+      () => e.setPayment(id, l().version, 300),
       () => e.moveLesson(id, { day: 1, start_min: 510, end_min: 600, room_id: 2 }),
     ]) {
       if (l().approval === "pending") new Engine(e.week, GLOBAL).decidePayments([{ lesson_id: id, version: l().version }], "approved");
@@ -616,8 +616,8 @@ describe("from placement to arrival (CONTRACT.md, milestone 3)", () => {
   it("a reopen starts the stages over — they were the speaker's: closing again is a first message, not a reconfirm", () => {
     const { e, id, l } = closedByMe();
     const t = addTrainee(w, "חניכה לדוגמה", "f");
-    e.setPayment(id, l().version, 700, "round_trip");
-    e.setTransport(id, { pickup_address: "כתובת לדוגמה", pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false });
+    e.setPayment(id, l().version, 700);
+    e.setTransportRequest(id, { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_time: "07:15" });
     e.setEscort(id, l().version, { roster_id: t.id, self_intro: true, escort_note: "הערה לדוגמה" });
     e.setSources(id, l().version, { sources_kind: "presentation", print_when: "none", sources_note: null, presentation_url: "https://example.org/deck", in_reader: false });
     new Engine(e.week, GLOBAL, undefined, e.shared).decidePayments([{ lesson_id: id, version: l().version }], "approved");
@@ -641,31 +641,30 @@ describe("from placement to arrival (CONTRACT.md, milestone 3)", () => {
 
   it("money paid is never erased: no reopen, no new amount, until «שולם» is undone", () => {
     const { e, id, l } = closedByMe();
-    e.setPayment(id, l().version, 500, "none");
+    e.setPayment(id, l().version, 500);
     const g = new Engine(e.week, GLOBAL, undefined, e.shared);
     g.decidePayments([{ lesson_id: id, version: l().version }], "approved");
     new Engine(e.week, LOGISTICS, undefined, e.shared).setPaid(id, true);
-    expect(code(() => e.setPayment(id, l().version, 800, "none"))).toBe("paid_locked");
-    expect(code(() => e.setPayment(id, l().version, null, "none"))).toBe("paid_locked");
-    e.setPayment(id, l().version, 500, "one_way"); // the transport may change: pending again, still paid
-    expect(l()).toMatchObject({ pay_amount: 500, approval: "pending", paid_at: expect.any(String) });
+    expect(code(() => e.setPayment(id, l().version, 800))).toBe("paid_locked");
+    expect(code(() => e.setPayment(id, l().version, null))).toBe("paid_locked");
+    e.setTransportRequest(id, { transport: "one_way" }); // v25: the transport may change — the payment stays approved and paid
+    expect(l()).toMatchObject({ pay_amount: 500, approval: "approved", transport: "one_way", paid_at: expect.any(String) });
     expect(code(() => new Engine(e.week, ADMIN, undefined, e.shared).reopenLesson(id))).toBe("paid_locked");
-    g.decidePayments([{ lesson_id: id, version: l().version }], "approved");
     new Engine(e.week, ADMIN, undefined, e.shared).setPaid(id, false);
-    e.setPayment(id, l().version, 800, "one_way");
+    e.setPayment(id, l().version, 800);
     expect(l()).toMatchObject({ pay_amount: 800, approval: "pending", paid_at: null });
   });
 
   it("a request on a lesson that is not closed is no one's to decide", () => {
     const { e, id, l } = closedByMe();
-    e.setPayment(id, l().version, 300, "none");
+    e.setPayment(id, l().version, 300);
     Object.assign(l(), { state: "draft" }); // as only a hand edit could leave it
     expect(code(() => new Engine(e.week, GLOBAL).decidePayments([{ lesson_id: id, version: l().version }], "approved"))).toBe("stale");
   });
 
   it("a batch decision is all or nothing", () => {
     const { e, id, l } = closedByMe();
-    e.setPayment(id, l().version, 100, "none");
+    e.setPayment(id, l().version, 100);
     const r2 = e.propose(addSpeaker(w, "m").id, cell(2, 510, 600));
     e.closeLesson(r2.pitch_id);
     const before = JSON.stringify(e.week.lessons);
@@ -676,17 +675,34 @@ describe("from placement to arrival (CONTRACT.md, milestone 3)", () => {
 
   it("transport details: kept apart from the Week, gone with the transport, never seen by the team", () => {
     const { e, id, l } = closedByMe();
-    e.setPayment(id, l().version, null, "round_trip");
-    e.setTransport(id, { pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, arranged: false });
+    e.setTransportRequest(id, { transport: "round_trip", pickup_address: "כתובת לדוגמה" });
     expect(JSON.stringify(e.week)).not.toContain("כתובת לדוגמה");
+    expect(l()).toMatchObject({ transport: "round_trip", transport_arranged: false, approval: "none" }); // v25: no approval
     expect(e.transportOf(id)?.pickup_address).toBe("כתובת לדוגמה");
     expect(new Engine(e.week, OTHER, undefined, e.shared).transportOf(id)).toBeNull();
-    expect(new Engine(e.week, LOGISTICS, undefined, e.shared).transportOf(id)?.pickup_address).toBe("כתובת לדוגמה"); // v18: from the request on
-    new Engine(e.week, GLOBAL, undefined, e.shared).decidePayments([{ lesson_id: id, version: l().version }], "approved");
-    expect(new Engine(e.week, LOGISTICS, undefined, e.shared).transportOf(id)?.pickup_address).toBe("כתובת לדוגמה");
-    e.setPayment(id, l().version, null, "none");
+    expect(new Engine(e.week, LOGISTICS, undefined, e.shared).transportOf(id)?.pickup_address).toBe("כתובת לדוגמה"); // from the request on
+    e.setTransportRequest(id, { transport: "none" });
     expect(Object.keys(e.shared.transport)).toEqual([]);
-    expect(l()).toMatchObject({ transport: "none", approval: "none", approval_note: null, approved_by: null });
+    expect(l()).toMatchObject({ transport: "none", transport_arranged: false, approval: "none", approval_note: null, approved_by: null });
+  });
+
+  it("v25: logistics arrange a transport — then the handler's change is refused until they un-arrange it", () => {
+    const { e, id, l } = closedByMe();
+    e.setTransportRequest(id, { transport: "one_way", pickup_time: "07:15", pickup_min: 435 });
+    const lg = new Engine(e.week, LOGISTICS, undefined, e.shared);
+    expect(code(() => new Engine(e.week, ADMIN, undefined, e.shared).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true }))).toBe("forbidden");
+    expect(code(() => lg.setTransportDriver(id, { arranged: true }))).toBe("bad_value"); // a driver first
+    lg.setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true });
+    expect(l()).toMatchObject({ transport_arranged: true });
+    expect(e.transportOf(id)).toMatchObject({ driver_name: "נהג/ת לדוגמה", arranged: true });
+    expect(code(() => e.setTransportRequest(id, { pickup_min: 400 }))).toBe("transport_arranged");
+    expect(code(() => e.reopenLesson(id))).toBe("transport_arranged");
+    lg.setTransportDriver(id, { arranged: false });
+    expect(e.transportOf(id)).toMatchObject({ driver_name: null, arranged: false, pickup_time: "07:15" });
+    e.setTransportRequest(id, { transport: "round_trip" });
+    lg.setTransportDriver(id, { cancel: true });
+    expect(l()).toMatchObject({ transport: "none", transport_arranged: false });
+    expect(Object.keys(e.shared.transport)).toEqual([]);
   });
 
   it("escorts come from this edition's roster", () => {
@@ -799,83 +815,97 @@ describe("day owners (v18)", () => {
   });
 });
 
-describe("transport in two parts, approvals by both teams (v18)", () => {
+describe("transport in two parts (v18; v25 the transport's two sides, no approval), approvals (v22: the payment alone)", () => {
   const GLOBAL: Actor = { memberId: 7, role: "admin", global: true };
+  /** get_transport_details' five fields, empty; a stored row has four (v25: `arranged` is the lesson's). */
   const FIVE_EMPTY = { pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false };
-  /** A real edition, a lesson ME closed; `ask` requests a round trip (approval pending). */
+  const ROW_EMPTY = { pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null };
+  /** A real edition, a lesson ME closed; `ask` asks a payment (approval pending) and a round trip («התבקשה»). */
   function closedByMe(ask = true) {
     w.edition.kind = "real";
     const e = new Engine(w, ME);
     const r = e.propose(addSpeaker(w, "f").id, cell(1, 510, 600));
     e.closeLesson(r.pitch_id);
     const l = () => e.week.lessons.find((x) => x.id === r.lesson_id)!;
-    if (ask) e.setPayment(r.lesson_id, l().version, null, "round_trip");
+    if (ask) {
+      e.setPayment(r.lesson_id, l().version, 300);
+      e.setTransportRequest(r.lesson_id, { transport: "round_trip" });
+    }
     const as = (actor: Actor) => new Engine(e.week, actor, undefined, e.shared);
     const decide = (decision: "approved" | "rejected" = "approved", actor: Actor = GLOBAL) => as(actor).decidePayments([{ lesson_id: r.lesson_id, version: l().version }], decision);
     return { e, id: r.lesson_id, l, as, decide };
   }
 
-  it("the request's half: the handler fills it BEFORE the approval — only the keys present, the fields logged, the lesson's version as it was", () => {
+  it("the request: the handler fills it — only the keys present, the fields logged, the lesson's version as it was (the kind's change raises it)", () => {
     const { e, id, l, as } = closedByMe();
     const version = l().version;
     e.setTransportRequest(id, { pickup_address: "  כתובת   לדוגמה ", pickup_min: 435 });
-    expect(l().approval).toBe("pending");
-    expect(l().version).toBe(version);
-    expect(e.shared.transport[`1:${id}`]).toEqual({ ...FIVE_EMPTY, pickup_address: "כתובת לדוגמה", pickup_min: 435 });
+    expect(l()).toMatchObject({ approval: "pending", transport: "round_trip", transport_arranged: false, version });
+    expect(e.shared.transport[`1:${id}`]).toEqual({ ...ROW_EMPTY, pickup_address: "כתובת לדוגמה", pickup_min: 435 });
     expect(e.shared.log.at(-1)).toMatchObject({ actor: ME.memberId, edition_id: 1, entity: "lessons", entity_id: id, kind: "transport", detail: { fields: ["pickup_address", "pickup_min"] } });
     expect(JSON.stringify(e.shared.log)).not.toContain("כתובת לדוגמה"); // the names, never the values
     expect(JSON.stringify(e.week)).not.toMatch(/כתובת לדוגמה|pickup_min/); // never in the Week
     // a key left out stays; null clears; the same again is nothing
     as(ADMIN).setTransportRequest(id, { pickup_time: "07:15" });
-    expect(e.shared.transport[`1:${id}`]).toEqual({ ...FIVE_EMPTY, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", pickup_min: 435 });
+    expect(e.shared.transport[`1:${id}`]).toEqual({ ...ROW_EMPTY, pickup_address: "כתובת לדוגמה", pickup_time: "07:15", pickup_min: 435 });
     expect(e.shared.log.at(-1)).toMatchObject({ actor: ADMIN.memberId, detail: { fields: ["pickup_time"] } });
     const logged = e.shared.log.length;
-    e.setTransportRequest(id, { pickup_time: "07:15", pickup_address: "כתובת לדוגמה", pickup_min: 435 });
+    e.setTransportRequest(id, { transport: "round_trip", pickup_time: "07:15", pickup_address: "כתובת לדוגמה", pickup_min: 435 });
     e.setTransportRequest(id, {});
     expect(e.shared.log).toHaveLength(logged);
     e.setTransportRequest(id, { pickup_min: null, pickup_address: "", pickup_time: "07:30" });
-    expect(e.shared.transport[`1:${id}`]).toEqual({ ...FIVE_EMPTY, pickup_time: "07:30" });
+    expect(e.shared.transport[`1:${id}`]).toEqual({ ...ROW_EMPTY, pickup_time: "07:30" });
     expect(e.shared.log.at(-1)!.detail).toEqual({ fields: ["pickup_address", "pickup_time", "pickup_min"] }); // in the function's order
-    // get_transport_details still shows the five fields; the minute comes with the transports read alone
-    e.setTransportRequest(id, { pickup_min: 440 });
+    // the kind changed: the version once, `transport` first
+    e.setTransportRequest(id, { transport: "one_way", pickup_min: 440 });
+    expect(l()).toMatchObject({ transport: "one_way", version: version + 1 });
+    expect(e.shared.log.at(-1)!.detail).toEqual({ fields: ["transport", "pickup_min"] });
+    // get_transport_details shows the five fields; the minute and the state come with the transports read alone
     expect(e.transportOf(id)).toEqual({ ...FIVE_EMPTY, pickup_time: "07:30" });
-    expect(e.transportsOf()).toEqual([{ lesson_id: id, ...FIVE_EMPTY, pickup_time: "07:30", approval: "pending", pickup_min: 440 }]);
+    expect(e.transportsOf()).toEqual([{ lesson_id: id, ...FIVE_EMPTY, pickup_time: "07:30", state: "requested", pickup_min: 440 }]);
   });
 
-  it("the request refuses in order: the lesson, an editor, a closed lesson, its handler, a transport asked for, then the patch", () => {
+  it("the request refuses in order: the lesson, an editor, a closed lesson, its handler, arranged, the patch, then a transport asked for", () => {
     const { e, id, l, as } = closedByMe(false);
     const draft = addLesson(e.week, 2, 510, 600);
     expect(code(() => as(LOGISTICS).setTransportRequest(9999, { nope: 1 } as never))).toBe("stale"); // the lesson first
     expect(code(() => as(LOGISTICS).setTransportRequest(draft.id, {}))).toBe("forbidden"); // then who
     expect(code(() => e.setTransportRequest(draft.id, { nope: 1 } as never))).toBe("not_closed");
-    expect(code(() => as(OTHER).setTransportRequest(id, { nope: 1 } as never))).toBe("not_handler"); // before the transport and the patch
-    expect(code(() => e.setTransportRequest(id, { nope: 1 } as never))).toBe("no_transport"); // nothing asked for
-    e.setPayment(id, l().version, 300, "one_way");
-    expect(code(() => e.setTransportRequest(id, { nope: 1 } as never))).toBe("bad_value");
-    expect(code(() => e.setTransportRequest(id, { driver_name: "נהג/ת לדוגמה" } as never))).toBe("bad_value"); // the other half's key
+    expect(code(() => as(OTHER).setTransportRequest(id, { nope: 1 } as never))).toBe("not_handler"); // before the patch
+    expect(code(() => e.setTransportRequest(id, { nope: 1 } as never))).toBe("bad_value"); // v25: the patch before the transport
+    expect(code(() => e.setTransportRequest(id, { pickup_min: 400 }))).toBe("no_transport"); // nothing asked for
+    expect(code(() => e.setTransportRequest(id, { transport: "none" }))).toBe("ok"); // nothing to withdraw: nothing
+    e.setTransportRequest(id, { transport: "one_way" });
+    expect(code(() => e.setTransportRequest(id, { driver_name: "נהג/ת לדוגמה" } as never))).toBe("bad_value"); // the other side's key
+    expect(code(() => e.setTransportRequest(id, { transport: "bus" as never }))).toBe("bad_value");
+    expect(code(() => e.setTransportRequest(id, { transport: "none", pickup_min: 400 }))).toBe("bad_value"); // a withdrawal goes alone
     expect(code(() => e.setTransportRequest(id, { pickup_min: 1831 }))).toBe("bad_value");
     expect(code(() => e.setTransportRequest(id, { pickup_min: 7.5 }))).toBe("bad_value");
     expect(code(() => e.setTransportRequest(id, { pickup_address: "א".repeat(201) }))).toBe("bad_value");
     expect(code(() => e.setTransportRequest(id, null as never))).toBe("bad_value");
-    expect(e.shared.transport).toEqual({});
-    expect(e.shared.log.filter((x) => x.kind === "transport")).toEqual([]);
+    expect(e.shared.transport).toEqual({}); // the kind alone makes no row
+    expect(e.shared.log.filter((x) => x.kind === "transport").map((x) => x.detail)).toEqual([{ fields: ["transport"] }]);
+    Object.assign(l(), { transport_arranged: true });
+    expect(code(() => e.setTransportRequest(id, { nope: 1 } as never))).toBe("transport_arranged"); // arranged, before the patch
     Object.assign(l(), { state: "cancelled" });
     expect(code(() => e.setTransportRequest(id, {}))).toBe("stale");
   });
 
-  it("the request is filled whatever the decision — but only by who may read it back: never a practice, demo or archived edition's own team", () => {
+  it("the request is filled whatever the payment's decision — a pickup only by who may read it back: never a practice, demo or archived edition's own team", () => {
     const { e, id, as, decide } = closedByMe();
     decide("rejected");
-    expect(code(() => e.setTransportRequest(id, { pickup_time: "07:15" }))).toBe("ok"); // rejected: still the handler's to fix
+    expect(code(() => e.setTransportRequest(id, { pickup_time: "07:15" }))).toBe("ok"); // the payment refused: the transport the handler's still
     for (const kind of ["practice", "demo"] as const) {
       e.week.edition.kind = kind;
-      // a sandbox shows transport details to the global admin alone — so its handler and its admin write none either
+      // a sandbox shows transport details to the global admin alone — so its handler and its admin write no pickup either
       expect(e.transportOf(id)).toBeNull();
       expect(code(() => e.setTransportRequest(id, { pickup_time: "07:20" })), kind).toBe("transport_hidden");
       expect(code(() => as(ADMIN).setTransportRequest(id, { pickup_time: "07:20" })), kind).toBe("transport_hidden");
-      expect(code(() => e.setTransportRequest(id, { nope: 1 } as never)), kind).toBe("transport_hidden"); // who reads, before the patch
+      expect(code(() => e.setTransportRequest(id, { nope: 1 } as never)), kind).toBe("bad_value"); // v25: the patch before who reads
+      expect(code(() => e.setTransportRequest(id, { transport: "one_way" })), kind).toBe("ok"); // the kind alone is no personal data
+      e.setTransportRequest(id, { transport: "round_trip" });
     }
-    expect(as(GLOBAL).transportOf(id)).toEqual({ ...FIVE_EMPTY, pickup_time: "07:15" }); // nothing was written
+    expect(as(GLOBAL).transportOf(id)).toEqual({ ...FIVE_EMPTY, pickup_time: "07:15" }); // no pickup was written
     expect(code(() => as(GLOBAL).setTransportRequest(id, { pickup_time: "07:20" }))).toBe("ok"); // the global admin reads, so writes
     e.week.edition.kind = "real";
     e.week.edition.status = "archived";
@@ -885,91 +915,93 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     expect(as(GLOBAL).transportOf(id)).toEqual({ ...FIVE_EMPTY, pickup_time: "07:25" });
   });
 
-  it("the driver's half: logistics or an admin, only once the transport is approved — the request's fields stay", () => {
-    const { e, id, as, decide } = closedByMe();
+  it("the arrangement: logistics (both roles) or a global admin, whatever the payment — a driver and a time make it «סודרה»; un-arranged, the driver goes", () => {
+    const { e, id, l, as } = closedByMe();
     e.setTransportRequest(id, { pickup_address: "כתובת לדוגמה", pickup_min: 435 });
-    for (const actor of [LOGISTICS, ADMIN, GLOBAL]) expect(code(() => as(actor).setTransportDriver(id, { arranged: true }))).toBe("transport_hidden"); // not approved yet
-    decide();
+    for (const actor of [ME, ADMIN]) expect(code(() => as(actor).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true })), actor.role).toBe("forbidden");
+    const version = l().version;
     as(LOGISTICS).setTransportDriver(id, { driver_name: " נהג/ת   לדוגמה ", driver_phone: "555 0100", arranged: true });
-    expect(e.shared.transport[`1:${id}`]).toEqual({ pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: true, pickup_min: 435 });
+    expect(l()).toMatchObject({ transport_arranged: true, version: version + 1, approval: "pending" }); // the payment untouched
+    expect(e.shared.transport[`1:${id}`]).toEqual({ pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", pickup_min: 435 });
     expect(e.shared.log.at(-1)).toMatchObject({ actor: LOGISTICS.memberId, entity: "lessons", entity_id: id, kind: "transport", detail: { fields: ["driver_name", "driver_phone", "arranged"] } });
     expect(JSON.stringify(e.shared.log)).not.toMatch(/נהג\/ת לדוגמה|555 0100/);
     const logged = e.shared.log.length;
-    as(ADMIN).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true }); // the same: nothing
-    as(ADMIN).setTransportDriver(id, {});
+    as(STAFF).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true }); // the same: nothing
+    as(STAFF).setTransportDriver(id, {});
     expect(e.shared.log).toHaveLength(logged);
-    as(ADMIN).setTransportDriver(id, { arranged: false });
-    expect(e.shared.transport[`1:${id}`]).toMatchObject({ driver_name: "נהג/ת לדוגמה", driver_phone: "555 0100", arranged: false });
-    expect(e.shared.log.at(-1)!.detail).toEqual({ fields: ["arranged"] });
-    as(LOGISTICS).setTransportDriver(id, { driver_phone: null });
-    expect(e.shared.transport[`1:${id}`].driver_phone).toBeNull();
-    // the old five-field write keeps the minute it does not know
-    e.setTransport(id, { pickup_address: "כתובת אחרת לדוגמה", pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false });
-    expect(e.shared.transport[`1:${id}`]).toEqual({ pickup_address: "כתובת אחרת לדוגמה", pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false, pickup_min: 435 });
-    expect(as(LOGISTICS).transportsOf()).toEqual([{ lesson_id: id, pickup_address: "כתובת אחרת לדוגמה", pickup_time: "07:15", driver_name: null, driver_phone: null, arranged: false, approval: "approved", pickup_min: 435 }]);
+    expect(code(() => as(STAFF).setTransportDriver(id, { pickup_min: null }))).toBe("bad_value"); // never arranged with no time
+    as(STAFF).setTransportDriver(id, { driver_phone: null }); // edited while arranged
+    as(LOGISTICS).setTransportDriver(id, { arranged: false });
+    expect(l().transport_arranged).toBe(false);
+    expect(e.shared.transport[`1:${id}`]).toEqual({ pickup_address: "כתובת לדוגמה", pickup_time: null, driver_name: null, driver_phone: null, pickup_min: 435 });
+    expect(e.shared.log.at(-1)!.detail).toEqual({ fields: ["driver_name", "arranged"] });
+    expect(as(LOGISTICS).transportsOf()).toEqual([{ lesson_id: id, ...FIVE_EMPTY, pickup_address: "כתובת לדוגמה", state: "requested", pickup_min: 435 }]);
+    // cancelled: the kind 'none', the row gone, the payment as it was
+    as(GLOBAL).setTransportDriver(id, { cancel: true });
+    expect(l()).toMatchObject({ transport: "none", transport_arranged: false, approval: "pending" });
+    expect(e.shared.transport).toEqual({});
   });
 
-  it("the driver refuses in order: the lesson, logistics or an admin, a transport, the approval, the shape, then the values", () => {
-    const { e, id, l, as, decide } = closedByMe(false);
+  it("the arrangement refuses in order: the lesson, who, a transport, who reads, the shape, the values, then the row", () => {
+    const { e, id, as } = closedByMe(false);
     expect(code(() => e.setTransportDriver(9999, {}))).toBe("stale"); // the lesson before who
     expect(code(() => e.setTransportDriver(id, { nope: 1 } as never))).toBe("forbidden"); // a content member, the handler included
+    expect(code(() => as(ADMIN).setTransportDriver(id, { nope: 1 } as never))).toBe("forbidden"); // v25: an edition's admin too
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { nope: 1 } as never))).toBe("no_transport");
-    e.setPayment(id, l().version, 300, "one_way");
-    expect(code(() => as(LOGISTICS).setTransportDriver(id, { nope: 1 } as never))).toBe("transport_hidden"); // pending
-    decide("rejected");
-    expect(code(() => as(LOGISTICS).setTransportDriver(id, { arranged: true }))).toBe("transport_hidden"); // rejected
-    e.setPayment(id, l().version, 300, "one_way"); // asked again
-    decide();
+    e.setTransportRequest(id, { transport: "one_way" });
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { nope: 1 } as never))).toBe("bad_value");
-    expect(code(() => as(LOGISTICS).setTransportDriver(id, { pickup_time: "07:15" } as never))).toBe("bad_value"); // the other half's key
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { transport: "none" } as never))).toBe("bad_value"); // cancel's word (the review, L3)
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { arranged: null as never }))).toBe("bad_value");
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { cancel: true, arranged: false } as never))).toBe("bad_value");
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_phone: "12-34" }))).toBe("bad_phone");
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_phone: "12-34", arranged: "yes" as never }))).toBe("bad_value");
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה" }))).toBe("bad_value"); // a driver is set by arranging
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true }))).toBe("bad_value"); // … with a time
     expect(e.shared.transport).toEqual({});
-    // a practice or demo week: its logistics and its admin read no driver, so they write none
+    // a practice or demo week: its logistics read no driver, so they arrange none
     for (const kind of ["practice", "demo"] as const) {
       e.week.edition.kind = kind;
-      for (const actor of [LOGISTICS, ADMIN]) expect(code(() => as(actor).setTransportDriver(id, { arranged: true })), kind).toBe("transport_hidden");
+      expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", pickup_min: 420, arranged: true })), kind).toBe("transport_hidden");
+      expect(code(() => as(ADMIN).setTransportDriver(id, { cancel: true })), kind).toBe("forbidden");
     }
     e.week.edition.kind = "real";
     e.week.edition.status = "archived";
-    expect(code(() => as(LOGISTICS).setTransportDriver(id, { arranged: true }))).toBe("archived");
-    expect(code(() => as(ME).setTransportDriver(id, { arranged: true }))).toBe("forbidden");
-    expect(code(() => as(ADMIN).setTransportDriver(id, { arranged: true }))).toBe("transport_hidden"); // an archived edition's own admin reads nothing
+    expect(code(() => as(LOGISTICS).setTransportDriver(id, { cancel: true }))).toBe("archived");
+    expect(code(() => as(ME).setTransportDriver(id, { cancel: true }))).toBe("forbidden");
+    expect(code(() => as(ADMIN).setTransportDriver(id, { cancel: true }))).toBe("forbidden");
     expect(e.shared.transport).toEqual({});
-    expect(code(() => as(GLOBAL).setTransportDriver(id, { arranged: true }))).toBe("ok");
+    expect(code(() => as(GLOBAL).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", pickup_min: 420, arranged: true }))).toBe("ok");
   });
 
-  it("the details go with the transport and with the speaker: no transport any more, or a reopen, and the minute is gone too", () => {
-    const { e, id, l, as } = closedByMe();
+  it("the details go with the transport and with the speaker: withdrawn, cancelled, or a reopen, and the minute is gone too", () => {
+    const { e, id, as } = closedByMe();
     e.setTransportRequest(id, { pickup_min: 435 });
-    e.setPayment(id, l().version, 300, "none");
+    e.setTransportRequest(id, { transport: "none" });
     expect(e.shared.transport).toEqual({});
-    e.setPayment(id, l().version, 300, "one_way");
-    e.setTransportRequest(id, { pickup_min: 440 });
+    e.setTransportRequest(id, { transport: "one_way", pickup_min: 440 });
+    as(LOGISTICS).setTransportDriver(id, { cancel: true });
+    expect(e.shared.transport).toEqual({});
+    e.setTransportRequest(id, { transport: "one_way", pickup_min: 440 });
     as(ADMIN).reopenLesson(id);
     expect(e.shared.transport).toEqual({});
   });
 
-  it("who sees a request's pickup (may_see_transport): the handler and the edition's admins always; logistics while it waits or was approved; nobody else", () => {
+  it("who sees a transport's pickup (may_see_transport): the handler and the edition's admins always; logistics from the moment it is asked, whatever the payment (v25); nobody else", () => {
     const { e, id, l, as, decide } = closedByMe(false);
     const sees = () => [ME, OTHER, ADMIN, LOGISTICS, GLOBAL].map((actor) => as(actor).transportOf(id) != null);
-    const lists = () => [ME, OTHER, ADMIN, LOGISTICS, GLOBAL].map((actor) => as(actor).transportsOf().map((t) => t.approval));
+    const lists = () => [ME, OTHER, ADMIN, LOGISTICS, GLOBAL].map((actor) => as(actor).transportsOf().map((t) => t.state));
     //                        handler, another trainee, edition admin, logistics, global admin
-    expect(sees()).toEqual([true, false, true, false, true]); // nothing asked: «none»
+    expect(sees()).toEqual([true, false, true, false, true]); // nothing asked
     expect(lists()).toEqual([[], [], [], [], []]);
-    e.setPayment(id, l().version, null, "one_way");
-    e.setTransportRequest(id, { pickup_address: "כתובת לדוגמה", pickup_min: 435 });
-    expect(sees()).toEqual([true, false, true, true, true]); // pending: logistics from the request on
-    expect(lists()).toEqual([["pending"], [], ["pending"], ["pending"], ["pending"]]);
+    e.setTransportRequest(id, { transport: "one_way", pickup_address: "כתובת לדוגמה", pickup_min: 435 });
+    expect(sees()).toEqual([true, false, true, true, true]); // asked: logistics from the request on
+    expect(lists()).toEqual([["requested"], [], ["requested"], ["requested"], ["requested"]]);
     expect(as(LOGISTICS).transportsOf()[0]).toMatchObject({ pickup_address: "כתובת לדוגמה", pickup_min: 435 });
+    e.setPayment(id, l().version, 300);
     decide("rejected");
-    expect(sees()).toEqual([true, false, true, false, true]); // rejected: not logistics
-    expect(lists()).toEqual([[], [], [], [], []]); // and in nobody's list
-    e.setPayment(id, l().version, null, "one_way"); // asked again
-    decide("approved");
-    expect(sees()).toEqual([true, false, true, true, true]);
-    expect(lists()).toEqual([["approved"], [], ["approved"], ["approved"], ["approved"]]);
+    expect(sees()).toEqual([true, false, true, true, true]); // a payment refused: logistics' sight as it was
+    as(LOGISTICS).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true });
+    expect(lists()).toEqual([["arranged"], [], ["arranged"], ["arranged"], ["arranged"]]);
     // the handler changes: the new one sees, the old one no more
     e.week.approaches[0].owner_member_id = OTHER.memberId;
     expect(sees()).toEqual([false, true, true, true, true]);
@@ -977,7 +1009,7 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     for (const change of [{ kind: "practice" as const }, { kind: "demo" as const }, { kind: "real" as const, status: "archived" as const }]) {
       Object.assign(e.week.edition, { kind: "real", status: "planning" }, change);
       expect(sees()).toEqual([false, false, false, false, true]);
-      expect(lists()).toEqual([[], [], [], [], ["approved"]]);
+      expect(lists()).toEqual([[], [], [], [], ["arranged"]]);
     }
   });
 
@@ -1007,10 +1039,10 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     decide("approved", STAFF);
     expect(l()).toMatchObject({ approval: "approved", approved_by: STAFF.memberId, updated_by: STAFF.memberId, approval_note: null });
     expect(code(() => decide("approved", GLOBAL))).toBe("stale"); // already decided: one approval is enough
-    e.setPayment(id, l().version, 300, "round_trip");
+    e.setPayment(id, l().version, 350);
     as(STAFF).decidePayments([{ lesson_id: id, version: l().version }], "rejected", "  נימוק   לדוגמה ");
     expect(l()).toMatchObject({ approval: "rejected", approved_by: STAFF.memberId, approval_note: "נימוק לדוגמה" });
-    e.setPayment(id, l().version, 300, "round_trip");
+    e.setPayment(id, l().version, 350); // asked again
     decide("approved", GLOBAL);
     expect(l()).toMatchObject({ approval: "approved", approved_by: GLOBAL.memberId });
   });
@@ -1031,9 +1063,9 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     const transports = () => same("transportsOf", (x) => x.transportsOf().map((t) => t.lesson_id));
     transports();
     same("transportOf", (x) => x.transportOf(id)?.pickup_address);
-    same("setTransportDriver before the approval", (x) => x.setTransportDriver(id, { arranged: true }));
+    same("setTransportDriver with no driver", (x) => x.setTransportDriver(id, { arranged: true }));
     same("setPaid before the approval", (x) => x.setPaid(id, true));
-    same("setPayment", (x) => x.setPayment(id, l().version, 100, "none"));
+    same("setPayment", (x) => x.setPayment(id, l().version, 100));
     same("propose", (x) => x.propose(addSpeaker(w, "m").id, cell(2, 510, 600)));
     same("reviewsOf", (x) => x.reviewsOf());
     same("returning", (x) => x.returning());
@@ -1044,7 +1076,7 @@ describe("transport in two parts, approvals by both teams (v18)", () => {
     expect(as(STAFF).transportsOf().map((t) => t.lesson_id)).toEqual([id]);
     expect(code(() => as(STAFF).setTransportDriver(id, { driver_name: "נהג/ת לדוגמה", arranged: true }))).toBe("ok");
     expect(code(() => as(LOGISTICS).setTransportDriver(id, { driver_phone: "555 0100 99" }))).toBe("ok");
-    expect(code(() => as(STAFF).setPayment(id, l().version, 100, "none"))).toBe("forbidden");
+    expect(code(() => as(STAFF).setPayment(id, l().version, 100))).toBe("forbidden");
     expect(as(STAFF).sourceRefusal(`${w.edition.id}/${id}/00000000-0000-4000-8000-000000000000-a.pdf`)).toBe("forbidden");
   });
 

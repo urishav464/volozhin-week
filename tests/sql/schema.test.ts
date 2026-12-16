@@ -82,6 +82,10 @@ const PEER_ADMIN = "peer.admin@example.org";
 // v24 (meals, the caterer and shopping runs) added four tables of «תורנויות» written directly under RLS, and
 // app.rota_is_meal, run inside their guards and start_edition only: no list of functions here changed — the tables'
 // grants are below (tests/sql/rota.test.ts, tests/sql/food.test.ts).
+// v25 (the transports logistics' own, the approval the payment's alone) DROPPED set_transport_details — a definer
+// function no screen called, and a way around «only logistics arranges» — and replaced set_payment's signature (the
+// amount alone; still one function, the old one dropped with its grant); app.require_transport_logistics runs inside
+// set_transport_driver only. One definer function fewer for the signed-in roles (tests/sql/v25.test.ts).
 const ANON_FUNCTIONS = ["escort_pickup", "escort_tick", "escort_view", "kk_form", "kk_signup", "ping", "schedule_view"];
 const AUTH_PUBLIC_FUNCTIONS = [
   "add_memorial_plan", "add_memorial_slot", "answer_handover", "claim_speaker", "close_lesson", "create_speaker", "decide_payments", "delete_fallen",
@@ -93,7 +97,7 @@ const AUTH_PUBLIC_FUNCTIONS = [
   "set_availability_ranges",
   "set_book_order", "set_call_template", "set_confirm_template", "set_day_owners", "set_default_room", "set_duty_phrases", "set_escort", "set_fallen_contacts",
   "set_grid_rules", "set_memorial_policy", "set_my_profile", "set_paid", "set_payment", "set_pitch", "set_public_ok", "set_reader_cover", "set_reader_headers", "set_reader_sent",
-  "set_rota_contact", "set_rota_shifts", "set_slot_availability", "set_sources", "set_speaker_contacts", "set_speaker_photo", "set_transport_details", "set_transport_driver", "set_transport_request",
+  "set_rota_contact", "set_rota_shifts", "set_slot_availability", "set_sources", "set_speaker_contacts", "set_speaker_photo", "set_transport_driver", "set_transport_request",
   "speaker_activity", "speaker_history",
   "speaker_matches", "speaker_reviews", "start_edition", "start_edition_preview", "team", "unpropose", "update_lesson", "update_memorial_plan", "update_speaker", "vet_speakers", "whoami",
 ];
@@ -329,7 +333,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(24);
+        expect(w.schema_version).toBe(25);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );

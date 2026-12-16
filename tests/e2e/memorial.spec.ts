@@ -335,10 +335,10 @@ test.describe("demo build", () => {
     await page.getByRole("navigation", { name: "לוגיסטיקה" }).getByRole("link", { name: "מרצים" }).click();
     await page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "הסעות" }).click();
     await expect(page).toHaveURL(/\/logistics\/speakers\/transports$/);
-    // the transport board (the reset, phase 3): the requests that wait and the approved ones, a day at a time —
-    // Sunday's, arranged, first; the files and the print keep the approved ones alone, as before
+    // the transport board (the reset, phase 3; v25 logistics' own, no approval): every transport asked, a day at a time —
+    // Sunday's, arranged, first; «לוח ההסעות» by day in the print and the CSV
     const rows = page.locator("li[data-transport-row]");
-    await expect(page.locator("[data-board-counts]")).toHaveText("ממתינות לאישור 1 · אושרו 2 · סודרו 1");
+    await expect(page.locator("[data-board-counts]")).toHaveText("התבקשו ועוד לא סודרו 2 · סודרו 1");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toHaveAttribute("data-state", "arranged");
     await expect(rows.first()).toContainText("נהג/ת לדוגמה");
@@ -357,18 +357,36 @@ test.describe("demo build", () => {
     expect(full.d.suggestedFilename()).toMatch(/^volozhin-transports-with-addresses-phones-/);
     expect(full.bytes.toString("utf8")).toContain("כתובת לדוגמה");
     await expect(toast(page, "יש בו כתובות וטלפונים")).toBeVisible();
-    // «סודר» on the other approved one (Wednesday's): the driver's half only, on the board
+    // Wednesday's, asked with no pickup row yet: arranged on the board — a driver and a time
     await page.getByRole("button", { name: "יום רביעי: הסעה אחת" }).click();
-    await rows.first().getByRole("button", { name: /^עריכת הנהג\/ת/ }).click();
-    await rows.first().getByRole("checkbox", { name: "סודר" }).check();
-    await rows.first().getByRole("button", { name: "שמירה" }).click();
-    await expect(toast(page, "פרטי הנהג/ת נשמרו")).toBeVisible();
-    await expect(page.locator("[data-board-counts]")).toHaveText("ממתינות לאישור 1 · אושרו 2 · סודרו 2");
+    await expect(rows.first()).toHaveAttribute("data-state", "requested");
+    await rows.first().getByRole("button", { name: /^סידור ההסעה/ }).click();
+    const arrange = rows.first().getByRole("form", { name: /^סידור ההסעה/ });
+    await arrange.getByLabel("שם הנהג/ת").fill("נהג/ת לדוגמה");
+    await arrange.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(arrange.getByRole("alert")).toHaveText("כדי לסדר את ההסעה צריך שעת איסוף.");
+    await arrange.getByLabel("שעת איסוף").fill("08:45");
+    await arrange.getByRole("button", { name: "סידור ההסעה" }).click();
+    await expect(toast(page, "ההסעה סודרה")).toBeVisible();
+    await expect(page.locator("[data-board-counts]")).toHaveText("התבקשו ועוד לא סודרו 1 · סודרו 2");
     await expect(rows.first()).toHaveAttribute("data-state", "arranged");
+    await expect(rows.first().locator("[data-driver]")).toHaveText("נהג/ת לדוגמה");
     // the print view: the file's own table, addresses included only because the toggle is on
     await page.emulateMedia({ media: "print" });
-    await expect(page.locator("table").filter({ hasText: "כתובת איסוף" })).toBeVisible();
+    await expect(page.locator("table").filter({ hasText: "כתובת איסוף" }).filter({ hasText: "נהג/ת לדוגמה" })).toBeVisible();
     await page.emulateMedia({ media: "screen" });
+    // v25 «לוח ההסעות» by driver: each driver's legs together, the rest «טרם סודרה» — the CSV follows the choice; the xlsx has both
+    await page.getByRole("radio", { name: "לפי נהג/ת" }).check();
+    const byDriver = (await downloaded(page, () => page.getByRole("button", { name: "הורדת CSV" }).click())).bytes.toString("utf8");
+    expect(byDriver).toContain("נהג/ת,יום,שעה,מה,מרצה,שיעור,כתובת איסוף,טלפון הנהג/ת");
+    expect(byDriver).toContain("טרם סודרה");
+    const both = await downloaded(page, () => page.getByRole("button", { name: "הורדת xlsx" }).click());
+    const workbook = strFromU8(unzipSync(new Uint8Array(both.bytes))["xl/workbook.xml"]);
+    for (const sheet of ["לוח ההסעות לפי יום", "לוח ההסעות לפי נהג", "הסעות וצוות"]) expect(workbook, sheet).toContain(sheet);
+    // off again: no address and no phone in either
+    await page.getByRole("checkbox", { name: "כולל כתובות וטלפונים" }).uncheck();
+    const plainDriver = (await downloaded(page, () => page.getByRole("button", { name: "הורדת CSV" }).click())).bytes.toString("utf8");
+    expect(plainDriver).not.toMatch(/כתובת לדוגמה|טלפון לדוגמה|כתובת איסוף/);
 
     await page.getByRole("navigation", { name: "מרצים" }).getByRole("link", { name: "תשלומים" }).click();
     const totals = page.getByRole("definition").filter({ hasText: "₪" });
@@ -431,7 +449,7 @@ test.describe("demo build", () => {
     expect(kk.leaders.every((x: { name: string | null }) => typeof x.name === "string")).toBe(true);
     expect(kk.signups.every((s: { name: string | null }) => typeof s.name === "string")).toBe(true);
     // v16: rota.json; v19: its Saturday-night rows' kind and qty; v20: the cohorts' numbers and contact's name, cohortDuties
-    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(9); // v24: the food in rota.json
+    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(10); // v25: a lesson's transport_arranged; v24: the food in rota.json
     const rota = JSON.parse(strFromU8(files["rota.json"]));
     type Cohort = { id: number; letter: string; can_drive: boolean; trainees: number | null; contact_name: string | null };
     expect(rota.cohorts.map((c: Cohort) => [c.letter, c.can_drive, c.trainees, c.contact_name])).toEqual([
