@@ -208,7 +208,7 @@ the heading the paragraph names.
   keeps and why is DECISIONS «אבן דרך 6». `start_edition(…, p_deactivate_team)` (SQL default false; the screen's
   checkbox on, «הצעה») and its dry run `start_edition_preview` (STABLE, cannot write); both in `DemoSettings`. The
   «מעבר לשנה הבאה» checklist and the purge panel: `src/screens/settings/AfterWeek.tsx`. Tests: `tests/sql/after.test.ts`,
-  `tests/e2e/after.spec.ts`; `upgrade.test.ts` runs on seven bases, v13 (c6d6012), v14 (fe55f7c), v15 (baf3cbe), v16 (bcab571), v17 (035f6fa), v18 (512ae35) and v19 (9952be4, what production runs).
+  `tests/e2e/after.spec.ts`; `upgrade.test.ts` runs on the last three versions' bases (CLAUDE.md: each new version adds the commit production runs and drops the oldest).
 - **Schema v12 is both parts at once** (the import and after the week, DECISIONS «איחוד גרסה 12»): an imported archive
   (`kind 'archive'`) is a past year for `edition_returning`, `speaker_history` and `speaker_reviews`; a re-run of its
   label is refused once a review is on it (`archive_reviewed` — the replace would cascade it away); the purge clears its
