@@ -13,8 +13,8 @@ import { shoppingOf } from "../../exports/rota";
 import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../../testing/week";
 import { logisticsPath } from "./areas";
 import {
-  AREA_CARDS, areaCards, cardLine, dayView, homeModeParam, homeStages, homeWhen, nextItems, nextNote, paymentsCard, progressOf, progressText, shownDay, STAGES, staffClockNow, todayStage,
-  waitingItems, WEEK_MODE_PATH,
+  AREA_CARDS, areaCards, areaOwnerOf, cardLine, dayView, homeModeParam, homeStages, homeWhen, mineFirst, myAreas, newSince, newSinceText, nextItems, nextNote, paymentsCard, progressOf,
+  progressText, shownDay, STAGES, staffClockNow, taskArea, todayStage, waitingItems, WEEK_MODE_PATH,
 } from "./dashboard";
 import { homeTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, type TaskState, type TasksInput, WAITING_ON, waitingText } from "./tasks";
 
@@ -432,5 +432,37 @@ describe("one day of the week (dayView) — the Week and the rota alone", () => 
     ]);
     // Tuesday: its transport and its escort only
     expect(dayView({ week: dayWeek(), rota: dayRota(), seesTransports: true }, 2, MONDAY).open.map((o) => o.key)).toEqual(["catering", "transports", "escorts"]);
+  });
+});
+
+describe("v26 — «שלי» and «חדש מאז הביקור הקודם»", () => {
+  it("my areas first, each part in its own order; nobody's areas: as it was", () => {
+    const w = emptyWeek();
+    w.areaOwners = [{ area: "prints", member_id: 5 }, { area: "rota", member_id: 6 }];
+    expect([...myAreas(w, 5)]).toEqual(["prints"]);
+    expect(areaOwnerOf(w, "rota")).toBe(6);
+    expect(areaOwnerOf(w, "staff")).toBeNull();
+    const keys = AREA_CARDS.map((a) => a.key);
+    expect(mineFirst(keys, (k) => k, myAreas(w, 5))).toEqual(["prints", "speakers", "rota", "staff", "trainees"]);
+    expect(mineFirst(keys, (k) => k, myAreas(w, 9))).toEqual(keys);
+    expect(taskArea({ page: "rota/food" })).toBe("rota");
+  });
+
+  it("counts what was asked after the last visit — a transport still asked, an amount still asked — each a link; the first visit: nothing", () => {
+    const w = emptyWeek();
+    const s = addSpeaker(w, "f");
+    const at = (iso: string | null) => iso;
+    const a = closeWith(w, addLesson(w, 1, 510, 600, { transport: "one_way", transport_asked_at: at("2026-12-15T10:00:00.000Z"), pay_amount: 200, pay_asked_at: at("2026-12-15T10:00:00.000Z") }), s);
+    closeWith(w, addLesson(w, 2, 510, 600, { transport: "round_trip", transport_asked_at: at("2026-12-01T10:00:00.000Z") }), addSpeaker(w, "m"));
+    closeWith(w, addLesson(w, 3, 510, 600, { transport: "none", transport_asked_at: at("2026-12-15T10:00:00.000Z") }), addSpeaker(w, "m")); // withdrawn since
+    addLesson(w, 4, 510, 600, { transport: "one_way", transport_asked_at: at("2026-12-15T10:00:00.000Z") }); // a draft: never
+    expect(a.id).toBeGreaterThan(0);
+    expect(newSince(w, null)).toBeNull();
+    const n = newSince(w, "2026-12-10T00:00:00.000Z")!;
+    expect([n.transports, n.payments]).toEqual([1, 1]);
+    expect([n.transportsTo, n.paymentsTo]).toEqual([logisticsPath("speakers/transports"), logisticsPath("speakers/payments")]);
+    expect(newSinceText(n)).toEqual({ transports: "בקשת הסעה אחת", payments: "תשלום אחד" });
+    expect(newSinceText({ ...n, transports: 2, payments: 3 })).toEqual({ transports: "2 בקשות הסעה", payments: "3 תשלומים" });
+    expect(newSince(w, "2026-12-16T00:00:00.000Z")).toMatchObject({ transports: 0, payments: 0 });
   });
 });

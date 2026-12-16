@@ -213,19 +213,21 @@ test.describe("mock build", () => {
 
   test("loaded once online, the week opens offline from the snapshot: the day view, read-only, with the banner — and live again when the connection returns", async ({ context, page }, info) => {
     const { sb, week, offline } = await signedIn(context, page);
-    // load_week as a database from before v18 answers it — no `dayOwners`: the week opens all the same, the list read as none
-    const { dayOwners: _none, ...before18 } = week;
-    sb.answers.set("load_week", before18);
+    // load_week as a database from before v26 answers it — no `recommendations`, no `areaOwners`, and v18's `dayOwners`:
+    // the week opens all the same, the new lists read as none and the old one dropped
+    const { recommendations: _r, areaOwners: _o, ...before26 } = week;
+    sb.answers.set("load_week", { ...before26, dayOwners: [] });
     await page.goto(mockUrl());
     await expect(home(page)).toBeVisible();
     await readyOffline(page);
     const saved = await stored(page);
     expect(saved.week!.userId).toBe(fakeSession().user.id);
-    // only the Week is kept: its own keys (v18: the days' owners among them), and no contact or transport detail anywhere in it
+    // only the Week is kept: its own keys (v26: the recommendations and the areas' owners, no day owners), and no contact or
+    // transport detail anywhere in it
     expect(Object.keys(saved.week!.week).sort()).toEqual(
-      ["approaches", "categories", "dayOwners", "edition", "escortTicks", "fallen", "lessonSpeakers", "lessons", "memorialPlans", "pitches", "roster", "rooms", "rows", "slotAvailability", "sourceFiles", "speakers", "team"].sort(),
+      ["approaches", "areaOwners", "categories", "edition", "escortTicks", "fallen", "lessonSpeakers", "lessons", "memorialPlans", "pitches", "recommendations", "roster", "rooms", "rows", "slotAvailability", "sourceFiles", "speakers", "team"].sort(),
     );
-    expect(saved.week!.week.dayOwners).toEqual([]);
+    expect([saved.week!.week.recommendations, saved.week!.week.areaOwners]).toEqual([[], []]);
     // (v19: a speaker's photo never — only load_week's has_photo; get_speaker_photo is one speaker at a time, never kept)
     expect(JSON.stringify(saved.week!.week)).not.toMatch(/"(phone|email|pickup_address|pickup_min|driver_phone|driver_name|secretary_note|contact_name|relation|image|photo)"/);
 

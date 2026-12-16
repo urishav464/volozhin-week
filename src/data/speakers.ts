@@ -132,8 +132,12 @@ export interface SpeakerPort {
   // approach; the demo keeps one engine per edition, with its own approach ids).
   /** «אני מטפל/ת» without a cell; returns the approach id. approach_owned when someone else holds it. */
   claim(editionId: number, speakerId: number): Promise<number>;
-  /** The handler or an admin; `version` from the Week; each change is logged with the optional note. */
-  setStatus(editionId: number, approachId: number, version: number, status: ApproachStatus, note?: string | null): Promise<void>;
+  /**
+   * The handler or an admin; `version` from the Week; each change is logged with the optional note. v26: `followUp` —
+   * «לחזור ב-», a date (YYYY-MM-DD) or null to clear it — is written with the result, or on its own (the same status);
+   * undefined leaves it as it is.
+   */
+  setStatus(editionId: number, approachId: number, version: number, status: ApproachStatus, note?: string | null, followUp?: string | null): Promise<void>;
   /** The handler offers to `to` (null withdraws the offer); an admin reassigns at once (null: back to the pool). */
   handOver(editionId: number, approachId: number, to: number | null, note?: string | null): Promise<void>;
   /** The member an offer waits for takes the speaker (accept) or gives it back. */

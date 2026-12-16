@@ -12,6 +12,10 @@
 // handed (weekStore), the rota (useRota → public.load_rota) and מכריכה לכריכה (port.kk.load → public.load_kk). No
 // personal-data function (שלב ו): no transport's details, no contact, no cohort's or head's phone — a transport's state is
 // the lesson's own, in the Week. A failed read turns only its own parts «לא נטען».
+// v26: «שלי» — the areas I answer for (logistics_area_owners, in the Week) come first: their cards, and their items in
+// «הדבר הבא»; each card names its owner, and «מי אחראי/ת על מה» (a fold at the foot, the rota's writers — the one
+// thing the home writes) sets them. «חדש מאז הביקור הקודם»: what the handlers asked since my last visit (counts, each a
+// link) — my visit is read on opening, and recorded right after (port.logisticsHome: my own row, the database's clock).
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { KkData } from "../../data/kk";
@@ -20,17 +24,21 @@ import { maySeeTransports } from "../../domain/approvals";
 import { israelMoment } from "../../domain/israelTime";
 import { TRANSPORT_LABEL, TRANSPORT_STATE_LABEL } from "../../domain/stages";
 import { DAY_NAMES, DAYS, type Day, fmt, fmtRange } from "../../domain/time";
-import type { Week } from "../../domain/types";
+import type { AreaOwner, Week } from "../../domain/types";
+import { mayOwnArea } from "../../data/recommendations";
+import { mayWriteRota } from "./rota/RotaTab";
 import { Chip } from "../../grid/bits";
 import { Section } from "../../grid/Panels";
 import { useRota } from "../rota/shared";
 import { Button, Fold, useFocusRescue } from "../settings/kit";
+import { errorMessage } from "../../errors";
 import type { Notify } from "../speakers/parts";
 import type { Actor } from "../weekStore";
-import { areaPath, logisticsPath, pageLabel } from "./areas";
+import { AREA_CARDS } from "./dashboard";
+import { areaPath, type LogisticsArea, logisticsPath, pageLabel } from "./areas";
 import {
-  type AreaCard, areaCards, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, nextItems, type NextNote, nextNote, paymentsCard, type Stage, waitingItems,
-  shownDay,
+  type AreaCard, areaCards, areaOwnerOf, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, mineFirst, myAreas, newSince, type NewSince,
+  newSinceText, nextItems, type NextNote, nextNote, paymentsCard, type Stage, taskArea, waitingItems, shownDay,
 } from "./dashboard";
 import { Shown, useCopy } from "./rota/parts";
 import { homeLine, homeTasks, NOT_HERE, NOT_LOADED, type Task, TASK_STATE_LABEL, type TaskState, waitingText } from "./tasks";
@@ -97,8 +105,39 @@ function useNow(): string {
   return now;
 }
 
-export function LogisticsHome({ port, week, actor, notify }: { port: DataPort; week: Week; actor: Actor; notify: Notify }) {
+/**
+ * v26 «חדש מאז הביקור הקודם»: my last visit, read once on opening (null: the first), then this visit recorded — the
+ * numbers are counted from the one read, so a reload of the Week never wipes them while the home is open. A failed read
+ * or write says nothing (the line is not shown).
+ */
+function useLastVisit(port: DataPort, editionId: number): string | null {
+  const [since, setSince] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setSince(null);
+    void (async () => {
+      try {
+        const last = await port.logisticsHome.lastVisit(editionId);
+        if (live) setSince(last);
+      } catch {
+        return;
+      }
+      try {
+        await port.logisticsHome.markVisit(editionId);
+      } catch {
+        // not recorded: the next visit compares with the one before
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [port, editionId]);
+  return since;
+}
+
+export function LogisticsHome({ port, week, actor, notify, reload = async () => {} }: { port: DataPort; week: Week; actor: Actor; notify: Notify; reload?: () => Promise<void> }) {
   const editionId = week.edition.id;
+  const since = useLastVisit(port, editionId);
   const sees = maySeeTransports(actor, week.edition);
   const rota = useRota(port, editionId);
   const readKk = useCallback(() => port.kk.load(editionId), [port, editionId]);
@@ -160,8 +199,9 @@ export function LogisticsHome({ port, week, actor, notify }: { port: DataPort; w
         {/* the other mode stays one press away (the mode the date gives is the default: no `?mode=` then) */}
         <ModeSwitch mode={mode} onChange={(m) => setParam("mode", m === when.auto ? null : m)} />
       </div>
+      <NewSinceLine n={newSince(week, since)} />
       {mode === "before" ? (
-        <BeforeWeek week={week} actor={actor} tasks={tasks} phase={when.phase} />
+        <BeforeWeek port={port} week={week} actor={actor} tasks={tasks} phase={when.phase} notify={notify} reload={reload} />
       ) : (
         <TheWeek
           view={dayView({ week, rota: rota.data, seesTransports: sees }, shownDay(params.get("day"), when.today), now)}
@@ -209,9 +249,13 @@ function Meter({ pct }: { pct: number | null }) {
 
 // ------------------------------------------------------------------ before the week
 
-function BeforeWeek({ week, actor, tasks, phase }: { week: Week; actor: Actor; tasks: Task[]; phase: ReturnType<typeof homeWhen>["phase"] }) {
+function BeforeWeek({ port, week, actor, tasks, phase, notify, reload }: {
+  port: DataPort; week: Week; actor: Actor; tasks: Task[]; phase: ReturnType<typeof homeWhen>["phase"]; notify: Notify; reload: () => Promise<void>;
+}) {
   const stages = homeStages(tasks, phase);
-  const next = nextItems(stages);
+  // v26 «שלי»: my areas' items first in «הדבר הבא», my areas' cards first
+  const mine = myAreas(week, actor.memberId);
+  const next = mineFirst(nextItems(stages, Number.MAX_SAFE_INTEGER), taskArea, mine).slice(0, 5);
   const pay = paymentsCard(week, actor);
   const open = tasks.filter((t) => t.state === "open").length;
   return (
@@ -223,10 +267,11 @@ function BeforeWeek({ week, actor, tasks, phase }: { week: Week; actor: Actor; t
         </div>
         {pay && <PaymentsCard n={pay.n} to={pay.to} />}
       </div>
-      <AreaCards cards={areaCards(tasks)} />
+      <AreaCards cards={mineFirst(areaCards(tasks), (c) => c.key, mine)} week={week} mine={mine} />
       <Fold title="כל המשימות, לפי שלב" hint={open === 0 ? "אין משימות לטיפול" : open === 1 ? "משימה אחת לטיפול" : `${open} משימות לטיפול`} className={`${CARD} py-1 sm:py-1`}>
         <AllTasks stages={stages} />
       </Fold>
+      <AreaOwners port={port} week={week} actor={actor} notify={notify} reload={reload} />
     </div>
   );
 }
@@ -362,8 +407,9 @@ export function PaymentsCard({ n, to }: { n: number; to: string }) {
 }
 
 /** The five areas' cards: one under the other on a phone, two on a tablet, all five side by side on a wide screen. */
-export function AreaCards({ cards }: { cards: readonly AreaCard[] }) {
+export function AreaCards({ cards, week, mine = new Set() }: { cards: readonly AreaCard[]; week?: Week; mine?: ReadonlySet<LogisticsArea> }) {
   const id = useId();
+  const nameOf = (mid: number | null) => (mid == null || !week ? null : (week.team.find((t) => t.id === mid)?.display_name ?? "חבר/ת צוות"));
   return (
     <section aria-labelledby={id} data-home-areas className="space-y-3">
       <h3 id={id} className="font-display text-xl font-bold text-navy">
@@ -371,20 +417,25 @@ export function AreaCards({ cards }: { cards: readonly AreaCard[] }) {
       </h3>
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {cards.map((c) => (
-          <AreaCardView key={c.key} card={c} />
+          <AreaCardView key={c.key} card={c} owner={week ? nameOf(areaOwnerOf(week, c.key)) : null} mine={mine.has(c.key)} />
         ))}
       </div>
     </section>
   );
 }
 
-function AreaCardView({ card: c }: { card: AreaCard }) {
+function AreaCardView({ card: c, owner = null, mine = false }: { card: AreaCard; owner?: string | null; mine?: boolean }) {
   const id = useId();
   return (
-    <article aria-labelledby={id} data-home-area={c.key} data-state={c.state} className={`${CARD} flex flex-col gap-2`}>
-      <h4 id={id} className="font-display text-lg font-bold text-navy">
+    <article aria-labelledby={id} data-home-area={c.key} data-state={c.state} data-mine={mine || undefined} className={`${CARD} flex flex-col gap-2 ${mine ? "ring-2 ring-navy/40" : ""}`}>
+      <h4 id={id} className="flex flex-wrap items-center gap-2 font-display text-lg font-bold text-navy">
         {c.title}
+        {mine && <Chip tone="info">שלי</Chip>}
       </h4>
+      {/* v26: who answers for it */}
+      <p data-area-owner className="text-sm text-ink-soft">
+        {owner ? `אחראי/ת: ${owner}` : "עוד אין אחראי/ת"}
+      </p>
       <Link to={c.big.to} data-home-link data-big={c.big.key} className="flex min-h-11 flex-wrap items-baseline gap-x-2 text-ink">
         <span data-big-value className="font-display text-4xl leading-none font-extrabold text-navy">
           {c.big.value}
@@ -720,5 +771,82 @@ function OpenToday({ view, rotaFailed }: { view: DayView; rotaFailed: boolean })
       )}
       {rotaFailed && <p className="mt-1 text-sm text-ink-soft">הקייטרינג והקניות לא נטענו.</p>}
     </section>
+  );
+}
+
+// ------------------------------------------------------------------ v26: what is new, and who answers for what
+
+/** «חדש מאז הביקור הקודם: N בקשות הסעה, M תשלומים» — counts only, each a link; the first visit: nothing. */
+function NewSinceLine({ n }: { n: NewSince | null }) {
+  if (!n) return null;
+  const t = newSinceText(n);
+  return (
+    <p data-home-new data-transports={n.transports} data-payments={n.payments} className="rounded-lg border border-line bg-card px-4 py-2 text-[15px]">
+      {n.transports + n.payments === 0 ? (
+        <span className="text-ink-soft">אין בקשות חדשות מאז הביקור הקודם.</span>
+      ) : (
+        <>
+          <span className="font-bold text-ink">חדש מאז הביקור הקודם: </span>
+          <Link to={n.transportsTo} data-home-link data-new="transports" className={LINE}>
+            {t.transports}
+          </Link>
+          <span>, </span>
+          <Link to={n.paymentsTo} data-home-link data-new="payments" className={LINE}>
+            {t.payments}
+          </Link>
+        </>
+      )}
+    </p>
+  );
+}
+
+/**
+ * «מי אחראי/ת על מה»: an owner for each of the five areas, from the edition's logistics team — for the rota's writers
+ * (app.may_write_rota: the edition's admins, its logistics roles while live) the selects, saved one by one; for everyone
+ * else, read on the cards. The one thing the home writes (DECISIONS «גרסה 26»).
+ */
+function AreaOwners({ port, week, actor, notify, reload }: { port: DataPort; week: Week; actor: Actor; notify: Notify; reload: () => Promise<void> }) {
+  const id = useId();
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!mayWriteRota(actor, week)) return null;
+  const team = week.team.filter((t) => mayOwnArea(t.id, week.team));
+  const set = async (area: AreaOwner["area"], value: string) => {
+    setBusy(area);
+    try {
+      await port.logisticsHome.setAreaOwner(week.edition.id, area, value === "" ? null : Number(value), week.team);
+      await reload();
+      notify("ok", "האחראי/ת נשמר/ה");
+    } catch (e) {
+      notify("error", errorMessage((e as { code?: string }).code ?? null));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Fold title="מי אחראי/ת על מה" hint={`${(week.areaOwners ?? []).length} מתוך ${AREA_CARDS.length} תחומים`} className={`${CARD} py-1 sm:py-1`}>
+      <div data-area-owners className="grid gap-3 pb-3 sm:grid-cols-2 lg:grid-cols-5">
+        {AREA_CARDS.map((a) => (
+          <label key={a.key} className="flex min-w-0 flex-col gap-1 text-sm">
+            <span className="font-bold text-ink">{a.title}</span>
+            <select
+              id={`${id}-${a.key}`}
+              data-area-owner-select={a.key}
+              disabled={busy != null}
+              value={String(areaOwnerOf(week, a.key) ?? "")}
+              onChange={(e) => void set(a.key as AreaOwner["area"], e.target.value)}
+              className="block min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base text-ink"
+            >
+              <option value="">אין</option>
+              {team.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      {team.length === 0 && <p className="pb-3 text-sm text-ink-soft">אין עוד בצוות של המחזור מי שבצוות הלוגיסטי.</p>}
+    </Fold>
   );
 }

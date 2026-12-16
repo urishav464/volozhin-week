@@ -9,6 +9,7 @@
 // on a synthetic lesson (src/domain/message.ts), so what blocks a message shows
 // here first. The reset, phase 2: «הנוסח המוצע» («הצעה» — the owner's own wording, PROPOSED_TEMPLATE) fills the
 // editor on request; nothing is saved until «שמירת הנוסח».
+// v26: «כללים» — the grid's two rules and «תקוע»'s days (set_grid_rules: the form of the day panel's «כללי הרשת», RulesForm).
 import { type FormEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { DUTY_WHENS, STAGE_LIMITS } from "../../data/stageRules";
@@ -18,6 +19,7 @@ import { composeConfirmation, MESSAGE_VARIABLES, type MessageVariable, PROPOSED_
 import type { DutyPhrase, DutyWhen, Edition, Gender } from "../../domain/types";
 import { errorMessage } from "../../errors";
 import { Choice } from "../stages/parts";
+import { RulesForm } from "../../grid/RulesForm";
 import { Badge, Button, Confirm, EditionPicker, Field, Fold, INPUT, Panel, Row, Rows, useAction, useFocusBack, useSettings } from "./kit";
 
 interface Props {
@@ -46,6 +48,7 @@ export function TemplatesTab({ editions, editionId, setEditionId, reload }: Prop
           <CallPointsPanel key={`call:${e.id}:${e.settings.call_template ?? ""}`} edition={e} onSaved={reload} />
           <TemplatePanel key={`${e.id}:${e.settings.confirm_template ?? ""}`} edition={e} onSaved={reload} />
           <PhrasesPanel key={`phrases:${e.id}`} edition={e} onSaved={reload} />
+          <RulesPanel key={`rules:${e.id}:${e.settings.gender_tolerance ?? ""}:${e.settings.max_category_per_day ?? ""}:${e.settings.stale_days ?? ""}`} edition={e} onSaved={reload} />
         </>
       )}
     </>
@@ -571,6 +574,31 @@ function PhrasesPanel({ edition, onSaved }: { edition: Edition; onSaved: () => P
             הוספה
           </Button>
         </form>
+      </div>
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------------------ v26: «כללים»
+
+/** The edition's rules: the grid's two and «תקוע»'s days — empty is the «הצעה» default. */
+function RulesPanel({ edition, onSaved }: { edition: Edition; onSaved: () => Promise<void> }) {
+  const { port } = useSettings();
+  const { run } = useAction();
+  return (
+    <Panel title="כללים">
+      <p className="mb-3 text-sm text-ink-soft">
+        הכללים של הרשת (גם ב«כללי הרשת» של כל יום), ומתי מרצה מסומן/ת «תקוע» בבית של החניכים וב«תמונת מצב»: כשלא קרה שום דבר אצלו/ה כמה ימים.
+      </p>
+      <div data-rules-panel>
+        <RulesForm
+          settings={edition.settings}
+          onRules={async (rules) => {
+            const ok = await run("rules", () => port.setGridRules(edition.id, rules), "הכללים נשמרו");
+            if (ok) await onSaved();
+            return ok;
+          }}
+        />
       </div>
     </Panel>
   );

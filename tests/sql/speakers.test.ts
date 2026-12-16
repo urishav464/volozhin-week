@@ -111,7 +111,10 @@ describe("the speaker pool", () => {
     expect(await sig("speaker_history")).toEqual(["p_speaker bigint"]);
     expect(await sig("speaker_activity")).toEqual(["p_speaker bigint"]);
     expect(await sig("claim_speaker")).toEqual(["p_edition bigint, p_speaker bigint"]);
-    expect(await sig("set_approach_status")).toEqual(["p_approach bigint, p_version integer, p_status text, p_note text DEFAULT NULL::text"]);
+    // v26: «לחזור ב-» — the date, and whether to write it (false: as it is)
+    expect(await sig("set_approach_status")).toEqual([
+      "p_approach bigint, p_version integer, p_status text, p_note text DEFAULT NULL::text, p_follow_up date DEFAULT NULL::date, p_set_follow_up boolean DEFAULT false",
+    ]);
     expect(await sig("hand_over")).toEqual(["p_approach bigint, p_to bigint, p_note text DEFAULT NULL::text"]);
     expect(await sig("answer_handover")).toEqual(["p_approach bigint, p_accept boolean, p_note text DEFAULT NULL::text"]);
     expect(await sig("set_slot_availability")).toEqual(["p_edition bigint, p_speaker bigint, p_day integer, p_row bigint, p_kind text, p_note text DEFAULT NULL::text"]);
@@ -574,7 +577,8 @@ describe("the speaker pool", () => {
         "affiliation", "bio_short", "contact_pref", "disambiguator", "gender", "has_photo", "id", "name", "name_key", "public_bio", "retired", "title", "topics", "version",
         "vetted", "vetted_by", "vetted_note",
       ]);
-      expect(Object.keys(w.approaches[0]).sort()).toEqual(["avail_note", "id", "offered_to", "owner_member_id", "public_ok", "speaker_id", "status", "version"]);
+      // v26: «לחזור ב-» and when the speaker was last touched
+      expect(Object.keys(w.approaches[0]).sort()).toEqual(["avail_note", "follow_up_on", "id", "offered_to", "owner_member_id", "public_ok", "speaker_id", "status", "touched_at", "version"]);
       expect(JSON.stringify(w)).not.toMatch(/synthetic|555 0100|speaker@example/);
     });
   });

@@ -113,10 +113,8 @@ export function supabaseCommands(sb: SupabaseClient, editionId: number): WeekCom
         p_warn_adjacent_meal: policy.warn_adjacent_meal ?? null,
       })),
     setGridRules: async (rules) =>
-      void (await call("set_grid_rules", { p_edition: editionId, p_gender_tolerance: rules.gender_tolerance, p_max_category_per_day: rules.max_category_per_day })),
-
-    // ---- v18 (CONTRACT.md «v18 — day owners, availability by ranges, transport in two parts»)
-    setDayOwners: async (day, memberIds) => void (await call("set_day_owners", { p_edition: editionId, p_day: day, p_members: memberIds })),
-    markDaySeen: async (day) => void (await call("mark_day_seen", { p_edition: editionId, p_day: day })),
+      void (await call("set_grid_rules", {
+        p_edition: editionId, p_gender_tolerance: rules.gender_tolerance, p_max_category_per_day: rules.max_category_per_day, p_stale_days: rules.stale_days,
+      })),
   };
 }

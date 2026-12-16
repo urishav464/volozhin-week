@@ -7,6 +7,7 @@ import { callRpc, supabaseCommands } from "./supabaseCommands";
 import { SupabaseImports } from "./supabaseImports";
 import { SupabaseKk, SupabaseLinks } from "./supabaseLinks";
 import { SupabaseRota } from "./supabaseRota";
+import { SupabaseLogisticsHome, SupabaseRecommendations } from "./supabaseRecommendations";
 import { SupabaseMemorial } from "./supabaseMemorial";
 import { SupabaseKnowledge, SupabaseOutputs } from "./supabaseOutputs";
 import { SupabaseReviews } from "./supabaseReviews";
@@ -43,6 +44,8 @@ export class SupabasePort implements DataPort {
   readonly links: SupabaseLinks;
   readonly kk: SupabaseKk;
   readonly rota: SupabaseRota;
+  readonly recommendations: SupabaseRecommendations;
+  readonly logisticsHome: SupabaseLogisticsHome;
   readonly sources: SupabaseSources;
   readonly memorial: SupabaseMemorial;
   readonly imports: SupabaseImports;
@@ -74,6 +77,8 @@ export class SupabasePort implements DataPort {
     this.links = new SupabaseLinks(this.sb);
     this.kk = new SupabaseKk(this.sb);
     this.rota = new SupabaseRota(this.sb);
+    this.recommendations = new SupabaseRecommendations(this.sb);
+    this.logisticsHome = new SupabaseLogisticsHome(this.sb);
     this.sources = new SupabaseSources(this.sb, url, key);
     this.memorial = new SupabaseMemorial(this.sb);
     this.imports = new SupabaseImports(this.sb);
@@ -180,7 +185,9 @@ export class SupabasePort implements DataPort {
     if (w && !Array.isArray(w.memorialPlans)) w.memorialPlans = []; // nor a memorial plan before v11
     if (w && !Array.isArray(w.fallen)) w.fallen = [];
     if (w && !Array.isArray(w.slotAvailability)) w.slotAvailability = []; // nor availability per slot before v14
-    if (w && !Array.isArray(w.dayOwners)) w.dayOwners = []; // nor a day's owners before v18
+    if (w && !Array.isArray(w.recommendations)) w.recommendations = []; // nor a recommendation before v26
+    if (w && !Array.isArray(w.areaOwners)) w.areaOwners = []; // nor an area's owner
+    if (w) delete (w as Partial<Record<"dayOwners", unknown>>).dayOwners; // a v18–v25 database's day pairs: no screen's since v26
     return w;
   }
 

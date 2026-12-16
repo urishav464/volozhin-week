@@ -141,8 +141,9 @@ test.describe("demo build — `?as=logistics`", () => {
       await expect(page.locator(`[data-stage="${k}"] [data-stage-line]`)).toHaveText(new RegExp(`^הושלם ${pct}%`));
     }
 
-    // «הדבר הבא»: the open tasks in the stages' order, five at most (the payment request is not a trainee's to decide)
-    expect(await page.locator("[data-next]").evaluateAll((els) => els.map((e) => e.getAttribute("data-next")))).toEqual(["assign", "staff", "escorts", "signups", "books"]);
+    // «הדבר הבא»: the open tasks in the stages' order, five at most (the payment request is not a trainee's to decide) —
+    // v26 «שלי»: the demo user answers for «מרצים» and «הדפסות», so their open tasks come first
+    expect(await page.locator("[data-next]").evaluateAll((els) => els.map((e) => e.getAttribute("data-next")))).toEqual(["drivers", "payments", "reader", "assign", "staff"]);
     await expect(page.locator('[data-next="assign"]')).toContainText("חסרות קבוצות ב-14 משמרות");
     // «הבית לפי מרצים»: «הדבר הבא» is «התור שלנו» — what waits for someone else is under «מחכה לאחרים», saying for whom,
     // and never among ours: a lesson to print with no file waits for its handler and its speaker
@@ -156,20 +157,25 @@ test.describe("demo build — `?as=logistics`", () => {
     // a logistics trainee decides no payment: no navy card
     await expect(page.locator("[data-payments-card]")).toHaveCount(0);
 
-    // the five areas: the big number what is left of each one's headline task
+    // the five areas: the big number what is left of each one's headline task — v26: mine first («שלי»), each its owner
     expect(await page.locator("[data-home-area]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-home-area"), e.querySelector("[data-big-value]")?.textContent]))).toEqual([
       ["speakers", "2"], // v25: Monday's and Wednesday's transports, not arranged
+      ["prints", "1"],
       ["rota", "14"], // shifts short of groups
       ["staff", "9"], // שלב ו: shifts nobody of the staff is on in
       ["trainees", "12"], // lessons with no escort
-      ["prints", "1"],
     ]);
+    await expect(page.locator("[data-home-area][data-mine]")).toHaveCount(2);
+    await expect(page.locator('[data-home-area="speakers"] [data-area-owner]')).toHaveText("אחראי/ת: לוגיסטיקה (הדגמה)");
+    await expect(page.locator('[data-home-area="rota"] [data-area-owner]')).toHaveText("עוד אין אחראי/ת");
+    // v26: what the handlers asked since the last visit (three days ago in the demo): counts only, each a link
+    await expect(page.locator("[data-home-new]")).toHaveText("חדש מאז הביקור הקודם: 2 בקשות הסעה, תשלום אחד");
     await expect(page.locator('[data-home-area="speakers"] [data-big-label]')).toHaveText("הסעות ממתינות לסידור");
     await expect(cardLine(page, "signups")).toHaveText("ההרשמה: נרשמו 3 מתוך 4");
     await expect(cardLine(page, "presence")).toHaveText("נוכחות המכינות: 4 מכינות · 165 חניכים");
 
     // the fold: every task, its state and line — the pages' own rules (nothing here is decided by the home)
-    await expect(home(page).locator("details")).not.toHaveAttribute("open");
+    await expect(home(page).locator("details").filter({ hasText: "כל המשימות" })).not.toHaveAttribute("open");
     expect(await states(page)).toEqual({
       // v20 (plan §א, §ג): the trainees typed are counted (48 + 47 + 40 + «ד»'s 30); «ד» helps in no duty
       presence: ["done", "4 מכינות · 165 חניכים · עוזרות בתורנויות: 3 · יכולות להסיע: 1"],
@@ -196,6 +202,24 @@ test.describe("demo build — `?as=logistics`", () => {
     // every link on the home lands on its page — its own pill lit there; «בית» in the header brings the home back
     const hrefs = await everyLinkLands(page, demoUrl());
     expect(new Set(hrefs)).toEqual(new Set(Object.keys(LANDS).filter((h) => h !== "/approvals")));
+  });
+
+  test("v26 «מי אחראי/ת על מה»: an area given to me moves to the front, «שלי», its owner named — set from the fold at the foot; «חדש» counts are links", async ({ page }, info) => {
+    await page.goto(`${demoUrl()}/?as=logistics`);
+    await expect(home(page)).toBeVisible();
+    const fresh = page.locator("[data-home-new]");
+    await expect(fresh.locator('[data-new="transports"]')).toHaveAttribute("href", "/logistics/speakers/transports");
+    await expect(fresh.locator('[data-new="payments"]')).toHaveAttribute("href", "/logistics/speakers/payments");
+    if (info.project.name !== "desktop") return;
+    await home(page).locator("summary").filter({ hasText: "מי אחראי/ת על מה" }).click();
+    const owners = page.locator("[data-area-owners]");
+    // only the edition's logistics team is offered
+    expect(await owners.locator('[data-area-owner-select="rota"] option').allTextContents()).toEqual(["אין", "לוגיסטיקה (הדגמה)"]);
+    await owners.locator('[data-area-owner-select="rota"]').selectOption({ label: "לוגיסטיקה (הדגמה)" });
+    await expect(toast(page, "האחראי/ת נשמר/ה")).toBeVisible();
+    await expect(page.locator('[data-home-area="rota"]')).toHaveAttribute("data-mine", "true");
+    await expect(page.locator('[data-home-area="rota"] [data-area-owner]')).toHaveText("אחראי/ת: לוגיסטיקה (הדגמה)");
+    expect(await page.locator("[data-home-area]").evaluateAll((els) => els.map((e) => e.getAttribute("data-home-area")))).toEqual(["speakers", "rota", "prints", "staff", "trainees"]);
   });
 
   test("`?as=logistics_staff`: «צוות לוגיסטיקה» decide the payments — the navy card «ממתין לאישור שלך», its link to the requests", async ({ page }) => {
@@ -570,7 +594,7 @@ async function settled(page: Page) {
 const desktopOnly = (info: TestInfo) => test.skip(info.project.name !== "desktop", "one width is enough for the wire");
 
 test.describe("mock build", () => {
-  test("opening the home reads load_rota and load_kk ONCE each, with the member's token — no transport's details, contact or phone — and writes nothing", async ({ page }, info) => {
+  test("opening the home reads load_rota and load_kk ONCE each, with the member's token — no transport's details, contact or phone — and writes nothing but my visit (v26)", async ({ page }, info) => {
     desktopOnly(info);
     const { sb, session } = await signedIn(page);
     await page.goto(mockUrl());
@@ -583,11 +607,15 @@ test.describe("mock build", () => {
       expect(calls.length, fn).toBeGreaterThan(0);
       for (const c of calls) expect(c.auth, fn).toBe(`Bearer ${session.access_token}`);
     }
-    // nothing else asked for — שלב ו: no personal-data function (the transports' states are the Week's) — nothing written
+    // nothing else asked for — שלב ו: no personal-data function (the transports' states are the Week's) — and nothing
+    // written but (v26) my visit: my own row read once (none: the first visit, so no «חדש» line), then this one recorded
     expect([...sb.rpc.keys()].sort()).toEqual(["load_kk", "load_rota", "load_week"]);
     expect(sb.calls.some((c) => /transport|contact|phone/.test(c.path))).toBe(false);
-    expect(sb.writes).toEqual([]);
-    expect(sb.calls.filter((c) => c.method !== "GET" && c.method !== "POST")).toEqual([]);
+    await expect.poll(() => sb.writes.length).toBe(1);
+    expect(sb.writes.map((w) => [w.method, w.table, Object.keys(w.body as object)])).toEqual([["PATCH", "logistics_visits", ["visited_at"]]]);
+    expect(sb.calls.filter((c) => c.path === "/rest/v1/logistics_visits" && c.method === "GET")).toHaveLength(1);
+    expect(sb.calls.filter((c) => c.method !== "GET" && c.method !== "POST" && c.path !== "/rest/v1/logistics_visits")).toEqual([]);
+    await expect(page.locator("[data-home-new]")).toHaveCount(0);
 
     // what the reads say, task by task
     expect(await states(page)).toMatchObject({
@@ -616,7 +644,7 @@ test.describe("mock build", () => {
     await page.waitForLoadState("networkidle");
     expect([...sb.rpc.keys()].sort()).toEqual(["load_kk", "load_rota", "load_week"]);
     for (const fn of ["load_rota", "load_kk"]) expect(sb.rpc.get(fn), fn).toHaveLength(1);
-    expect(sb.writes).toEqual([]);
+    expect(sb.writes).toHaveLength(1); // the visit, once
   });
 
   test("a failed load_kk: «ההרשמה» and «ספרים» alone «לא נטען», the other tasks as they were; «לנסות שוב» asks for it alone", async ({ page }, info) => {
@@ -678,7 +706,7 @@ test.describe("mock build", () => {
     expect(asked("load_kk")).toBe(before.kk + 3); // the failed read, and «לנסות שוב» twice
     expect(asked("load_rota")).toBe(before.rota + 1); // the read that answered is not asked again
     expect(asked("get_transports_for")).toBe(0); // שלב ו: never
-    expect(sb.writes).toEqual([]);
+    expect(sb.writes.filter((w) => w.table !== "logistics_visits")).toEqual([]); // v26: but my visit
   });
 
   test("a failed load_rota: its six tasks «לא נטען» — the books and the transports keep theirs; its stages say so", async ({ page }, info) => {
@@ -715,7 +743,7 @@ test.describe("mock build", () => {
     await expect(page.locator("[data-payments-card] [data-payments-count]")).toHaveText("2");
     await page.locator("[data-payments-card]").getByRole("link").click();
     await expect(page).toHaveURL(new RegExp(`${mockUrl()}/logistics/speakers/requests$`));
-    expect(sb.writes).toEqual([]);
+    expect(sb.writes.filter((w) => w.table !== "logistics_visits")).toEqual([]); // v26: but my visit
   });
 
   test("a member the transports read answers nothing here (a practice week): no get_transports_for, «לא זמין במחזור הזה» — never a false «הושלם»", async ({ page }, info) => {
@@ -732,7 +760,7 @@ test.describe("mock build", () => {
     expect(now.drivers).toEqual(["unknown", "לא זמין במחזור הזה"]);
     await expect(task(page, "drivers")).toContainText("לא ידוע");
     await expect(page.getByRole("alert")).toHaveCount(0); // nothing failed: the rule answers nothing here
-    expect(sb.writes).toEqual([]);
+    expect(sb.writes.filter((w) => w.table !== "logistics_visits")).toEqual([]); // v26: but my visit
   });
 
   test("by the clock, a day of the week: the home opens on it by itself — the caterer, the day's transports from the Week, the run that goes out and its list, who is on campus now, what is still open; «לפני השבוע» marks the week itself «כאן היום»", async ({ page }) => {
@@ -787,7 +815,7 @@ test.describe("mock build", () => {
     await noSidewaysScroll(page);
     // no personal-data function, nothing written
     expect([...sb.rpc.keys()].sort()).toEqual(["load_kk", "load_rota", "load_week"]);
-    expect(sb.writes).toEqual([]);
+    expect(sb.writes.filter((w) => w.table !== "logistics_visits")).toEqual([]); // v26: but my visit
 
     // «לפני השבוע»: during the week «כאן היום» is the week itself
     await page.getByRole("group", { name: "מצב הבית" }).getByRole("button", { name: "לפני השבוע" }).click();

@@ -72,19 +72,22 @@ describe("only the Week is kept", () => {
     }
   });
 
-  it("the days' owners (v18) are kept: a day, a member's id and when they last looked — and a pickup minute is personal wherever it turns up", () => {
-    expect(WEEK_KEYS).toContain("dayOwners");
+  it("v26: the recommendations and the areas' owners are kept (no contact detail) — the day owners are gone, and a week with them is not a Week; a pickup minute is personal wherever it turns up", () => {
+    expect(WEEK_KEYS).toEqual(expect.arrayContaining(["recommendations", "areaOwners"]));
+    expect(WEEK_KEYS).not.toContain("dayOwners");
     expect(PERSONAL_KEYS).toContain("pickup_min");
     const w = demoWeek();
-    w.dayOwners = [{ day: 1, member_id: 2, seen_at: null }, { day: 1, member_id: 3, seen_at: "2027-02-10T08:00:00.000Z" }];
+    w.areaOwners = [{ area: "rota", member_id: 5 }];
     const back = readWeekSnapshot(JSON.parse(JSON.stringify(makeWeekSnapshot(UID, 1, w, new Date("2027-02-14T08:00:00Z"), 10))));
-    expect(back?.week.dayOwners).toEqual(w.dayOwners);
-    const { dayOwners: _gone, ...before } = demoWeek(); // a week saved without the key is not a Week any more
-    expect(() => assertWeekOnly(before)).toThrow(/dayOwners/);
+    expect(back?.week.recommendations).toEqual(w.recommendations);
+    expect(back?.week.areaOwners).toEqual(w.areaOwners);
+    const { recommendations: _gone, ...before } = demoWeek(); // a week saved without the key is not a Week any more
+    expect(() => assertWeekOnly(before)).toThrow(/recommendations/);
+    expect(() => assertWeekOnly({ ...demoWeek(), dayOwners: [] })).toThrow(/dayOwners/); // a v25 copy's key
     const leaks: [string, (w: Week) => void][] = [
       ["pickup_min", (w) => w.lessons.push({ ...demoWeek().lessons[0], pickup_min: 435 } as never)],
-      ["pickup_min", (w) => w.dayOwners.push({ day: 1, member_id: 2, seen_at: null, pickup_min: null } as never)],
-      ["pickup_time", (w) => w.dayOwners.push({ day: 1, member_id: 2, seen_at: null, transports: [{ pickup_time: "07:15" }] } as never)],
+      ["pickup_min", (w) => w.recommendations.push({ id: 1, speaker_id: 2, priority: "high", note: null, suggested_to: null, created_by: 1, created_at: "x", pickup_min: null } as never)],
+      ["phone", (w) => w.areaOwners.push({ area: "rota", member_id: 2, phone: "x" } as never)],
     ];
     for (const [key, add] of leaks) {
       const x = emptyWeek();

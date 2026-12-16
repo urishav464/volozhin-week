@@ -100,10 +100,25 @@ create schema if not exists app;
 -- a transport's details from the moment it is asked, whatever the payment's
 -- approval. set_transport_details (no screen's since the reset's phase 5, and a
 -- way around «only logistics arranges») is dropped. No new function for a browser.
+-- v26: the week built speaker-first (DECISIONS «גרסה 26»). The staff recommend
+-- speakers for the edition (speaker_recommendations: a priority, a short note,
+-- «מוצע ל-» one content member — direct writes under RLS by the edition's admins
+-- while it is live, read by its team in load_week; not exclusive: anyone still
+-- claims the speaker). An approach gains «לחזור ב-» (follow_up_on, through
+-- set_approach_status — its signature replaced) and touched_at (set by the
+-- database on every action on that speaker in the edition: app.touch_approach;
+-- a touch alone is never logged), and the edition's settings «תקוע» after N days
+-- (stale_days, through set_grid_rules — its signature replaced). The logistics
+-- home: an owner per area (logistics_area_owners — the edition's admins and its
+-- logistics roles write, under app.may_write_rota), each member's last visit
+-- (logistics_visits — own row only), and when a transport or an amount was
+-- asked (lessons.transport_asked_at, pay_asked_at — the database's clock). The
+-- day pairs leave the database: day_owners, set_day_owners and mark_day_seen are
+-- dropped (two definer functions fewer for the browser). No new function for a browser.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 25 $$;
+  as $$ select 26 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -546,6 +561,12 @@ alter table public.approaches add column if not exists offered_to bigint referen
 -- the link's people (schedule_view). Per edition: start_edition copies no approach,
 -- so every year starts without it; set_public_ok writes it.
 alter table public.approaches add column if not exists public_ok boolean not null default false;
+-- v26: «לחזור ב-» — the date the handler means to come back to the speaker (a call
+-- to try again, an answer promised). Written with the call's result, on its own
+-- or cleared, through set_approach_status (the handler or an edition admin); NULL
+-- = none. touched_at (below, after the log's trigger) is when anything last
+-- happened to the speaker in the edition.
+alter table public.approaches add column if not exists follow_up_on date;
 -- A speaker's availability is per slot (v14, public.slot_availability — after app.lesson_rows, below).
 
 create table if not exists public.lessons (
@@ -601,6 +622,13 @@ alter table public.lessons add column if not exists public_note text check (char
 -- 'none', set_transport_driver's cancel, reopen_lesson). Never true without a transport.
 alter table public.lessons add column if not exists transport_arranged boolean not null default false
   constraint lessons_transport_arranged_check check (transport <> 'none' or not transport_arranged);
+-- v26: when the handler last asked or changed the transport (set_transport_request,
+-- anything but a withdrawal) and the amount (set_payment, an amount set or changed)
+-- — the database's clock, for the logistics home's «חדש מאז הביקור הקודם». Never a
+-- browser's to write (lessons is SELECT-only); logistics' own arranging is not
+-- «new» to logistics; reopen_lesson clears both with the other stages.
+alter table public.lessons add column if not exists transport_asked_at timestamptz;
+alter table public.lessons add column if not exists pay_asked_at timestamptz;
 
 -- Who teaches a lesson. span/active are copied from the lesson (trigger), so
 -- the speaker constraint can see them: a speaker is never in two CLOSED
@@ -852,6 +880,10 @@ create or replace function app.log_activity() returns trigger
         if tg_op = 'UPDATE' and new.public_ok is distinct from old.public_ok then
           v_det := v_det || jsonb_build_object('public_ok', new.public_ok);
         end if;
+        -- v26: «לחזור ב-», when it changed (set_approach_status) — the date, or null when cleared
+        if tg_op = 'UPDATE' and new.follow_up_on is distinct from old.follow_up_on then
+          v_det := v_det || jsonb_build_object('follow_up_on', new.follow_up_on);
+        end if;
       end if;
     end if;
     insert into public.activity (actor, edition_id, entity, entity_id, kind, detail)
@@ -864,7 +896,46 @@ create trigger lessons_activity after insert or update or delete on public.lesso
 drop trigger if exists pitches_activity on public.pitches;
 create trigger pitches_activity after insert or update or delete on public.pitches for each row execute function app.log_activity();
 drop trigger if exists approaches_activity on public.approaches;
-create trigger approaches_activity after insert or update or delete on public.approaches for each row execute function app.log_activity();
+-- v26: an UPDATE is logged when it writes what the approach says — never a touch
+-- alone (touched_at, app.touch_approach: the time something happened is not a line
+-- of its own; the action that touched it logs itself). Every command's UPDATE sets
+-- the version.
+create trigger approaches_activity after insert or update of owner_member_id, status, offered_to, version, public_ok, follow_up_on or delete
+  on public.approaches for each row execute function app.log_activity();
+
+-- v26: «תקוע» — when anything last happened to the speaker in the edition: the call's
+-- result or a follow-up date, availability, a proposal or a pitch, closing and
+-- reopening, a closed lesson's stage writes (app.touch_approach, below, from each of
+-- those commands — and src/data/engine.ts `touch`, its twin). A new approach starts
+-- touched. Added once, with each approach of an older database dated by its own last
+-- line of the log (else when it was made); a second run finds the column and does nothing.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'approaches' and column_name = 'touched_at') then
+    alter table public.approaches add column touched_at timestamptz;
+    update public.approaches a
+       set touched_at = greatest(a.created_at, coalesce((select max(x.at) from public.activity x
+                                                          where x.entity = 'approaches' and x.entity_id = a.id), a.created_at));
+    alter table public.approaches alter column touched_at set default now();
+    alter table public.approaches alter column touched_at set not null;
+  end if;
+end $$;
+
+-- v26: the one way a command touches a speaker's approach in an edition (none there:
+-- nothing). No version, no line of the log (the trigger above does not fire on it).
+create or replace function app.touch_approach(p_edition bigint, p_speaker bigint) returns void
+  language sql set search_path = ''
+  as $$ update public.approaches set touched_at = now() where edition_id = p_edition and speaker_id = p_speaker $$;
+
+-- …and for a lesson: its lead speaker's.
+create or replace function app.touch_lesson(p_lesson bigint) returns void
+  language sql set search_path = ''
+  as $$
+    select app.touch_approach(l.edition_id, x.speaker_id)
+      from public.lessons l join public.lesson_speakers x on x.lesson_id = l.id and x.role = 'lead'
+     where l.id = p_lesson
+  $$;
 
 -- ------------------------------------------------------------- RLS (reads)
 
@@ -1022,6 +1093,7 @@ create or replace function public.propose(
     elsif v_pitch.state not in ('candidate', 'approached') then
       update public.pitches set state = 'candidate', proposed_by = v_me, at = now() where id = v_pitch.id;
     end if;
+    perform app.touch_approach(p_edition, p_speaker);   -- v26
 
     return jsonb_build_object('lesson_id', v_lesson.id, 'pitch_id', v_pitch.id);
   end
@@ -1045,6 +1117,7 @@ create or replace function public.unpropose(p_pitch bigint) returns void
     end if;
     if v_p.state not in ('candidate', 'approached') then return; end if;
     update public.pitches set state = 'withdrawn' where id = v_p.id;
+    perform app.touch_approach(v_p.edition_id, v_a.speaker_id);   -- v26
     if app.is_plain(v_p.lesson_id) then
       delete from public.lessons where id = v_p.lesson_id;
     end if;
@@ -1078,6 +1151,7 @@ create or replace function public.set_pitch(p_pitch bigint, p_state text) return
       update public.approaches set status = 'claimed', version = version + 1 where id = v_a.id;
     end if;
     update public.pitches set state = p_state where id = v_p.id;
+    perform app.touch_approach(v_p.edition_id, v_a.speaker_id);   -- v26
   end
   $$;
 
@@ -1115,6 +1189,7 @@ create or replace function public.close_lesson(p_pitch bigint) returns void
     update public.pitches set state = 'superseded' where lesson_id = v_l.id and id <> v_p.id and state in ('candidate', 'approached');
     update public.pitches set state = 'withdrawn' where approach_id = v_a.id and lesson_id <> v_l.id and state in ('candidate', 'approached');
     update public.approaches set status = 'positive', version = version + 1 where id = v_a.id;
+    perform app.touch_approach(v_a.edition_id, v_a.speaker_id);   -- v26
   end
   $$;
 
@@ -1142,6 +1217,7 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
     if v_l.transport_arranged and not v_admin then perform app.refuse('transport_arranged'); end if;
     -- money that went out is not erased with the speaker: «שולם» is undone first (v7)
     if v_l.paid_at is not null then perform app.refuse('paid_locked'); end if;
+    perform app.touch_lesson(v_l.id);   -- v26: before its lead leaves the lesson
     delete from public.lesson_speakers where lesson_id = v_l.id;
     update public.pitches set state = 'approached' where lesson_id = v_l.id and state = 'accepted';
     -- The stages belonged to the speaker who leaves (v7): the amount and transport
@@ -1161,6 +1237,7 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
            confirm_sent_at = null, confirm_sent_by = null, needs_reconfirm = false,
            escort_roster_id = null, self_intro = false, escort_note = null,
            sources_kind = 'pending', print_when = 'none', sources_note = null, presentation_url = null, in_reader = false,
+           transport_asked_at = null, pay_asked_at = null,   -- v26
            version = version + 1, updated_by = v_me
      where id = v_l.id;
   end
@@ -1454,6 +1531,8 @@ create or replace function public.start_edition(
     -- and each run's own lines (never «נקנה» — neither a line's nor a computed
     -- line's mark): a meal by its day and its row's start, only where the new
     -- edition's grid has that meal (the grid is the template's again).
+    -- v26: never the staff's recommendations (a new year, new advice), the
+    -- logistics areas' owners (a new team) or anyone's visits.
     select id, settings into v_from, v_prev from public.editions where kind = 'real' order by (status <> 'archived') desc, id desc limit 1;
     if coalesce(p_deactivate_team, false) then
       update public.members set active = false
@@ -2395,6 +2474,7 @@ create or replace function public.claim_speaker(p_edition bigint, p_speaker bigi
       end;
     elsif v_app.owner_member_id is null then
       update public.approaches set owner_member_id = v_me, offered_to = null, version = version + 1 where id = v_app.id;
+      perform app.touch_approach(p_edition, p_speaker);   -- v26 (a new approach starts touched)
     elsif v_app.owner_member_id <> v_me then
       perform app.refuse('approach_owned');
     end if;
@@ -2402,7 +2482,15 @@ create or replace function public.claim_speaker(p_edition bigint, p_speaker bigi
   end
   $$;
 
-create or replace function public.set_approach_status(p_approach bigint, p_version integer, p_status text, p_note text default null)
+-- The call's result (v14: whatever the vetting — the instructor's approval is
+-- close_lesson's). v26: and «לחזור ב-» — p_set_follow_up true writes p_follow_up
+-- (NULL clears it) beside the result, or on its own (the same status, no note);
+-- false leaves it as it is. The same status, no note and the same date: nothing
+-- written. A change raises the version once, is logged (with `follow_up_on` when the
+-- date changed) and touches the approach. The four-argument signature is dropped.
+drop function if exists public.set_approach_status(bigint, integer, text, text);
+create or replace function public.set_approach_status(
+  p_approach bigint, p_version integer, p_status text, p_note text default null, p_follow_up date default null, p_set_follow_up boolean default false)
   returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -2410,6 +2498,7 @@ create or replace function public.set_approach_status(p_approach bigint, p_versi
     v_a    public.approaches;
     v_me   bigint;
     v_note text;
+    v_fu   date;
   begin
     select * into v_a from public.approaches where id = p_approach for update;
     if v_a.id is null then perform app.refuse('stale'); end if;
@@ -2417,20 +2506,22 @@ create or replace function public.set_approach_status(p_approach bigint, p_versi
     if not (app.my_role(v_a.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false)) then perform app.refuse('not_handler'); end if;
     if v_a.version <> p_version then perform app.refuse('stale'); end if;
     if p_status is null or p_status not in ('claimed', 'approached', 'positive', 'declined', 'no_answer') then perform app.refuse('bad_value'); end if;
+    if p_set_follow_up is null then perform app.refuse('bad_value'); end if;
     v_note := app.clean_line(p_note, 200);
-    -- v14: the call's result, whatever the vetting — the instructor's approval is close_lesson's
+    v_fu := case when p_set_follow_up then p_follow_up else v_a.follow_up_on end;
     if p_status <> 'positive' and exists (select 1 from public.lesson_speakers x
                                            where x.edition_id = v_a.edition_id and x.speaker_id = v_a.speaker_id and x.active) then
       perform app.refuse('lesson_closed');
     end if;
-    if p_status = v_a.status and v_note is null then return; end if;
+    if p_status = v_a.status and v_note is null and v_fu is not distinct from v_a.follow_up_on then return; end if;
     -- «סירב/ה»: every cell they are still pitched in says so too
     if p_status = 'declined' then
       update public.pitches set state = 'declined' where approach_id = v_a.id and state in ('candidate', 'approached');
     end if;
     perform app.set_note(v_note);
-    update public.approaches set status = p_status, version = version + 1 where id = v_a.id;
+    update public.approaches set status = p_status, follow_up_on = v_fu, version = version + 1 where id = v_a.id;
     perform app.set_note(null);
+    perform app.touch_approach(v_a.edition_id, v_a.speaker_id);
   end
   $$;
 
@@ -2616,6 +2707,7 @@ create or replace function public.set_slot_availability(
       on conflict (edition_id, speaker_id, day, row_id) do update
         set kind = excluded.kind, note = excluded.note, updated_by = excluded.updated_by, updated_at = now();
     end if;
+    perform app.touch_approach(p_edition, p_speaker);   -- v26
     perform app.log_event(p_edition, 'approaches',
                           (select a.id from public.approaches a where a.edition_id = p_edition and a.speaker_id = p_speaker), 'availability',
                           -- the fact, never the note: a note emptied in the sheet must not live on in the log
@@ -2708,6 +2800,7 @@ create or replace function public.set_availability_ranges(
     on conflict (edition_id, speaker_id, day, row_id) do update
       set kind = excluded.kind, note = null, updated_by = excluded.updated_by, updated_at = now();
     get diagnostics v_n = row_count;
+    perform app.touch_approach(p_edition, p_speaker);   -- v26
     perform app.log_event(p_edition, 'approaches',
                           (select a.id from public.approaches a where a.edition_id = p_edition and a.speaker_id = p_speaker), 'availability',
                           jsonb_build_object('speaker', p_speaker, 'days', to_jsonb(v_days), 'ranges', jsonb_array_length(v_ranges),
@@ -3081,8 +3174,10 @@ create or replace function public.set_payment(p_lesson bigint, p_version integer
        set pay_amount = v_amount,
            approval = case when v_amount is null then 'none' else 'pending' end,
            approval_note = null, approved_by = null, approved_at = null,
+           pay_asked_at = case when v_amount is null then pay_asked_at else now() end,   -- v26: asked (again)
            version = version + 1, updated_by = v_me
      where id = v_l.id;
+    perform app.touch_lesson(v_l.id);   -- v26
   end
   $$;
 
@@ -3134,6 +3229,7 @@ create or replace function public.decide_payments(p_lessons bigint[], p_versions
          set approval = p_decision, approval_note = v_note, approved_by = v_me, approved_at = now(),
              version = version + 1, updated_by = v_me
        where id = v_l.id;
+      perform app.touch_lesson(v_l.id);   -- v26
     end loop;
   end
   $$;
@@ -3156,6 +3252,7 @@ create or replace function public.mark_confirm_sent(p_lesson bigint, p_version i
        set confirm_sent_at = now(), confirm_sent_by = v_me, needs_reconfirm = false,
            version = version + 1, updated_by = v_me
      where id = v_l.id;
+    perform app.touch_lesson(v_l.id);   -- v26
   end
   $$;
 
@@ -3209,6 +3306,7 @@ create or replace function public.set_escort(p_lesson bigint, p_version integer,
        set escort_roster_id = p_roster, self_intro = p_self_intro, escort_note = v_note,
            version = version + 1, updated_by = v_me
      where id = v_l.id;
+    perform app.touch_lesson(v_l.id);   -- v26 (a memorial slot has no lead: nothing)
   end
   $$;
 
@@ -3245,6 +3343,7 @@ create or replace function public.set_sources(
        set sources_kind = p_kind, print_when = p_print_when, sources_note = v_note, presentation_url = v_url, in_reader = v_in,
            version = version + 1, updated_by = v_me
      where id = v_l.id;
+    perform app.touch_lesson(v_l.id);   -- v26
   end
   $$;
 
@@ -3262,6 +3361,7 @@ create or replace function public.set_paid(p_lesson bigint, p_paid boolean) retu
     update public.lessons
        set paid_at = case when p_paid then now() end, version = version + 1, updated_by = v_me
      where id = v_l.id;
+    perform app.touch_lesson(v_l.id);   -- v26
   end
   $$;
 
@@ -3331,6 +3431,7 @@ create or replace function public.set_transport_request(p_lesson bigint, p_field
       -- withdrawn: its pickup goes too
       delete from public.transport_details where lesson_id = v_l.id;
       update public.lessons set transport = 'none', version = version + 1, updated_by = v_me where id = v_l.id;
+      perform app.touch_lesson(v_l.id);   -- v26
       perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', '{"fields": ["transport"]}'::jsonb);
       return;
     end if;
@@ -3345,9 +3446,13 @@ create or replace function public.set_transport_request(p_lesson bigint, p_field
         case when p_fields ? 'pickup_min' and v_min is distinct from v_old.pickup_min then 'pickup_min' end]) with ordinality as u(f, o)
      where u.f is not null;
     if cardinality(v_fields) = 0 then return; end if;
+    -- v26: asked or changed — the logistics home's «חדש מאז הביקור הקודם» (no version for the time alone)
     if v_kind is distinct from v_l.transport then
-      update public.lessons set transport = v_kind, version = version + 1, updated_by = v_me where id = v_l.id;
+      update public.lessons set transport = v_kind, transport_asked_at = now(), version = version + 1, updated_by = v_me where id = v_l.id;
+    else
+      update public.lessons set transport_asked_at = now() where id = v_l.id;
     end if;
+    perform app.touch_lesson(v_l.id);
     if cardinality(array_remove(v_fields, 'transport')) > 0 then
       insert into public.transport_details as t (lesson_id, pickup_address, pickup_time, pickup_min)
       values (p_lesson, v_addr, v_time, v_min)
@@ -3417,6 +3522,7 @@ create or replace function public.set_transport_driver(p_lesson bigint, p_fields
     if p_fields ? 'cancel' then
       delete from public.transport_details where lesson_id = v_l.id;
       update public.lessons set transport = 'none', transport_arranged = false, version = version + 1, updated_by = v_me where id = v_l.id;
+      perform app.touch_lesson(v_l.id);   -- v26
       perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', '{"fields": ["transport"]}'::jsonb);
       return;
     end if;
@@ -3466,6 +3572,7 @@ create or replace function public.set_transport_driver(p_lesson bigint, p_fields
     if v_arr is distinct from v_l.transport_arranged or v_kind is distinct from v_l.transport then
       update public.lessons set transport_arranged = v_arr, transport = v_kind, version = version + 1, updated_by = v_me where id = v_l.id;
     end if;
+    perform app.touch_lesson(v_l.id);   -- v26
     perform app.log_event(v_l.edition_id, 'lessons', p_lesson, 'transport', jsonb_build_object('fields', to_jsonb(v_fields)));
   end
   $$;
@@ -5824,94 +5931,214 @@ create or replace function public.set_memorial_policy(p_edition bigint, p_placem
 -- day's closed women and men may be (0–5) before the day is «לא מאוזן», and how
 -- many lessons of one category a day holds (1–10). NULL removes a rule: its
 -- «הצעה» default comes back (src/rules). Never seeded. An admin of the edition.
-create or replace function public.set_grid_rules(p_edition bigint, p_gender_tolerance integer, p_max_category_per_day integer)
+-- v26: and «תקוע» — after how many days (1–60) a speaker's row that is neither
+-- closed nor declined, and nothing happened to (approaches.touched_at), is stale;
+-- NULL: the «הצעה» of 7 (src/domain/pipeline.ts STALE_DAYS). The three-argument
+-- signature is dropped.
+drop function if exists public.set_grid_rules(bigint, integer, integer);
+create or replace function public.set_grid_rules(p_edition bigint, p_gender_tolerance integer, p_max_category_per_day integer, p_stale_days integer)
   returns void
   language plpgsql security definer set search_path = ''
   as $$
   begin
     perform app.require_edition_admin(p_edition);
     if (p_gender_tolerance is not null and p_gender_tolerance not between 0 and 5)
-       or (p_max_category_per_day is not null and p_max_category_per_day not between 1 and 10) then
+       or (p_max_category_per_day is not null and p_max_category_per_day not between 1 and 10)
+       or (p_stale_days is not null and p_stale_days not between 1 and 60) then
       perform app.refuse('bad_value');
     end if;
     update public.editions
-       set settings = (settings - 'gender_tolerance' - 'max_category_per_day')
-                      || jsonb_strip_nulls(jsonb_build_object('gender_tolerance', p_gender_tolerance, 'max_category_per_day', p_max_category_per_day))
+       set settings = (settings - 'gender_tolerance' - 'max_category_per_day' - 'stale_days')
+                      || jsonb_strip_nulls(jsonb_build_object('gender_tolerance', p_gender_tolerance, 'max_category_per_day', p_max_category_per_day,
+                                                              'stale_days', p_stale_days))
      where id = p_edition;
   end
   $$;
 
 -- =============================================================================
--- v18 — day owners. A pair of trainees answers for each day of the week: at
--- most two members per edition and day, each one able to handle speakers there
--- (app.can_handle — content or admin, active). A member may own several days.
--- seen_at is when that owner last looked at the day's notices (NULL = never).
--- The whole team of the edition reads the rows (RLS, load_week); every write is
--- a function: set_day_owners (an admin of the edition) and mark_day_seen (an
--- owner, their own row). Ids and times only — but not in Realtime: the week
--- reloads after the write. start_edition carries none over (a new year, a new
--- team); deleting a member takes their rows with it.
+-- v26 — the week built speaker-first (DECISIONS «גרסה 26»). v18's day owners —
+-- a pair of trainees per day — leave the database: the table and its two
+-- functions are dropped (their grants with them; no screen read them since the
+-- homes by speakers, phase A). What the speaker-first week adds, all direct
+-- writes under RLS (column grants and a guard each, like «הגדרות» and «ידע»):
+--   speaker_recommendations  the staff mark a speaker recommended for this
+--                      edition — a priority (high «בעדיפות» | normal «מומלץ/ת»),
+--                      a short note (one line ≤ 300, never a phone or an e-mail:
+--                      contact_in_text) and, optionally, «מוצע ל-» one active
+--                      content member of that edition (bad_suggested_to). Not
+--                      exclusive: anyone still claims the speaker; «נלקח/ה» is
+--                      derived (an approach for that speaker in the edition).
+--                      Written by the edition's admins and a global admin while
+--                      the edition is live (neither an imported archive nor
+--                      archived); read by the edition's team, in load_week. Not
+--                      personal data; not in Realtime (the week reloads after a
+--                      write); start_edition carries none (a new year, new advice).
+--   logistics_area_owners  who in the logistics team answers for each of the five
+--                      areas (src/screens/logistics/areas.ts: speakers, rota,
+--                      staff, trainees, prints): one per area, an active member of
+--                      the edition (or of every edition) in a logistics role
+--                      (bad_area_owner). Written by app.may_write_rota (the
+--                      edition's admins, and its logistics roles while live); read
+--                      by the team, in load_week. Not carried by start_edition.
+--   logistics_visits   when each member last opened the logistics home — their
+--                      own row only (the member and the time are the database's),
+--                      for «חדש מאז הביקור הקודם». Never in load_week.
+-- src/testing/v26Cases.ts holds the cases the guards and the browser's cleaners
+-- (src/data/recommendations.ts) both answer.
 -- =============================================================================
 
-create table if not exists public.day_owners (
-  edition_id bigint not null references public.editions (id) on delete cascade,
-  day        smallint not null check (day between 0 and 4),
-  member_id  bigint not null references public.members (id) on delete cascade,
-  seen_at    timestamptz,
-  primary key (edition_id, day, member_id)
+drop function if exists public.set_day_owners(bigint, integer, bigint[]);
+drop function if exists public.mark_day_seen(bigint, integer);
+drop table if exists public.day_owners;
+
+-- ------------------------------------------------------------- recommendations
+
+create table if not exists public.speaker_recommendations (
+  id           bigint generated always as identity primary key,
+  edition_id   bigint not null references public.editions (id) on delete cascade,
+  speaker_id   bigint not null references public.speakers (id) on delete cascade,
+  priority     text not null default 'normal' check (priority in ('high', 'normal')),
+  note         text check (char_length(note) <= 300),
+  suggested_to bigint references public.members (id) on delete set null,
+  created_by   bigint,
+  created_at   timestamptz not null default now(),
+  unique (edition_id, speaker_id)
 );
-create index if not exists day_owners_member on public.day_owners (member_id);
-alter table public.day_owners enable row level security;
-drop policy if exists day_owners_read on public.day_owners;
-create policy day_owners_read on public.day_owners for select to authenticated using (app.can_see_edition(edition_id));
+create index if not exists speaker_recommendations_suggested on public.speaker_recommendations (suggested_to);
+alter table public.speaker_recommendations enable row level security;
 
--- The owners of one day, replaced: NULL or {} leaves the day with none; more
--- than two, a repeat, or someone who cannot handle speakers in this edition is
--- `bad_value`. A member who stays keeps their seen_at; a new one starts at NULL.
--- The same pair again: nothing written, nothing logged. An admin of the edition.
-create or replace function public.set_day_owners(p_edition bigint, p_day integer, p_members bigint[]) returns void
+-- The priority, the note (app.clean_line ≤ 300, then app.has_contact), «מוצע ל-» —
+-- in that order, the browser's cleaner's (cleanRecommendation). A new row's speaker
+-- must be in the pool and active (speaker_retired); who and when are stamped; the
+-- row's edition and speaker never move.
+create or replace function app.speaker_recommendations_guard() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
-  declare
-    v_new bigint[];
-    v_old bigint[];
   begin
-    perform app.require_edition_admin(p_edition);
-    if p_day is null or p_day not between 0 and 4 then perform app.refuse('bad_value'); end if;
-    select coalesce(array_agg(u.m order by u.m), '{}') into v_new from unnest(coalesce(p_members, '{}')) as u(m);
-    if cardinality(v_new) > 2
-       or exists (select 1 from unnest(v_new) as u(m) where u.m is null)
-       or (select count(distinct u.m) from unnest(v_new) as u(m)) <> cardinality(v_new)
-       or exists (select 1 from unnest(v_new) as u(m) where not app.can_handle(u.m, p_edition)) then
-      perform app.refuse('bad_value');
+    if tg_op = 'INSERT' then
+      if not exists (select 1 from public.speakers where id = new.speaker_id and not retired) then perform app.refuse('speaker_retired'); end if;
+      new.created_by := app.my_member_id(new.edition_id);
+      new.created_at := now();
+    else
+      new.edition_id := old.edition_id;
+      new.speaker_id := old.speaker_id;
+      new.created_by := old.created_by;
+      new.created_at := old.created_at;
     end if;
-    -- one change to an edition's owners at a time: two admins at once would leave a day with both pairs
-    perform pg_advisory_xact_lock(hashtext('day_owners'), p_edition::integer);
-    select coalesce(array_agg(o.member_id order by o.member_id), '{}') into v_old
-      from public.day_owners o where o.edition_id = p_edition and o.day = p_day;
-    if v_old = v_new then return; end if;
-    delete from public.day_owners
-     where edition_id = p_edition and day = p_day and not (member_id = any (v_new));
-    insert into public.day_owners (edition_id, day, member_id)
-    select p_edition, p_day, u.m from unnest(v_new) as u(m)
-    on conflict (edition_id, day, member_id) do nothing;
-    perform app.log_event(p_edition, 'editions', p_edition, 'day_owners', jsonb_build_object('day', p_day, 'members', to_jsonb(v_new)));
+    if new.priority is null or new.priority not in ('high', 'normal') then perform app.refuse('bad_value'); end if;
+    new.note := app.clean_line(new.note, 300);
+    if new.note is not null and app.has_contact(new.note) then perform app.refuse('contact_in_text'); end if;
+    if new.suggested_to is not null and not exists (
+         select 1 from public.members m
+          where m.id = new.suggested_to and m.active and m.role = 'content'
+            and (m.edition_id = new.edition_id or m.edition_id is null)) then
+      perform app.refuse('bad_suggested_to');
+    end if;
+    return new;
   end
   $$;
+drop trigger if exists speaker_recommendations_guard on public.speaker_recommendations;
+create trigger speaker_recommendations_guard before insert or update on public.speaker_recommendations
+  for each row execute function app.speaker_recommendations_guard();
 
--- «ראיתי»: the caller, one of that day's owners, has looked at its notices —
--- their own row's seen_at, now. Anyone else: `forbidden`. Not logged.
-create or replace function public.mark_day_seen(p_edition bigint, p_day integer) returns void
+-- Read: the edition's team. Write: an admin of the edition (app.my_role — a global
+-- admin is one) while it is neither an imported archive nor archived. Inline, as
+-- the browser's role runs a policy.
+drop policy if exists speaker_recommendations_read on public.speaker_recommendations;
+create policy speaker_recommendations_read on public.speaker_recommendations for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists speaker_recommendations_insert on public.speaker_recommendations;
+create policy speaker_recommendations_insert on public.speaker_recommendations for insert to authenticated with check (
+  app.my_role(edition_id) = 'admin'
+  and exists (select 1 from public.editions e where e.id = speaker_recommendations.edition_id and e.kind <> 'archive' and e.status <> 'archived'));
+drop policy if exists speaker_recommendations_update on public.speaker_recommendations;
+create policy speaker_recommendations_update on public.speaker_recommendations for update to authenticated
+  using (
+    app.my_role(edition_id) = 'admin'
+    and exists (select 1 from public.editions e where e.id = speaker_recommendations.edition_id and e.kind <> 'archive' and e.status <> 'archived'))
+  with check (
+    app.my_role(edition_id) = 'admin'
+    and exists (select 1 from public.editions e where e.id = speaker_recommendations.edition_id and e.kind <> 'archive' and e.status <> 'archived'));
+drop policy if exists speaker_recommendations_delete on public.speaker_recommendations;
+create policy speaker_recommendations_delete on public.speaker_recommendations for delete to authenticated using (
+  app.my_role(edition_id) = 'admin'
+  and exists (select 1 from public.editions e where e.id = speaker_recommendations.edition_id and e.kind <> 'archive' and e.status <> 'archived'));
+
+-- ------------------------------------------------------------- the logistics home
+
+create table if not exists public.logistics_area_owners (
+  edition_id bigint not null references public.editions (id) on delete cascade,
+  area       text not null check (area in ('speakers', 'rota', 'staff', 'trainees', 'prints')),
+  member_id  bigint not null references public.members (id) on delete cascade,
+  primary key (edition_id, area)
+);
+create index if not exists logistics_area_owners_member on public.logistics_area_owners (member_id);
+alter table public.logistics_area_owners enable row level security;
+
+-- The area one of the five (bad_value), the owner an active logistics-role member of
+-- the edition or of every edition (bad_area_owner) — cleanAreaOwner's order. The
+-- row's edition and area never move.
+create or replace function app.logistics_area_owners_guard() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
   begin
-    if app.my_role(p_edition) is null then perform app.refuse('not_member'); end if;
-    if p_day is null or p_day not between 0 and 4 then perform app.refuse('bad_value'); end if;
-    update public.day_owners set seen_at = now()
-     where edition_id = p_edition and day = p_day and member_id = app.my_member_id(p_edition);
-    if not found then perform app.refuse('forbidden'); end if;
+    if tg_op = 'UPDATE' then
+      new.edition_id := old.edition_id;
+      new.area := old.area;
+    end if;
+    if new.area is null or new.area not in ('speakers', 'rota', 'staff', 'trainees', 'prints') then perform app.refuse('bad_value'); end if;
+    if not exists (select 1 from public.members m
+                    where m.id = new.member_id and m.active and m.role in ('logistics', 'logistics_staff')
+                      and (m.edition_id = new.edition_id or m.edition_id is null)) then
+      perform app.refuse('bad_area_owner');
+    end if;
+    return new;
   end
   $$;
+drop trigger if exists logistics_area_owners_guard on public.logistics_area_owners;
+create trigger logistics_area_owners_guard before insert or update on public.logistics_area_owners
+  for each row execute function app.logistics_area_owners_guard();
+
+-- Its policies (the team reads; app.may_write_rota writes — the rota's writers) are
+-- made after app.may_write_rota, with the rota's, below.
+
+create table if not exists public.logistics_visits (
+  edition_id bigint not null references public.editions (id) on delete cascade,
+  member_id  bigint not null references public.members (id) on delete cascade,
+  visited_at timestamptz not null default now(),
+  primary key (edition_id, member_id)
+);
+create index if not exists logistics_visits_member on public.logistics_visits (member_id);
+alter table public.logistics_visits enable row level security;
+
+-- The member is the caller's own row of the edition (app.my_member_id; none:
+-- not_member), the time the database's now() — on an insert and on every update.
+create or replace function app.logistics_visits_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if tg_op = 'INSERT' then
+      new.member_id := app.my_member_id(new.edition_id);
+      if new.member_id is null then perform app.refuse('not_member'); end if;
+    else
+      new.edition_id := old.edition_id;
+      new.member_id := old.member_id;
+    end if;
+    new.visited_at := now();
+    return new;
+  end
+  $$;
+drop trigger if exists logistics_visits_guard on public.logistics_visits;
+create trigger logistics_visits_guard before insert or update on public.logistics_visits
+  for each row execute function app.logistics_visits_guard();
+
+-- Own row only: read, inserted, updated (never deleted — a member's row goes with them).
+drop policy if exists logistics_visits_read on public.logistics_visits;
+create policy logistics_visits_read on public.logistics_visits for select to authenticated using (member_id = app.my_member_id(edition_id));
+drop policy if exists logistics_visits_insert on public.logistics_visits;
+create policy logistics_visits_insert on public.logistics_visits for insert to authenticated with check (member_id = app.my_member_id(edition_id));
+drop policy if exists logistics_visits_update on public.logistics_visits;
+create policy logistics_visits_update on public.logistics_visits for update to authenticated
+  using (member_id = app.my_member_id(edition_id)) with check (member_id = app.my_member_id(edition_id));
 
 -- Everything the grid needs, in one round trip, as the caller's RLS allows —
 -- invoker, so it can never show more than the tables would. Never a contact
@@ -5921,12 +6148,14 @@ create or replace function public.mark_day_seen(p_edition bigint, p_day integer)
 -- v11 the memorial plans and the names of the fallen they are for — never a
 -- family's contact (fallen_contacts is read one fallen at a time, by admins);
 -- v14 availability per slot instead of v6's per approach and part of a day;
--- v18 the days' owners (member ids and when each last looked); v19 a speaker's
+-- v18 the days' owners (member ids and when each last looked — gone in v26); v19 a speaker's
 -- public words and whether a photo is stored (has_photo — never its bytes:
 -- get_speaker_photo, one speaker at a time), the approval to appear on the
 -- guests' site (public_ok), a lesson's note for guests (public_note, with the
 -- lesson's row), a file's kind (a source or a presentation), «נשלח לדפוס» (the
--- edition's settings.reader_sent).
+-- edition's settings.reader_sent). v26: an approach's «לחזור ב-» and when it was
+-- last touched; the staff's recommendations (`recommendations`) and the logistics
+-- areas' owners (`areaOwners`) — neither personal data; never a member's visits.
 create or replace function public.load_week(p_edition bigint) returns jsonb
   language sql stable security invoker set search_path = ''
   as $$
@@ -5944,7 +6173,9 @@ create or replace function public.load_week(p_edition bigint) returns jsonb
           order by s.id) from public.speakers s), '[]'),
       'approaches', coalesce((select jsonb_agg(jsonb_build_object(
           'id', a.id, 'speaker_id', a.speaker_id, 'owner_member_id', a.owner_member_id, 'status', a.status,
-          'avail_note', a.avail_note, 'offered_to', a.offered_to, 'version', a.version, 'public_ok', a.public_ok) order by a.id)
+          'avail_note', a.avail_note, 'offered_to', a.offered_to, 'version', a.version, 'public_ok', a.public_ok,
+          'follow_up_on', to_char(a.follow_up_on, 'YYYY-MM-DD'),
+          'touched_at', to_char(a.touched_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by a.id)
           from public.approaches a where a.edition_id = p_edition), '[]'),
       'slotAvailability', coalesce((select jsonb_agg(jsonb_build_object(
           'id', v.id, 'speaker_id', v.speaker_id, 'day', v.day, 'row_id', v.row_id,
@@ -5973,9 +6204,12 @@ create or replace function public.load_week(p_edition bigint) returns jsonb
           from public.memorial_plans p where p.edition_id = p_edition), '[]'),
       'fallen', coalesce((select jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'gender', f.gender) order by f.id)
           from public.fallen f where exists (select 1 from public.memorial_plans p where p.fallen_id = f.id and p.edition_id = p_edition)), '[]'),
-      'dayOwners', coalesce((select jsonb_agg(jsonb_build_object('day', o.day, 'member_id', o.member_id,
-          'seen_at', to_char(o.seen_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by o.day, o.member_id)
-          from public.day_owners o where o.edition_id = p_edition), '[]')
+      'recommendations', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'speaker_id', r.speaker_id, 'priority', r.priority,
+          'note', r.note, 'suggested_to', r.suggested_to, 'created_by', r.created_by,
+          'created_at', to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by r.id)
+          from public.speaker_recommendations r where r.edition_id = p_edition), '[]'),
+      'areaOwners', coalesce((select jsonb_agg(jsonb_build_object('area', o.area, 'member_id', o.member_id) order by o.area)
+          from public.logistics_area_owners o where o.edition_id = p_edition), '[]')
     )
     where app.can_see_edition(p_edition)
   $$;
@@ -7867,6 +8101,18 @@ create policy rota_shop_extras_update on public.rota_shop_extras for update to a
 drop policy if exists rota_shop_extras_delete on public.rota_shop_extras;
 create policy rota_shop_extras_delete on public.rota_shop_extras for delete to authenticated using (app.may_write_rota(edition_id));
 
+-- v26: the logistics areas' owners (the table is with v26's, above) — the edition's team reads, the rota's writers
+-- write: the edition's admins (a global admin too), and its logistics roles while it is live.
+drop policy if exists logistics_area_owners_read on public.logistics_area_owners;
+create policy logistics_area_owners_read on public.logistics_area_owners for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists logistics_area_owners_insert on public.logistics_area_owners;
+create policy logistics_area_owners_insert on public.logistics_area_owners for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists logistics_area_owners_update on public.logistics_area_owners;
+create policy logistics_area_owners_update on public.logistics_area_owners for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists logistics_area_owners_delete on public.logistics_area_owners;
+create policy logistics_area_owners_delete on public.logistics_area_owners for delete to authenticated using (app.may_write_rota(edition_id));
+
 -- v24: v19's Saturday-night shopping list moves to the shopping runs, once: in every edition that still has an item
 -- (rota_prep_tasks of kind 'item'), its run on Saturday night — the first of the edition's runs on day −1 (מוצ"ש),
 -- else a new one, «מוצ״ש» at 21:00 (a time of ours: «הצעה», said in the GUIDE; changed on the page) — gets each item
@@ -8188,7 +8434,7 @@ grant execute on function public.update_speaker(bigint, bigint, integer, jsonb) 
 grant execute on function public.vet_speakers(bigint[], text, text) to authenticated;
 grant execute on function public.set_speaker_contacts(bigint, text, text, text, text) to authenticated;
 grant execute on function public.claim_speaker(bigint, bigint) to authenticated;
-grant execute on function public.set_approach_status(bigint, integer, text, text) to authenticated;
+grant execute on function public.set_approach_status(bigint, integer, text, text, date, boolean) to authenticated;   -- v26: «לחזור ב-»
 grant execute on function public.hand_over(bigint, bigint, text) to authenticated;
 grant execute on function public.answer_handover(bigint, boolean, text) to authenticated;
 grant execute on function public.set_slot_availability(bigint, bigint, integer, bigint, text, text) to authenticated;   -- v14
@@ -8280,7 +8526,7 @@ grant execute on function public.update_memorial_plan(bigint, integer, jsonb) to
 grant execute on function public.place_memorial_plan(bigint, integer, bigint) to authenticated;
 grant execute on function public.delete_memorial_plan(bigint) to authenticated;
 grant execute on function public.set_memorial_policy(bigint, text, integer, boolean) to authenticated;
-grant execute on function public.set_grid_rules(bigint, integer, integer) to authenticated;
+grant execute on function public.set_grid_rules(bigint, integer, integer, integer) to authenticated;   -- v26: stale_days
 
 -- Import 5786 (v12): a global admin's two functions (each checks it) — the lookup (which pool speaker has a
 -- phone, which contact fields are filled: booleans) and the commit. Every helper (app.phone_key,
@@ -8353,11 +8599,16 @@ grant execute on function public.set_rota_contact(text, bigint, text) to authent
 grant execute on function public.set_rota_shifts(bigint, jsonb) to authenticated;
 grant execute on function public.rota_split_cohort(bigint, bigint, integer[]) to authenticated;   -- v20: invoker
 
--- Day owners (v18): read under RLS (the edition's team — load_week is invoker),
--- written only by the two functions. No new app.* function is a browser's to run.
-grant select on public.day_owners to authenticated;
-grant execute on function public.set_day_owners(bigint, integer, bigint[]) to authenticated;
-grant execute on function public.mark_day_seen(bigint, integer) to authenticated;
+-- v26: the staff's recommendations, the logistics areas' owners and each member's
+-- visits to the logistics home — direct writes under RLS, by column: never an id,
+-- who made a row or when (the guards stamp them), a row's edition, speaker or area
+-- once written, or a visit's member. A visit is never deleted. (v18's day owners
+-- and their two functions are dropped, their grants with them.) No new function.
+grant select, delete on public.speaker_recommendations, public.logistics_area_owners to authenticated;
+grant insert (edition_id, speaker_id, priority, note, suggested_to),
+      update (priority, note, suggested_to) on public.speaker_recommendations to authenticated;
+grant insert (edition_id, area, member_id), update (member_id) on public.logistics_area_owners to authenticated;
+grant select, insert (edition_id), update (visited_at) on public.logistics_visits to authenticated;
 
 -- The guests' site's data (v19). speaker_photos is read under RLS (any member;
 -- get_speaker_photo is invoker) and written only by set_speaker_photo; anon has
@@ -8393,7 +8644,10 @@ grant execute on function public.set_public_ok(bigint, integer, boolean) to auth
 -- after the write; nobody needs «ראיתי» live); v19 the speakers' photos (bytes a
 -- guest may see only through the schedule link, and only with public_ok); v20 the
 -- duties a cohort helps in and the cohorts' staff contacts' phones (the screens
--- reload after each write); v24 the food's four tables (the same).
+-- reload after each write); v24 the food's four tables (the same); v26 the staff's
+-- recommendations, the logistics areas' owners and the visits (the week reloads
+-- after a write; nobody needs another's visit at all). v18's day owners left the
+-- list with their table (v26).
 -- speakers and approaches stay published: their new columns (public_bio, public_ok)
 -- are the team's to read anyway.
 -- -----------------------------------------------------------------------------
@@ -8415,8 +8669,9 @@ begin
                            'share_links', 'share_link_hits', 'escort_ticks', 'kk_groups', 'kk_leaders', 'kk_signups', 'book_orders',
                            'source_files', 'fallen', 'fallen_contacts', 'memorial_plans', 'lesson_reviews', 'lesson_import_notes',
                            'rota_cohorts', 'rota_presence', 'rota_groups', 'rota_group_contacts', 'rota_duties', 'rota_assignments',
-                           'rota_staff_shifts', 'rota_prep_tasks', 'day_owners', 'speaker_photos', 'rota_cohort_duties', 'rota_cohort_contacts',
-                           'rota_meal_settings', 'rota_meal_items', 'rota_shop_runs', 'rota_shop_extras'] loop
+                           'rota_staff_shifts', 'rota_prep_tasks', 'speaker_photos', 'rota_cohort_duties', 'rota_cohort_contacts',
+                           'rota_meal_settings', 'rota_meal_items', 'rota_shop_runs', 'rota_shop_extras',
+                           'speaker_recommendations', 'logistics_area_owners', 'logistics_visits'] loop
     if exists (select 1 from pg_publication_tables
                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime drop table public.%I', t);

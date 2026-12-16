@@ -21,7 +21,7 @@ import { TEMPLATE_2026 } from "../domain/template2026";
 import { rotaSlots } from "../domain/rota";
 import type { Day } from "../domain/time";
 import {
-  type Approach, type Category, type DayOwner, type Gender, LESSON_STAGE_DEFAULTS, type Lesson, type LessonSpeaker, type Pitch, type RosterMember, type SlotAvailability, type SourceFile,
+  type Approach, type Category, type Gender, LESSON_STAGE_DEFAULTS, type Lesson, type LessonSpeaker, type Pitch, type RosterMember, type SlotAvailability, type SourceFile,
   type Speaker, type SpeakerContacts, type Week,
 } from "../domain/types";
 import { addDays, israelDate } from "../domain/israelTime";
@@ -226,21 +226,45 @@ export function demoWeek(): Week {
       { id: 3, fallen_id: 3, lesson_id: null, family_status: "not_contacted", speaker_text: null, planned_minutes: null, hard_stop: false, materials_note: null, version: 1 },
     ],
     fallen: DEMO_FALLEN.slice(0, 3).map(({ id, name, gender }) => ({ id, name, gender })),
-    dayOwners: [], // v18: the demo starts with no day owners
+    recommendations: demoRecommendations(),
+    areaOwners: [], // v26: nobody owns an area until logistics says so (`?as=logistics` gives one: seedDemoLogistics)
   };
 }
 
 /**
- * `?as=trainee`'s day owners (v18; the default demo has none): «חניך/ה א׳» (member 2, the trainee) owns Sunday with
- * «חניך/ה ב׳» and Wednesday with «חניך/ה ג׳»; Monday is the other two's — nobody has looked yet (`seen_at` null).
+ * v26: the staff's recommendations in every demo (synthetic notes, «לדוגמה»), written by the instructor (member 1):
+ * «מרצה 33» (בעדיפות) and «מרצה 41» suggested to «חניך/ה א׳» (member 2 — `?as=trainee`'s user) and taken by nobody;
+ * «מרצה 14» (בעדיפות) and «מרצה 22» suggested to nobody; «מרצה 38» suggested to «חניך/ה ב׳»; and two already taken —
+ * «מרצה 30» (בעדיפות, suggested to the trainee, claimed by «חניך/ה ב׳») and «מרצה 24» (a closed lesson of the instructor's).
  */
-export function demoDayOwners(): DayOwner[] {
-  const pairs: [Day, number[]][] = [
-    [0, [2, 3]],
-    [1, [3, 4]],
-    [3, [2, 4]],
+export function demoRecommendations(): Week["recommendations"] {
+  const rows: [number, "high" | "normal", string | null, number | null][] = [
+    [33, "high", "נושא לדוגמה: אמונה ומדע — אולי לערב של שני", 2],
+    [41, "normal", "רעיון לדוגמה ליום רביעי", 2],
+    [14, "high", "מרצה מבוקש/ת (נתון לדוגמה)", null],
+    [22, "normal", null, null],
+    [38, "normal", "נתון לדוגמה", 3],
+    [30, "high", "נושא לדוגמה ללילה", 2],
+    [24, "normal", null, null],
   ];
-  return pairs.flatMap(([day, members]) => members.map((member_id) => ({ day, member_id, seen_at: null })));
+  return rows.map(([speaker_id, priority, note, suggested_to], i) => ({
+    id: i + 1, speaker_id, priority, note, suggested_to, created_by: 1, created_at: "2026-11-05T10:00:00.000Z",
+  }));
+}
+
+/**
+ * v26, every demo: when each approach was last touched, and two «לחזור ב-» dates — counted from `nowIso` so the demo
+ * shows «להיום», «באיחור» and «תקוע» whenever it is opened (synthetic). Every approach was touched a day ago, but «מרצה
+ * 30» (claimed by «חניך/ה ב׳») twelve days ago — stale by the «הצעה» of 7; the instructor's «מרצה 36» (no answer) is to
+ * be called back yesterday — late.
+ */
+export function seedDemoFollowUps(week: Pick<Week, "approaches">, nowIso: string): void {
+  const today = israelDate(nowIso);
+  const ago = (days: number) => new Date(Date.parse(nowIso) - days * 86_400_000).toISOString();
+  for (const a of week.approaches) {
+    a.touched_at = ago(a.speaker_id === 30 ? 12 : 1);
+    a.follow_up_on = a.speaker_id === 36 ? addDays(today, -1) : null;
+  }
 }
 
 /**
@@ -267,10 +291,20 @@ export function demoTraineeAvailability(firstId: number): SlotAvailability[] {
  * its decision (waiting for logistics), «מרצה 21»'s transport is asked and not arranged (said beside its own step, the
  * summary message), «מרצה 29»'s message went out and the escort is missing. Synthetic: the amount is an example number.
  */
-export function seedDemoTrainee(week: Pick<Week, "approaches" | "lessons" | "lessonSpeakers" | "slotAvailability">, trainee = 2): void {
+export function seedDemoTrainee(
+  week: Pick<Week, "approaches" | "lessons" | "lessonSpeakers" | "slotAvailability">, trainee = 2, nowIso = new Date().toISOString(),
+): void {
   let approachId = Math.max(0, ...week.approaches.map((a) => a.id));
+  // v26: «מרצה 45» (no answer) is to be called back today, «מרצה 37» (to call) was due yesterday, «מרצה 49» (agreed, to
+  // place) has not moved for ten days — «להיום», «באיחור» and «תקוע» on the home; the others were touched a day ago
+  const today = israelDate(nowIso);
+  const ago = (days: number) => new Date(Date.parse(nowIso) - days * 86_400_000).toISOString();
+  const FOLLOW: Record<number, string> = { 45: today, 37: addDays(today, -1) };
   const approach = (speaker_id: number, status: Approach["status"]) =>
-    week.approaches.push({ id: ++approachId, speaker_id, owner_member_id: trainee, status, avail_note: null, offered_to: null, version: 1 });
+    week.approaches.push({
+      id: ++approachId, speaker_id, owner_member_id: trainee, status, avail_note: null, offered_to: null, version: 1,
+      follow_up_on: FOLLOW[speaker_id] ?? null, touched_at: ago(speaker_id === 49 ? 10 : 1),
+    });
   approach(37, "claimed");
   approach(45, "no_answer");
   approach(49, "positive");
@@ -572,4 +606,24 @@ export function seedDemoPresentations(week: Week): { samples: Record<string, Sam
   add(parallel.id, "שקפים לדוגמה.pdf", deck("שיעור לדוגמה", 2), 410_000, 2, "2026-11-16T11:00:00Z");
   add(null, "המצגת המלווה לשבוע (לדוגמה).pdf", deck("המצגת המלווה לשבוע (לדוגמה)", 2), 220_000, 1, "2026-11-14T11:00:00Z");
   return { samples, objects };
+}
+
+/**
+ * v26, `?as=logistics` (that mode only): the logistics home's owners — «לוגיסטיקה (הדגמה)» (member 5) answers for
+ * «מרצים» and «הדפסות», and `?as=logistics_staff`'s user (member 6) for «מכינות ותורנויות» — and what was asked since the
+ * demo user's last visit (three days ago): Monday 08:30's payment and round trip two days ago, Wednesday 10:00's
+ * transport yesterday — «חדש מאז הביקור הקודם: 2 בקשות הסעה, תשלום אחד». Returns the visits (logistics_visits) to keep.
+ */
+export function seedDemoLogisticsHome(week: Pick<Week, "edition" | "lessons" | "areaOwners" | "team">, me: number, nowIso: string): Record<string, string> {
+  const ago = (days: number) => new Date(Date.parse(nowIso) - days * 86_400_000).toISOString();
+  const at = (day: Day, start: number) => week.lessons.find((l) => l.kind === "lesson" && l.day === day && l.start_min === start && l.state === "closed")!;
+  Object.assign(at(1, 510), { transport_asked_at: ago(2), pay_asked_at: ago(2) });
+  Object.assign(at(3, 600), { transport_asked_at: ago(1) });
+  const owners: Week["areaOwners"] = [
+    { area: "prints", member_id: 5 },
+    { area: "speakers", member_id: 5 },
+  ];
+  if (week.team.some((t) => t.id === 6)) owners.push({ area: "rota", member_id: 6 });
+  week.areaOwners = owners.sort((a, b) => (a.area < b.area ? -1 : 1));
+  return { [`${week.edition.id}:${me}`]: ago(3) };
 }

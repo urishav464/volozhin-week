@@ -49,8 +49,11 @@ export const WEEK_KEYS = [
   // personal data when the two halves of 5ב-2 met: neither carries a family's contact (fallen_contacts, one at a time)
   "memorialPlans",
   "fallen",
-  // v18: each day's owners — a day, a member's id and when that owner last looked at the day's notices: no contact detail
-  "dayOwners",
+  // v26: the staff's recommendations — a speaker, a priority, a short note the guard keeps free of a phone or an e-mail,
+  // «מוצע ל-» a member's id — and the logistics areas' owners (an area, a member's id): no contact detail. (v18's
+  // dayOwners left with the day pairs.)
+  "recommendations",
+  "areaOwners",
 ] as const satisfies readonly (keyof Week)[];
 type Unlisted = Exclude<keyof Week, (typeof WEEK_KEYS)[number]>;
 const everyKeyListed: [Unlisted] extends [never] ? true : Unlisted = true;

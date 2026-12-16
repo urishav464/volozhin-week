@@ -287,7 +287,8 @@ describe("v22", () => {
       "edition_returning": { how: "read", sql: (k) => ["select public.edition_returning($1)", [ed[k]]] },
       "lesson_reviews' rows": { how: "read", sql: () => ["select count(*)::int as n from public.lesson_reviews", []] },
       "set_confirm_template": { how: "once", sql: (k) => ["select public.set_confirm_template($1, 'נוסח לדוגמה')", [ed[k]]] },
-      "set_day_owners": { how: "once", sql: (k) => ["select public.set_day_owners($1, 1, '{}')", [ed[k]]] },
+      // v26: the day owners' set_day_owners is dropped; the edition admins' grid rules (stale_days among them) stand in
+      "set_grid_rules": { how: "once", sql: (k) => ["select public.set_grid_rules($1, null, null, 7)", [ed[k]]] },
     };
     const outcome = (who: string, op: Op, kind: Kind) => {
       const [sql, params] = op.sql(kind);
@@ -320,7 +321,7 @@ describe("v22", () => {
       expect(await outcome(S, OPS["may_write_rota"], "live")).toBe('ok:[{"w":true}]');
       expect(await outcome(S, OPS["the links' rows"], "live")).toBe('ok:[{"scope":"kk_signup"}]');
       // and what logistics never does, neither does «צוות לוגיסטיקה»
-      for (const name of ["set_payment (the grid's editors)", "a memorial slot's liaison", "issue_link schedule", "revoke_link schedule", "kk_add_group", "save_lesson_review", "edition_returning", "set_confirm_template", "set_day_owners", "set_transport_request", "set_rota_shifts"]) {
+      for (const name of ["set_payment (the grid's editors)", "a memorial slot's liaison", "issue_link schedule", "revoke_link schedule", "kk_add_group", "save_lesson_review", "edition_returning", "set_confirm_template", "set_grid_rules", "set_transport_request", "set_rota_shifts"]) {
         expect(await outcome(S, OPS[name], "live"), name).toBe("forbidden");
       }
       expect(await outcome(S, OPS["a source uploaded"], "live")).toBe('ok:[{"u":false}]');
@@ -375,8 +376,8 @@ describe("v22", () => {
   });
 
   describe("the catalog", () => {
-    it("is v22 or later (v25 now); app.is_logistics_role pinned, immutable, no API role's to run; members' role check has the four", async () => {
-      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25);
+    it("is v22 or later (v26 now); app.is_logistics_role pinned, immutable, no API role's to run; members' role check has the four", async () => {
+      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26);
       expect((await db.query(
         `select p.prosecdef, p.provolatile, coalesce(array_to_string(p.proconfig, ','), '') as cfg,
                 has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth, has_function_privilege('anon', p.oid, 'EXECUTE') as anon,

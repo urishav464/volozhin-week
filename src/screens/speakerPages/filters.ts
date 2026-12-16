@@ -2,7 +2,7 @@
 // (src/domain/routes.ts SpeakersQuery). Pure, so «לבחור מרצה» on a day's page and the list agree on who fits a slot.
 import { activeLessonRows, dayKind } from "../../domain/availability";
 import type { MineRow, TeamBlock } from "../../domain/mine";
-import { stageMatches, unownedInProcess } from "../../domain/pipeline";
+import { pipeRow, staleDaysOf, stageMatches, unownedInProcess } from "../../domain/pipeline";
 import type { SlotRef, SpeakersQuery } from "../../domain/routes";
 import type { Approach, Speaker } from "../../domain/types";
 import { type Fit, fitFor, type GridModel, type OpenSlot, openSlots, type PoolSection, poolSection, speakerMatches } from "../../grid/model";
@@ -38,11 +38,14 @@ const byName = (a: SpeakerRow, b: SpeakerRow) => a.speaker.name.localeCompare(b.
  */
 export function filterSpeakers(model: GridModel, me: number, q: SpeakersQuery): SpeakerRow[] {
   const { week } = model;
+  // v26 «מומלצים»: the speakers the staff recommended this edition
+  const recommended = q.rec ? new Set(week.recommendations.map((r) => r.speaker_id)) : null;
   const catName = q.cat != null ? model.categoryById.get(q.cat)?.name : undefined;
   const dayRows = q.day != null ? activeLessonRows(week.rows, week.edition, q.day) : null;
   const out: SpeakerRow[] = [];
   for (const s of week.speakers) {
     if (s.retired) continue;
+    if (recommended && !recommended.has(s.id)) continue;
     if (q.g && s.gender !== q.g) continue;
     if (q.cat != null && (!catName || !s.topics.includes(catName))) continue;
     if (q.q && !speakerMatches(s, q.q)) continue;
@@ -81,14 +84,22 @@ export function slotFor(model: GridModel, ref: SlotRef): OpenSlot | null {
  * «בלי אחראי/ת» is the speakers IN PROCESS whom nobody handles (the review, L2 — the number «תמונת מצב ← מחכה לי» says):
  * one who declined and went back to the pool is listed there only when the board is asked for «סירבו» (`stage=declined`).
  */
-export function filterTeam(model: GridModel, board: TeamBoard, q: Pick<SpeakersQuery, "q" | "cat" | "g" | "stage">): TeamBoard {
+export function filterTeam(model: GridModel, board: TeamBoard, q: Pick<SpeakersQuery, "q" | "cat" | "g" | "stage" | "flag">, now: string = new Date().toISOString()): TeamBoard {
   const catName = q.cat != null ? model.categoryById.get(q.cat)?.name : undefined;
+  // v26 `flag`: «לחזור ב-» passed, or «תקוע» — read as the homes and «תמונת מצב» read a row (pipeRow: only one still in the work)
+  const clock = { now, staleDays: staleDaysOf(model.week.edition.settings) };
+  const flagged = (r: MineRow) => {
+    if (!q.flag) return true;
+    const p = pipeRow(model.week, r, clock);
+    return q.flag === "late" ? p.followUp === "late" : p.stale != null;
+  };
   const keep = (r: MineRow) =>
     !r.speaker.retired &&
     (!q.g || r.speaker.gender === q.g) &&
     (q.cat == null || (!!catName && r.speaker.topics.includes(catName))) &&
     (!q.q || speakerMatches(r.speaker, q.q)) &&
-    (!q.stage || stageMatches(r.group, q.stage));
+    (!q.stage || stageMatches(r.group, q.stage)) &&
+    flagged(r);
   const unowned = q.stage === "declined" ? board.unowned : unownedInProcess(board.unowned);
   return { owners: board.owners.map((o) => ({ ...o, rows: o.rows.filter(keep) })), unowned: unowned.filter(keep) };
 }

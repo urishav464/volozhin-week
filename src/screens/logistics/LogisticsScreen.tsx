@@ -131,7 +131,7 @@ export function LogisticsScreen({ port, me }: { port: DataPort; me: Me }) {
               )}
             </div>
           )}
-          {key == null && <LogisticsHome key={week.edition.id} port={port} week={week} actor={actor} notify={notify} />}
+          {key == null && <LogisticsHome key={week.edition.id} port={port} week={week} actor={actor} notify={notify} reload={store.reload} />}
           {key === "speakers/requests" && <SpeakerRequests port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} />}
           {key === "speakers/transports" && <TransportBoard key={week.edition.id} port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} label={tabProps.label} />}
           {key === "speakers/payments" && <Payments {...tabProps} reload={store.reload} />}

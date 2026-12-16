@@ -9,7 +9,7 @@ import {
   answers, APPROACHES, type At, CONTACTS, contactsLine, contactsRead, type Driver, EDITION, editionLines, fallenContactsLine, fallenLine, fileLine, filePath, FOREIGN_ROOM,
   archiveLessonLine, archivePayloadOf, FOREIGN_EDITION, importRead, lookupRead, speakerRows,
   FOREIGN_TRAINEE, kkGroupLine, type KkStepFields, planLine, purgeRead, reviewLine,
-  lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, ownerLine, photoLine, photoTag, poolLine, publicRead, ROOMS, ROSTER,
+  TOUCH_SENTINEL, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, approachLine, photoLine, photoTag, poolLine, publicRead, ROOMS, ROSTER,
   SPEAKERS, speakerLabel, splitLabel, prefsRow, slotLine, SLOTS, type Step, transportRead, transportRowLine, transportsLine,
 } from "./fixture";
 
@@ -234,6 +234,8 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
 
   return {
     async run(step: Step): Promise<string> {
+      // v26: every approach back to the sentinel (as the owner — a touch is never logged), so the state says what THIS step touched
+      await db.query("update public.approaches set touched_at = $2 where edition_id = $1", [ed, TOUCH_SENTINEL]);
       if ("startDate" in step) {
         await db.query("update public.editions set start_date = $2 where id = $1", [ed, step.startDate]);
         return "ok";
@@ -382,7 +384,10 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
       if ("claim" in step) return call(step.as, "select public.claim_speaker($1, $2)", [ed, await speakerId(step.claim)]);
       if ("setStatus" in step) {
         const a = await approachOf(step.setStatus);
-        return call(step.as, "select public.set_approach_status($1, $2, $3, $4)", [a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.status, step.note ?? null]);
+        // v26: «לחזור ב-» only when the step names it (else written as it is: p_set_follow_up false)
+        return call(step.as, "select public.set_approach_status($1, $2, $3, $4, $5::date, $6)", [
+          a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.status, step.note ?? null, step.followUp ?? null, step.followUp !== undefined,
+        ]);
       }
       if ("handOver" in step) {
         const a = await approachOf(step.handOver);
@@ -503,7 +508,9 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
         const p = step.policy;
         return call(step.as, "select public.set_memorial_policy($1, $2, $3, $4)", [ed, p.placement ?? null, p.max_minutes ?? null, p.warn_adjacent_meal ?? null]);
       }
-      if ("gridRules" in step) return call(step.as, "select public.set_grid_rules($1, $2, $3)", [ed, step.gridRules.gender_tolerance, step.gridRules.max_category_per_day]);
+      if ("gridRules" in step) {
+        return call(step.as, "select public.set_grid_rules($1, $2, $3, $4)", [ed, step.gridRules.gender_tolerance, step.gridRules.max_category_per_day, step.gridRules.stale_days ?? null]);
+      }
       // ---- the import of 5786
       if ("importCandidates" in step) {
         const idOf = await idsOf(step.importCandidates.map((r) => r.speaker ?? ""));
@@ -547,18 +554,7 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
           return (v as (Parameters<typeof transportsLine>[1] & { lesson_id: number })[]).map((t) => transportsLine(keys.get(Number(t.lesson_id)) ?? `#${t.lesson_id}`, t)).sort().join(" ; ") || "none";
         });
       }
-      // ---- v18: day owners, availability by ranges, transport in two parts
-      if ("owners" in step) {
-        // «nobody»: an id past every member's
-        const ids = step.members == null ? null : step.members.map((k) => (k === "nobody" ? 999 : memberId(k)));
-        return call(step.as, "select public.set_day_owners($1, $2, $3::bigint[])", [ed, step.owners, ids]);
-      }
-      if ("seen" in step) return call(step.as, "select public.mark_day_seen($1, $2)", [ed, step.seen]);
-      if ("readOwners" in step) {
-        return call(step.as, "select public.load_week($1)", [ed], (v) =>
-          (v as { dayOwners: { day: number; member_id: number; seen_at: string | null }[] }).dayOwners.map((o) => ownerLine(o, memberKey(o.member_id))).join(" ; ") || "none",
-        );
-      }
+      // ---- v18: availability by ranges, transport in two parts (the day owners left with v26)
       if ("ranges" in step) {
         return call(
           step.as, "select public.set_availability_ranges($1, $2, $3::integer[], $4::jsonb, $5)",
@@ -667,7 +663,8 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
           join public.approaches a on a.id = p.approach_id join public.speakers s on s.id = a.speaker_id
          where p.edition_id = $1`, [ed])).rows;
       const approaches = (await db.query(`
-        select a.*, s.name, s.disambiguator from public.approaches a join public.speakers s on s.id = a.speaker_id where a.edition_id = $1`, [ed])).rows;
+        select a.*, to_char(a.follow_up_on, 'YYYY-MM-DD') as fu, a.touched_at <> $2::timestamptz as touched, s.name, s.disambiguator
+          from public.approaches a join public.speakers s on s.id = a.speaker_id where a.edition_id = $1`, [ed, TOUCH_SENTINEL])).rows;
       const speakers = (await db.query(`
         select x.lesson_id, x.role, s.name, s.disambiguator from public.lesson_speakers x join public.speakers s on s.id = x.speaker_id where x.edition_id = $1`, [ed])).rows;
       const pool = (await db.query("select * from public.speakers")).rows;
@@ -695,7 +692,6 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
       const plans = (await db.query("select * from public.memorial_plans where edition_id = $1", [ed])).rows;
       const reviews = (await db.query("select r.*, s.name, s.disambiguator from public.lesson_reviews r left join public.speakers s on s.id = r.speaker_id where r.edition_id = $1", [ed])).rows;
       const purged = (await one("select purged_at from public.editions where id = $1", [ed])).purged_at != null;
-      const owners = (await db.query("select day, member_id, seen_at from public.day_owners where edition_id = $1", [ed])).rows;
       const photos = (await db.query("select p.image, p.uploaded_by, s.name, s.disambiguator from public.speaker_photos p join public.speakers s on s.id = p.speaker_id")).rows;
       const labelOf = (path: string) => Object.entries(files).find(([, f]) => f.path === path)?.[0] ?? path;
       const coverId = settings.reader_cover == null ? null : Number(settings.reader_cover);
@@ -705,7 +701,7 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
           .map((l) => lessonLine(lessonKey(l), l, l.cat ?? "-", member, l.escort_roster_id == null ? "-" : (l.trainee ?? `#${l.escort_roster_id}`)))
           .sort(),
         pitches: pitches.map((p) => `${byId.get(Number(p.lesson_id))}|${speakerLabel(p)}|${p.state}|by=${member(p.proposed_by)}`).sort(),
-        approaches: approaches.map((a) => `${speakerLabel(a)}|owner=${member(a.owner_member_id)}|${a.status}|offer=${member(a.offered_to)}|pub=${a.public_ok === true}|v=${a.version}`).sort(),
+        approaches: approaches.map((a) => approachLine(speakerLabel(a), { ...a, follow_up_on: a.fu }, member(a.owner_member_id), member(a.offered_to), a.touched === true)).sort(),
         speakers: speakers.map((x) => `${byId.get(Number(x.lesson_id))}|${speakerLabel(x)}|${x.role}`).sort(),
         pool: pool.map((s) => poolLine(s, member(s.vetted_by))).sort(),
         contacts: contacts.map((c) => contactsLine(speakerLabel(c), c)).sort(),
@@ -736,7 +732,6 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
         reviews: reviews
           .map((r) => reviewLine(byId.get(Number(r.lesson_id))!, { ...r, speaker: r.speaker_id == null ? "-" : speakerLabel(r), by: member(r.written_by) }))
           .sort(),
-        owners: owners.map((o) => ownerLine(o, member(o.member_id))).sort(),
         photos: photos.map((p) => photoLine(speakerLabel(p), new Uint8Array(p.image as Buffer), member(p.uploaded_by))).sort(),
       };
     },

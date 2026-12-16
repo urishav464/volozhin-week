@@ -1,9 +1,9 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v22 (f9e49f2), v23 (abea5fc) and
-// v24 (eb03132); each new version adds the commit production runs and drops the oldest (CLAUDE.md;
-// v13–v21 were dropped once production ran v25, and their branches below stay as the record of what
-// each run converts) — under both default-privilege regimes the
+// that, from the last three versions' bases read from git history — v23 (abea5fc), v24 (eb03132) and
+// v25 (81b1410, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v22 were dropped once production ran v25 and v26 came, and their branches below stay as the
+// record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
 // in every shape the conversion meets; v14's and v15's per slot) and מכריכה
@@ -35,7 +35,11 @@
 // second run moves nothing again. v25 makes the transports logistics' own, once: the old version's requests (a transport
 // alone — waiting, approved, arranged with a driver or without one, rejected — and a payment beside a transport, rejected
 // or approved and arranged) become «התבקשה» or «סודרה» with no approval of their own, a payment keeps its own, nothing
-// personal is lost, transport_details.arranged moves to the lesson and goes — and the second run changes none of it. And the catalog — every table, column, constraint, index, trigger, policy,
+// personal is lost, transport_details.arranged moves to the lesson and goes — and the second run changes none of it (a v25
+// base holds them already in that shape). v26 drops the day pairs — the old version's owners (seeded on the base, with a
+// line of the log) go with their table and two functions, the log keeps its line — dates each old approach's
+// touched_at by its own last line of the log, leaves «לחזור ב-» and the lessons' asked-at times unset, and keeps what it
+// writes after the first run — a recommendation, an area's owner, a visit, a follow-up date. And the catalog — every table, column, constraint, index, trigger, policy,
 // function body, privilege and the Realtime publication — is exactly a fresh
 // install's, so nothing a fresh database is tested for can differ on the owner's.
 import { execFileSync } from "node:child_process";
@@ -53,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "f9e49f2", version: 22 }, // «צוות לוגיסטיקה»
   { commit: "abea5fc", version: 23 }, // the cohorts' staff, lodging, Saturday night by cohort
-  { commit: "eb03132", version: 24 }, // meals, the caterer, shopping runs — what production runs before v25
+  { commit: "eb03132", version: 24 }, // meals, the caterer, shopping runs
+  { commit: "81b1410", version: 25 }, // transports logistics' own, apart from the payment — what production runs before v26
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -289,8 +293,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       // v19–v23's shopping list: an item, bought, with its quantity — v24 moves it into a run «מוצ״ש» as its own line
       await db.query("insert into public.rota_prep_tasks (edition_id, text, kind, qty, done, sort) values ($1, 'פריט לבדיקה', 'item', '3 (לבדיקה)', true, 7)", [ed]);
     }
-    if (version === 24) {
-      // v24 itself holds that item already moved: the run «מוצ״ש» and its line (the guard refuses an item since)
+    if (version >= 24) {
+      // v24 (and v25) itself holds that item already moved: the run «מוצ״ש» and its line (the guard refuses an item since)
       const run = Number((await db.query("insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'מוצ״ש', -1, 1260) returning id", [ed])).rows[0].id);
       await db.query("insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, bought) values ($1, $2, 'line', 'פריט לבדיקה', '3 (לבדיקה)', true)", [ed, run]);
     }
@@ -298,32 +302,36 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     // a payment and a transport asked together could take, the details with `arranged` as the old column kept it
     moved.edition = Number((await db.query("insert into public.editions (label, kind) values ('מחזור להעברה', 'real') returning id")).rows[0].id);
     const movedRoom = Number((await db.query("insert into public.rooms (edition_id, name, is_default) values ($1, 'בית מדרש', true) returning id", [moved.edition])).rows[0].id);
-    for (const [i, [key, amount, transport, approval, details]] of MOVED.entries()) {
+    for (const [i, [key, amount, transport, approvalBefore, details]] of MOVED.entries()) {
+      // a v25 base holds each request as v25 left it (MOVED_TO), the state on the lesson; an older one as it was
+      const [approval, , arranged, noted] = version >= 25 ? MOVED_TO[key] : [approvalBefore, transport, false, ["approved", "rejected"].includes(approvalBefore)];
       const id = Number((await db.query(
-        `insert into public.lessons (edition_id, state, day, start_min, end_min, room_id, pay_amount, transport, approval, approval_note, approved_at)
-         values ($1, 'closed', $2, $3, $3 + 90, $4, $5, $6, $7, case when $7 in ('approved', 'rejected') then 'הערה לבדיקה' end, case when $7 in ('approved', 'rejected') then now() end)
+        `insert into public.lessons (edition_id, state, day, start_min, end_min, room_id, pay_amount, transport, approval, approval_note, approved_at${version >= 25 ? ", transport_arranged" : ""})
+         values ($1, 'closed', $2, $3, $3 + 90, $4, $5, $6, $7, case when $8 then 'הערה לבדיקה' end, case when $7 in ('approved', 'rejected') then now() end${version >= 25 ? ", $9" : ""})
          returning id`,
-        [moved.edition, i % 5, 510 + 90 * Math.floor(i / 5), movedRoom, amount, transport, approval],
+        [moved.edition, i % 5, 510 + 90 * Math.floor(i / 5), movedRoom, amount, transport, approval, noted, ...(version >= 25 ? [arranged] : [])],
       )).rows[0].id);
       moved[key] = id;
       if (details) {
-        await db.query("insert into public.transport_details (lesson_id, pickup_address, driver_name, driver_phone, arranged) values ($1, 'כתובת לבדיקה', $2, $3, $4)", [
-          id, details.driver ? "נהג/ת לבדיקה" : null, details.driver ? "555 0100 81" : null, details.arranged,
-        ]);
+        await db.query(
+          version >= 25
+            ? "insert into public.transport_details (lesson_id, pickup_address, driver_name, driver_phone) values ($1, 'כתובת לבדיקה', $2, $3)"
+            : "insert into public.transport_details (lesson_id, pickup_address, driver_name, driver_phone, arranged) values ($1, 'כתובת לבדיקה', $2, $3, $4)",
+          [id, details.driver ? "נהג/ת לבדיקה" : null, details.driver ? "555 0100 81" : null, ...(version >= 25 ? [] : [details.arranged])],
+        );
       }
     }
+    // v26: the old version's day pairs — Monday's owner (a line of the log) who has looked at the day; v26 drops them
+    await asAdmin(() => db.query("select public.set_day_owners($1, 1, array[(select id from public.members where email = 'content@example.org')])", [ed]));
+    await db.query("update public.day_owners set seen_at = '2027-02-01T08:00:00Z' where edition_id = $1", [ed]);
     for (const [i, run] of notices.entries()) {
       const heard = (n: { message?: string }) => run.push(n.message ?? "");
       db.on("notice", heard);
       await db.query(SCHEMA);
       db.off("notice", heard);
       if (i === 0) {
-        // what v18 itself writes, between the two runs: Monday's owner, who has looked at the day, and a pickup
-        // time in minutes — the second run (the file on a v18 database) must leave both as they are
-        await asAdmin(async () => {
-          await db.query("select public.set_day_owners($1, 1, array[(select id from public.members where email = 'content@example.org')])", [ed]);
-        });
-        await db.query("update public.day_owners set seen_at = '2027-02-01T08:00:00Z' where edition_id = $1", [ed]);
+        // what v18 itself writes, between the two runs: a pickup time in minutes — the second run must leave it as it is
+        // (v18's day owners: dropped by v26, above)
         await db.query("update public.transport_details set pickup_min = 435");
         // what v19 itself writes, between the two runs: a third speaker claimed, approved for the guests' site, with a
         // photo; «נשלח לדפוס» — the second run must leave every one as it is (v19's item: the old version's data, above)
@@ -351,6 +359,15 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
         const run = Number((await db.query("insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'שני לבדיקה', 1, 600) returning id", [ed])).rows[0].id);
         await db.query("insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty) values ($1, $2, 'line', 'שורה לבדיקה', '1')", [ed, run]);
         await db.query("insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [ed, run, 'פריט תפריט לבדיקה|ק"ג']);
+        // what v26 itself writes, between the two runs: a recommendation suggested to the content member, a logistics member
+        // owning «מכינות ותורנויות», the admin's visit to the logistics home, a follow-up date — the second run keeps each
+        await db.query("insert into public.members (email, display_name, role, edition_id) values ('area.owner@example.org', 'אחראי/ת לבדיקה', 'logistics', $1)", [ed]);
+        await asAdmin(async () => {
+          await db.query("insert into public.speaker_recommendations (edition_id, speaker_id, priority, note, suggested_to) values ($1, $2, 'high', 'נושא לבדיקה', (select id from public.members where email = 'content@example.org'))", [ed, s2]);
+          await db.query("insert into public.logistics_area_owners (edition_id, area, member_id) values ($1, 'rota', (select id from public.members where email = 'area.owner@example.org'))", [ed]);
+          await db.query("insert into public.logistics_visits (edition_id) values ($1)", [ed]);
+          await db.query("select public.set_approach_status(id, version, status, null, '2027-02-10', true) from public.approaches where edition_id = $1 and speaker_id = $2", [ed, s1]);
+        });
       }
     }
     ref = await freshDatabase(fresh, regime);
@@ -363,8 +380,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v25, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25);
+  it("is v26, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -476,11 +493,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     }
   });
 
-  it("adds v18's own: the days' owners (none of the old version's making), a pickup time in minutes (unset on every old row) — and a second run keeps what v18 wrote", async () => {
-    // only the owner set between the two runs — the upgrade itself made none — and their «ראיתי» survived the second run
-    expect((await db.query(
-      "select o.day, m.email, to_char(o.seen_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as seen_at from public.day_owners o join public.members m on m.id = o.member_id",
-    )).rows).toEqual([{ day: 1, email: "content@example.org", seen_at: "2027-02-01T08:00:00Z" }]);
+  it("keeps v18's pickup time in minutes (written between the runs) — and v26 drops its day pairs: the old version's owners go with the table and its two functions, the log keeps its line", async () => {
+    expect((await db.query("select to_regclass('public.day_owners') as t")).rows[0].t).toBeNull();
     expect((await db.query("select detail from public.activity where kind = 'day_owners'")).rows).toHaveLength(1);
     // the old row's words as they were; the minutes written after the first run still there
     expect((await db.query("select t.pickup_address, t.pickup_time, t.driver_name, t.driver_phone, t.pickup_min from public.transport_details t join public.lessons l on l.id = t.lesson_id where l.edition_id = $1", [ed])).rows).toEqual([
@@ -488,10 +502,10 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     ]);
     // the new commands are there, each once — and v25 dropped set_transport_details
     const count = async (fn: string) => (await db.query("select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [fn])).rows[0].n;
-    for (const fn of ["set_day_owners", "mark_day_seen", "set_availability_ranges", "set_transport_request", "set_transport_driver", "set_payment", "set_slot_availability", "decide_payments", "get_transports_for"]) {
+    for (const fn of ["set_availability_ranges", "set_transport_request", "set_transport_driver", "set_payment", "set_slot_availability", "decide_payments", "get_transports_for"]) {
       expect(await count(fn), fn).toBe(1);
     }
-    expect(await count("set_transport_details")).toBe(0);
+    for (const fn of ["set_transport_details", "set_day_owners", "mark_day_seen"]) expect(await count(fn), fn).toBe(0);
   });
 
   it("adds v19's own: the old rows' new columns at their defaults, pptx in the bucket's list — and a second run keeps what v19 wrote", async () => {
@@ -664,7 +678,7 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     expect((await db.query("select conname, pg_get_constraintdef(oid) as c from pg_constraint where conrelid = 'public.members'::regclass and pg_get_constraintdef(oid) like '%role%'")).rows).toEqual([
       { conname: "members_role_check", c: "CHECK ((role = ANY (ARRAY['admin'::text, 'content'::text, 'logistics'::text, 'logistics_staff'::text])))" },
     ]);
-    expect((await db.query("select email, role, active from public.members order by email")).rows).toEqual([
+    expect((await db.query("select email, role, active from public.members where email <> 'area.owner@example.org' order by email")).rows).toEqual([   // v26's own: aside
       { email: "admin@example.org", role: "admin", active: true },
       { email: "content@example.org", role: "content", active: true },
     ]);
@@ -738,8 +752,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       // every word of the old row kept — the address, the driver (a driver left on a requested one too)
       expect(r.pickup_address, key).toBe(details ? "כתובת לבדיקה" : null);
       expect(r.driver_name, key).toBe(details?.driver ? "נהג/ת לבדיקה" : null);
-      // a version per change, once: the second run moved nothing again
-      const changes = (arranged ? 1 : 0) + (amount == null && approvalBefore !== "none" ? 1 : 0);
+      // a version per change, once: the second run moved nothing again (a v25 base: nothing to move at all)
+      const changes = version >= 25 ? 0 : (arranged ? 1 : 0) + (amount == null && approvalBefore !== "none" ? 1 : 0);
       expect(r.version, key).toBe(1 + changes);
     }
     // the column moved and went; the lessons' check holds every row
@@ -761,17 +775,38 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     }
   });
 
+  it("adds v26's own: each old approach touched when its last line of the log says, no follow-up or asked-at time on an old row — and a second run keeps what v26 wrote", async () => {
+    // the old approaches (s1, s2 — claimed on the base): touched_at is the time of their own last line of the log
+    const touched = (await db.query(
+      `select a.speaker_id, a.touched_at = (select max(x.at) from public.activity x where x.entity = 'approaches' and x.entity_id = a.id and x.at <= a.touched_at) as by_log
+         from public.approaches a where a.edition_id = $1 and a.speaker_id = any ($2) order by a.speaker_id`, [ed, [s1, s2]])).rows;
+    expect(touched.map((r) => r.by_log)).toEqual([true, true]);
+    // no follow-up on an old row (s1's is v26's own, below); no asked-at time on an old lesson
+    expect((await db.query("select to_char(follow_up_on, 'YYYY-MM-DD') as f from public.approaches where edition_id = $1 and speaker_id <> $2 order by speaker_id", [ed, s1])).rows.map((r) => r.f)).toEqual([null, null]);
+    expect((await db.query("select count(*)::int as n from public.lessons where transport_asked_at is not null or pay_asked_at is not null")).rows[0].n).toBe(0);
+    // what v26 wrote between the two runs survived the second
+    expect((await db.query("select r.priority, r.note, m.email, r.created_by from public.speaker_recommendations r join public.members m on m.id = r.suggested_to where r.edition_id = $1 and r.speaker_id = $2", [ed, s2])).rows).toEqual([
+      { priority: "high", note: "נושא לבדיקה", email: "content@example.org", created_by: String(adminId) },
+    ]);
+    expect((await db.query("select o.area, m.email from public.logistics_area_owners o join public.members m on m.id = o.member_id where o.edition_id = $1", [ed])).rows).toEqual([{ area: "rota", email: "area.owner@example.org" }]);
+    expect((await db.query("select member_id from public.logistics_visits where edition_id = $1", [ed])).rows).toEqual([{ member_id: String(adminId) }]);
+    expect((await db.query("select to_char(follow_up_on, 'YYYY-MM-DD') as f from public.approaches where edition_id = $1 and speaker_id = $2", [ed, s1])).rows).toEqual([{ f: "2027-02-10" }]);
+  });
+
   it("ends with exactly a fresh install's catalog: tables, constraints, policies, functions, privileges, Realtime", async () => {
     const [a, b] = [await fingerprint(db), await fingerprint(ref)];
     expect(a.length).toBeGreaterThan(500);
     expect(a).toContain("pub slot_availability");
     expect(a).toContain("idx CREATE UNIQUE INDEX kk_leaders_trainee ON public.kk_leaders USING btree (roster_id) WHERE (roster_id IS NOT NULL)");
     expect(a).toContain("con rota_assignments rota_assignments_one_duty UNIQUE (edition_id, day, shift, group_id)");
-    // v18: the days' owners and the pickup time in minutes; the owners are not published
-    expect(a).toContain("con day_owners day_owners_pkey PRIMARY KEY (edition_id, day, member_id)");
+    // v18: the pickup time in minutes; v26: no day owners — and its three tables, none of them published
     expect(a).toContain("con transport_details transport_details_pickup_min_check CHECK (((pickup_min >= 0) AND (pickup_min <= 1830)))");
-    expect(a).toContain("pol public.day_owners day_owners_read PERMISSIVE authenticated SELECT app.can_see_edition(edition_id) ");
-    expect(a).not.toContain("pub day_owners");
+    expect(a.filter((x) => x.includes("day_owners"))).toEqual([]);
+    expect(a).toContain("con speaker_recommendations speaker_recommendations_edition_id_speaker_id_key UNIQUE (edition_id, speaker_id)");
+    expect(a).toContain("con logistics_area_owners logistics_area_owners_pkey PRIMARY KEY (edition_id, area)");
+    expect(a).toContain("con logistics_visits logistics_visits_pkey PRIMARY KEY (edition_id, member_id)");
+    expect(a).toContain("col approaches.touched_at timestamp with time zone NO now() NEVER ");
+    for (const t of ["speaker_recommendations", "logistics_area_owners", "logistics_visits"]) expect(a).not.toContain(`pub ${t}`);
     // v19: the photos' table, read by every member and never published; the old type check replaced, not doubled
     expect(a).toContain("pol public.speaker_photos speaker_photos_read PERMISSIVE authenticated SELECT ( SELECT app.is_member() AS is_member) ");
     expect(a).not.toContain("pub speaker_photos");

@@ -144,7 +144,8 @@ type Command =
   | { as: ActorKey; readContacts: string }
   | { as: ActorKey; setContacts: string; phone?: string | null; email?: string | null; secretary_note?: string | null; notes?: string | null }
   | { as: ActorKey; claim: string }
-  | { as: ActorKey; setStatus: string; status: string; note?: string | null; staleBy?: number }
+  /** v26: `followUp` — «לחזור ב-», a date or null (clears); absent leaves it as it is. */
+  | { as: ActorKey; setStatus: string; status: string; note?: string | null; staleBy?: number; followUp?: string | null }
   | { as: ActorKey; handOver: string; to: ActorKey | null; note?: string | null }
   | { as: ActorKey; answerHandOver: string; accept: boolean; note?: string | null }
   /** set_slot_availability (v14): a row by its start, or «foreign» — a lesson row of another edition. */
@@ -217,7 +218,7 @@ type Command =
   | { as: ActorKey; placePlan: string; at: At | null; staleBy?: number }
   | { as: ActorKey; deletePlan: string }
   | { as: ActorKey; policy: { placement?: string | null; max_minutes?: number | null; warn_adjacent_meal?: boolean | null } }
-  | { as: ActorKey; gridRules: { gender_tolerance: number | null; max_category_per_day: number | null } }
+  | { as: ActorKey; gridRules: { gender_tolerance: number | null; max_category_per_day: number | null; stale_days?: number | null } }
   /** get_transports_for: the transports the caller may see — v25 every one asked, each with its state — by lesson. */
   | { as: ActorKey; readTransports: true }
   // the import of 5786 (v12) — a merge names its pool speaker by label, a lesson its category by name
@@ -240,13 +241,7 @@ type Command =
   | { as: ActorKey; returning: true }
   /** purge_edition_private, with the label typed as given (null: none). */
   | { as: ActorKey; purge: string | null; edition?: string }
-  // v18 (CONTRACT.md «v18 — day owners, availability by ranges, transport in two parts»)
-  /** set_day_owners: the day's owners by actor key («nobody»: an id no member has), or null. */
-  | { as: ActorKey; owners: number; members: (ActorKey | "nobody")[] | null }
-  /** mark_day_seen. */
-  | { as: ActorKey; seen: number }
-  /** load_week's `dayOwners`, as the caller reads them (the order is the answer's own). */
-  | { as: ActorKey; readOwners: true }
+  // v18 (CONTRACT.md «v18 — day owners, availability by ranges, transport in two parts»; the day owners' steps left with v26)
   /** set_availability_ranges — the days, the ranges and the rest as they are (a wrong shape too); answers «marked=N». */
   | { as: ActorKey; ranges: string; days: (number | null)[] | null; list: unknown; rest?: string | null }
   /** set_transport_request / set_transport_driver: the patch as it is (a wrong shape too) — v25: the kind, the arrangement, a cancel. */
@@ -279,11 +274,13 @@ type Command =
  * The kinds of log line a `log` step compares: a speaker's availability, a lesson's transport details, a day's owners;
  * v19 a speaker's photo set or removed, and an approach's public_ok changed (an approaches update whose detail has it).
  */
-export type LogKind = "availability" | "transport" | "day_owners" | "photo" | "public_ok";
+export type LogKind = "availability" | "transport" | "day_owners" | "photo" | "public_ok" | "follow_up";
 
 /** Which LogKind an activity row is, if any (the same filter on both sides). */
 export function logKindOf(r: { entity: string; kind: string; detail: Record<string, unknown> | null }): LogKind | null {
   if (r.entity === "approaches" && r.kind === "update" && r.detail != null && "public_ok" in r.detail) return "public_ok";
+  // v26: «לחזור ב-» written (set_approach_status, with the result or on its own)
+  if (r.entity === "approaches" && r.kind === "update" && r.detail != null && "follow_up_on" in r.detail) return "follow_up";
   return r.kind === "availability" || r.kind === "transport" || r.kind === "day_owners" || r.kind === "photo" ? r.kind : null;
 }
 
@@ -431,8 +428,7 @@ export interface Normal {
   archive: string[];
   /** «איך עבר», by lesson */
   reviews: string[];
-  /** day_owners (v18): the day, the member by key, and whether that owner has looked («seen») */
-  owners: string[];
+
   /** speaker_photos (v19): the speaker by label, the bytes by fixture name (photoName), who uploaded it */
   photos: string[];
 }
@@ -545,6 +541,8 @@ export function lessonLine(
     confirm_sent_at: unknown; confirm_sent_by: unknown; needs_reconfirm: boolean; self_intro: boolean; escort_note: string | null;
     sources_kind: string; print_when: string; sources_note: string | null; presentation_url: string | null; in_reader: boolean; version: number;
     public_note?: string | null;
+    transport_asked_at?: unknown;
+    pay_asked_at?: unknown;
   },
   category: string,
   member: (id: unknown) => string,
@@ -556,7 +554,9 @@ export function lessonLine(
     `pay=${d(l.pay_amount)}`, `tr=${l.transport}`, `ta=${l.transport_arranged}`, `ap=${l.approval}`, `an=${d(l.approval_note)}`, `ab=${member(l.approved_by)}`, `aat=${set(l.approved_at)}`,
     `paid=${set(l.paid_at)}`, `sent=${set(l.confirm_sent_at)}`, `sb=${member(l.confirm_sent_by)}`, `rc=${l.needs_reconfirm}`,
     `es=${trainee}`, `si=${l.self_intro}`, `en=${d(l.escort_note)}`,
-    `sk=${l.sources_kind}`, `pw=${l.print_when}`, `sn=${d(l.sources_note)}`, `url=${d(l.presentation_url)}`, `ir=${l.in_reader}`, `v=${l.version}`,
+    `sk=${l.sources_kind}`, `pw=${l.print_when}`, `sn=${d(l.sources_note)}`, `url=${d(l.presentation_url)}`, `ir=${l.in_reader}`,
+    // v26: whether the handler asked a transport, an amount (the time is the database's clock: its presence is compared)
+    `tra=${set(l.transport_asked_at)}`, `paa=${set(l.pay_asked_at)}`, `v=${l.version}`,
   ].join("|");
 }
 
@@ -586,9 +586,17 @@ export function transportsLine(label: string, t: Parameters<typeof transportLine
 }
 
 /** A day's owner as the state (and a read of the Week) compares it. */
-export function ownerLine(o: { day: number; seen_at: unknown }, member: string): string {
-  return `${o.day}|${member}|seen=${o.seen_at == null ? "-" : "y"}`;
+/**
+ * v26: an approach's line — the owner by key, the status, the offer, the guests' approval, «לחזור ב-» and whether the
+ * step touched it (`t=y`: touched_at moved off the sentinel the drivers set before each step), its version.
+ */
+export function approachLine(label: string, a: { status: string; public_ok?: boolean; follow_up_on?: unknown; version: number }, owner: string, offer: string, touched: boolean): string {
+  const fu = a.follow_up_on == null ? "-" : String(a.follow_up_on).slice(0, 10);
+  return `${label}|owner=${owner}|${a.status}|offer=${offer}|pub=${a.public_ok === true}|fu=${fu}|t=${touched ? "y" : "-"}|v=${a.version}`;
 }
+
+/** v26: what the drivers set every approach's touched_at to before a step (a time no command writes). */
+export const TOUCH_SENTINEL = "2000-01-01T00:00:00.000Z";
 
 /**
  * A log line as a `log` step compares it — who did it by key, never an id: a speaker's availability under their
@@ -606,6 +614,9 @@ export function logLine(
   }
   if (r.kind === "transport") return `transport|${r.entity}|${names.lesson(Number(r.entity_id))}|by=${by}|${stable(detail)}`;
   if (r.kind === "photo") return `photo|${r.entity}|${names.speaker(Number(r.entity_id))}|by=${by}|${stable(detail)}`;
+  if (logKindOf({ ...r, detail }) === "follow_up") {
+    return `follow_up|${names.speaker(Number(detail.speaker))}|by=${by}|${detail.status}|fu=${detail.follow_up_on ?? "-"}${detail.note ? `|note=${detail.note}` : ""}`;
+  }
   if (logKindOf({ ...r, detail }) === "public_ok") {
     const who = (k: string) => (detail[k] === undefined ? {} : { [k]: detail[k] == null ? null : names.member(detail[k]) });
     return `public_ok|${r.entity}|${names.speaker(Number(detail.speaker))}|by=${by}|${stable({ ...detail, speaker: names.speaker(Number(detail.speaker)), ...who("owner"), ...who("offered_to") })}`;
@@ -626,12 +637,13 @@ export function editionLines(settings: {
   memorial?: object | null;
   gender_tolerance?: number | null;
   max_category_per_day?: number | null;
+  stale_days?: number | null;
   reader_sent?: { at: string; by: number | null } | null;
 }, cover = "-", purged = false, member: (id: unknown) => string = (id) => d(id)): string[] {
   return [
     settings.reader_sent ? `sent=${settings.reader_sent.at ? "y" : "-"}|by=${member(settings.reader_sent.by)}` : "sent=-",
     `purged=${purged ? "y" : "-"}`,
-    `rules=${settings.gender_tolerance ?? "-"}/${settings.max_category_per_day ?? "-"}`,
+    `rules=${settings.gender_tolerance ?? "-"}/${settings.max_category_per_day ?? "-"}/${settings.stale_days ?? "-"}`,
     `memorial=${settings.memorial ? stable(settings.memorial) : "-"}`,
     `template=${d(settings.confirm_template)}`,
     `call=${d(settings.call_template)}`,

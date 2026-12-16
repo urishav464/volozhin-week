@@ -2,10 +2,8 @@
 // gets — a global admin, an edition's admin, the content member who handles the
 // speaker, another content member, logistics, the staff of another edition, a
 // practice week's, last year's (archived), an inactive member, a stranger, anon:
-//   * the days' owners — set_day_owners (an admin of the edition; at most two,
-//     each able to handle speakers there; a member who stays keeps their
-//     «ראיתי»), mark_day_seen (an owner, their own row), load_week's dayOwners,
-//     the table read-only under RLS;
+//   * (the days' owners — set_day_owners, mark_day_seen, load_week's dayOwners —
+//     left the database in v26: tests/sql/v26.test.ts says they are gone);
 //   * availability written as time ranges — set_availability_ranges: who, every
 //     refusal, and the rule itself (a «לא» range touching a row wins, a «יכול/ה»
 //     range must cover the row whole, two never add up, the rest, only the days
@@ -188,7 +186,6 @@ describe("the reset's data foundation (v18)", () => {
     await commitAs(ADMIN, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.old, await version(lesson.old)]);
     await db.query("insert into public.transport_details (lesson_id, pickup_address, pickup_min) values ($1, $2, 435)", [lesson.old, ADDRESS]);
     await db.query("insert into public.transport_details (lesson_id, pickup_address, pickup_min) values ($1, $2, 435)", [lesson.practice, ADDRESS]);
-    await commitAs(OLD_ADMIN, "select public.set_day_owners($1, 1, array[$2::bigint])", [edition.old, member[OLD_C]]);
     await db.query("update public.editions set status = 'archived' where id = $1", [edition.old]);
     // the archive: a lesson with what last year's sheet said about its transport — and, by hand, a request left waiting on it
     lesson.archive = Number(await owner(
@@ -204,11 +201,11 @@ describe("the reset's data foundation (v18)", () => {
     if (db) await dropDatabase(db, dbName);
   });
 
-  it("exposes the five RPCs with the contract's parameter names (the ports call them by name)", async () => {
+  it("exposes the three RPCs v26 kept, with the contract's parameter names (the ports call them by name)", async () => {
     const sig = async (fn: string) =>
       (await db.query("select pg_get_function_arguments(p.oid) as a, pg_get_function_result(p.oid) as r from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [fn])).rows;
-    expect(await sig("set_day_owners")).toEqual([{ a: "p_edition bigint, p_day integer, p_members bigint[]", r: "void" }]);
-    expect(await sig("mark_day_seen")).toEqual([{ a: "p_edition bigint, p_day integer", r: "void" }]);
+    expect(await sig("set_day_owners")).toEqual([]); // v26: the day pairs left the database
+    expect(await sig("mark_day_seen")).toEqual([]);
     expect(await sig("set_availability_ranges")).toEqual([{ a: "p_edition bigint, p_speaker bigint, p_days integer[], p_ranges jsonb, p_rest text DEFAULT NULL::text", r: "integer" }]);
     expect(await sig("set_transport_request")).toEqual([{ a: "p_lesson bigint, p_fields jsonb", r: "void" }]);
     expect(await sig("set_transport_driver")).toEqual([{ a: "p_lesson bigint, p_fields jsonb", r: "void" }]);
@@ -217,179 +214,7 @@ describe("the reset's data foundation (v18)", () => {
     expect(await sig("set_slot_availability")).toEqual([{ a: "p_edition bigint, p_speaker bigint, p_day integer, p_row bigint, p_kind text, p_note text DEFAULT NULL::text", r: "void" }]);
     expect(await sig("decide_payments")).toEqual([{ a: "p_lessons bigint[], p_versions integer[], p_decision text, p_note text DEFAULT NULL::text", r: "void" }]);
     expect(await sig("get_transports_for")).toEqual([{ a: "p_edition bigint", r: "jsonb" }]);
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25); // v25 since
-  });
-
-  // ---------------------------------------------------------------- day owners
-
-  describe("the days' owners", () => {
-    const owners = async (run: Run, e = ed) =>
-      (await run("owner", "select day, member_id, seen_at from public.day_owners where edition_id = $1 order by day, member_id", [e])).rows.map((r) => ({ day: r.day, member: Number(r.member_id), seen: r.seen_at }));
-    const logged = async (run: Run) =>
-      (await run("owner", "select actor, edition_id, entity, entity_id, kind, detail from public.activity where kind = 'day_owners' and edition_id = $1 order by id", [ed])).rows.map((r) => ({
-        ...r, actor: Number(r.actor), edition_id: Number(r.edition_id), entity_id: Number(r.entity_id),
-      }));
-    const set = (run: Run, who: string, day: number | null, members: (number | null)[] | null, e = ed) =>
-      code(run(who, "select public.set_day_owners($1, $2, $3::bigint[])", [e, day, members]));
-
-    it("set_day_owners: an admin of the edition — a global one too; content, logistics: forbidden; another edition's staff, a deactivated member, a stranger: not a member; anon: no function at all", async () => {
-      await inTx(async (run) => {
-        expect(await set(run, ED_ADMIN, 1, [member[A], member[B]])).toBe("ok");
-        expect(await set(run, ADMIN, 2, [member[A]])).toBe("ok");
-        for (const who of [A, B, L]) expect(await set(run, who, 1, [member[A]]), who).toBe("forbidden");
-        for (const who of [O_ADMIN, O_C, O_L, P_ADMIN, OLD_ADMIN, INACTIVE, STRANGER]) expect(await set(run, who, 1, [member[A]]), who).toBe("not_member");
-        expect(await set(run, "anon", 1, [member[A]])).toBe("42501");
-        // the first failure wins: who, before what
-        expect(await set(run, A, 9, [member[L]])).toBe("forbidden");
-        expect(await set(run, STRANGER, 9, null)).toBe("not_member");
-        expect(await set(run, ED_ADMIN, 1, [member[A]], 999999)).toBe("not_member"); // an edition that is not there
-        expect(await owners(run)).toEqual([
-          { day: 1, member: member[A], seen: null }, { day: 1, member: member[B], seen: null }, { day: 2, member: member[A], seen: null },
-        ]);
-      });
-    });
-
-    it("refuses a day outside the week, more than two, a repeat, a NULL, and anyone who cannot handle speakers in this edition — `bad_value`, nothing written", async () => {
-      await inTx(async (run) => {
-        for (const day of [null, -1, 5, 7]) expect(await set(run, ED_ADMIN, day, [member[A]]), String(day)).toBe("bad_value");
-        expect(await set(run, ED_ADMIN, 1, [member[A], member[B], member[ED_ADMIN]])).toBe("bad_value"); // three
-        expect(await set(run, ED_ADMIN, 1, [member[A], member[A]])).toBe("bad_value");
-        expect(await set(run, ED_ADMIN, 1, [member[A], null])).toBe("bad_value");
-        expect(await set(run, ED_ADMIN, 1, [null])).toBe("bad_value");
-        for (const who of [L, INACTIVE, O_C, O_ADMIN, OLD_C]) expect(await set(run, ED_ADMIN, 1, [member[who]]), who).toBe("bad_value"); // logistics, deactivated, another edition's
-        expect(await set(run, ED_ADMIN, 1, [999999])).toBe("bad_value"); // nobody
-        expect(await set(run, ED_ADMIN, 1, [member[A], member[L]])).toBe("bad_value"); // one bad name spoils the pair
-        expect(await owners(run)).toEqual([]);
-        expect(await logged(run)).toEqual([]);
-        // content, an admin of the edition and a global admin all can
-        expect(await set(run, ED_ADMIN, 0, [member[B], member[ED_ADMIN]])).toBe("ok");
-        expect(await set(run, ED_ADMIN, 4, [member[ADMIN]])).toBe("ok");
-      });
-    });
-
-    it("replaces a day's owners: who stays keeps their «ראיתי», a new one starts with none, who is not listed goes; a member may own several days; NULL or {} empties the day", async () => {
-      await inTx(async (run) => {
-        expect(await set(run, ED_ADMIN, 1, [member[B], member[A]])).toBe("ok");
-        expect(await set(run, ED_ADMIN, 3, [member[A]])).toBe("ok");
-        await run(A, "select public.mark_day_seen($1, 1)", [ed]);
-        await run(B, "select public.mark_day_seen($1, 1)", [ed]);
-        expect((await owners(run)).map((o) => [o.day, o.member, o.seen != null])).toEqual([[1, member[A], true], [1, member[B], true], [3, member[A], false]]);
-        // A looked a week ago (by hand: inside one transaction every «ראיתי» carries the same now())
-        const seenA = new Date("2027-02-07T05:30:00.000Z");
-        await run("owner", "update public.day_owners set seen_at = $3 where edition_id = $1 and day = 1 and member_id = $2", [ed, member[A], seenA]);
-        // B out, the edition's admin in: A's time is the very same, the newcomer's is empty, B's row is gone
-        expect(await set(run, ED_ADMIN, 1, [member[ED_ADMIN], member[A]])).toBe("ok");
-        const after = await owners(run);
-        expect(after.map((o) => [o.day, o.member])).toEqual([[1, member[ED_ADMIN]], [1, member[A]], [3, member[A]]].sort((x, y) => x[0] - y[0] || x[1] - y[1]));
-        expect((after.find((o) => o.day === 1 && o.member === member[A])?.seen as Date).getTime()).toBe(seenA.getTime());
-        expect(after.find((o) => o.day === 1 && o.member === member[ED_ADMIN])?.seen).toBeNull();
-        expect(after.find((o) => o.day === 3)?.seen).toBeNull(); // Monday's «ראיתי» says nothing of Wednesday
-        // B back: a new row, never the old time — and A's is still a week old
-        expect(await set(run, ED_ADMIN, 1, [member[A], member[B]])).toBe("ok");
-        expect((await owners(run)).find((o) => o.day === 1 && o.member === member[B])?.seen).toBeNull();
-        expect(((await owners(run)).find((o) => o.day === 1 && o.member === member[A])?.seen as Date).getTime()).toBe(seenA.getTime());
-        // emptied both ways; the other day untouched
-        expect(await set(run, ED_ADMIN, 1, null)).toBe("ok");
-        expect((await owners(run)).map((o) => o.day)).toEqual([3]);
-        expect(await set(run, ED_ADMIN, 3, [])).toBe("ok");
-        expect(await owners(run)).toEqual([]);
-      });
-    });
-
-    it("logs one line per change — the day and the member ids, ascending — under the edition; the same pair again writes and logs nothing", async () => {
-      await inTx(async (run) => {
-        const [lo, hi] = [member[A], member[B]].sort((x, y) => x - y);
-        expect(await set(run, ED_ADMIN, 1, [hi, lo])).toBe("ok");
-        expect(await set(run, ED_ADMIN, 1, [lo, hi])).toBe("ok"); // the same pair, the other way round
-        expect(await set(run, ADMIN, 1, [hi, lo])).toBe("ok");
-        expect(await set(run, ADMIN, 2, null)).toBe("ok"); // an empty day emptied
-        expect(await set(run, ADMIN, 1, [lo])).toBe("ok");
-        expect(await set(run, ADMIN, 1, [])).toBe("ok");
-        expect(await logged(run)).toEqual([
-          { actor: member[ED_ADMIN], edition_id: ed, entity: "editions", entity_id: ed, kind: "day_owners", detail: { day: 1, members: [lo, hi] } },
-          { actor: member[ADMIN], edition_id: ed, entity: "editions", entity_id: ed, kind: "day_owners", detail: { day: 1, members: [lo] } },
-          { actor: member[ADMIN], edition_id: ed, entity: "editions", entity_id: ed, kind: "day_owners", detail: { day: 1, members: [] } },
-        ]);
-      });
-    });
-
-    it("mark_day_seen: one of that day's owners, their own row only; anyone else of the edition `forbidden`; never logged", async () => {
-      await inTx(async (run) => {
-        const seen = (run: Run, who: string, day: number | null, e = ed) => code(run(who, "select public.mark_day_seen($1, $2)", [e, day]));
-        expect(await set(run, ED_ADMIN, 1, [member[A], member[ED_ADMIN]])).toBe("ok");
-        expect(await set(run, ED_ADMIN, 2, [member[B]])).toBe("ok");
-        const events = Number(await val(run, "owner", "select count(*) from public.activity"));
-        expect(await seen(run, A, 1)).toBe("ok");
-        expect((await owners(run)).map((o) => [o.day, o.member, o.seen != null])).toEqual(
-          [[1, member[ED_ADMIN], false], [1, member[A], true], [2, member[B], false]].sort((x, y) => (x[0] as number) - (y[0] as number) || (x[1] as number) - (y[1] as number)),
-        );
-        expect(await seen(run, ED_ADMIN, 1)).toBe("ok"); // an admin who is an owner
-        // not this day's owner: another trainee, the handler on another day, logistics, a global admin who owns nothing
-        expect(await seen(run, B, 1)).toBe("forbidden");
-        expect(await seen(run, A, 2)).toBe("forbidden");
-        for (const who of [L, ADMIN]) expect(await seen(run, who, 1), who).toBe("forbidden");
-        expect(await seen(run, ED_ADMIN, 3)).toBe("forbidden"); // a day with no owners
-        for (const who of [O_ADMIN, O_C, O_L, INACTIVE, STRANGER]) expect(await seen(run, who, 1), who).toBe("not_member");
-        expect(await seen(run, "anon", 1)).toBe("42501");
-        for (const day of [null, -1, 5]) expect(await seen(run, A, day), String(day)).toBe("bad_value");
-        expect(await seen(run, STRANGER, 9)).toBe("not_member"); // who, before what
-        expect(Number(await val(run, "owner", "select count(*) from public.activity"))).toBe(events);
-        // a second look moves the time on, the row is still one
-        const first = (await owners(run)).find((o) => o.member === member[A])?.seen as Date;
-        await run("owner", "update public.day_owners set seen_at = seen_at - interval '1 hour' where member_id = $1", [member[A]]);
-        expect(await seen(run, A, 1)).toBe("ok");
-        expect(((await owners(run)).find((o) => o.member === member[A])?.seen as Date).getTime()).toBe(first.getTime()); // now() is the transaction's
-      });
-    });
-
-    it("load_week gives the edition's whole team the owners — day, member, when they last looked — in order; the table is read-only, and another edition's member reads none", async () => {
-      await inTx(async (run) => {
-        expect(await set(run, ED_ADMIN, 3, [member[B]])).toBe("ok");
-        expect(await set(run, ED_ADMIN, 1, [member[B], member[A]])).toBe("ok");
-        await run("owner", "update public.day_owners set seen_at = '2027-02-10T06:05:04.321Z' where edition_id = $1 and day = 1 and member_id = $2", [ed, member[A]]);
-        const expected = [
-          { day: 1, member_id: member[A], seen_at: "2027-02-10T06:05:04.321Z" },
-          { day: 1, member_id: member[B], seen_at: null },
-          { day: 3, member_id: member[B], seen_at: null },
-        ].sort((x, y) => x.day - y.day || x.member_id - y.member_id);
-        for (const who of [ADMIN, ED_ADMIN, A, B, L]) {
-          const w = (await val(run, who, "select public.load_week($1)", [ed])) as { dayOwners: unknown[] };
-          expect(w.dayOwners, who).toEqual(expected);
-          expect((await run(who, "select day from public.day_owners where edition_id = $1", [ed])).rows, who).toHaveLength(3);
-        }
-        for (const who of [O_ADMIN, O_C, O_L, INACTIVE, STRANGER]) {
-          expect(await val(run, who, "select public.load_week($1)", [ed]), who).toBeNull();
-          expect((await run(who, "select day from public.day_owners where edition_id = $1", [ed])).rows, who).toEqual([]);
-        }
-        // an edition with no owners: an empty list, never a missing key
-        expect(((await val(run, O_C, "select public.load_week($1)", [edition.other])) as { dayOwners: unknown[] }).dayOwners).toEqual([]);
-        // every write is a function's
-        for (const who of [ADMIN, ED_ADMIN, A, L]) {
-          expect(await sqlstate(run(who, "insert into public.day_owners (edition_id, day, member_id) values ($1, 0, $2)", [ed, member[A]])), who).toBe("42501");
-          expect(await sqlstate(run(who, "update public.day_owners set seen_at = now()")), who).toBe("42501");
-          expect(await sqlstate(run(who, "delete from public.day_owners")), who).toBe("42501");
-        }
-        expect(await sqlstate(run("anon", "select * from public.day_owners"))).toBe("42501");
-        expect(await sqlstate(run("anon", "select public.load_week($1)", [ed]))).toBe("42501");
-      });
-    });
-
-    it("an archived edition: its admin still sets owners and an owner still marks; a deleted member's rows go with them; a new edition starts with none", async () => {
-      await inTx(async (run) => {
-        expect(await set(run, OLD_ADMIN, 2, [member[OLD_C], member[OLD_ADMIN]], edition.old)).toBe("ok");
-        for (const who of [OLD_C, OLD_L]) expect(await set(run, who, 2, [member[OLD_C]], edition.old), who).toBe("forbidden");
-        expect(await code(run(OLD_C, "select public.mark_day_seen($1, 1)", [edition.old]))).toBe("ok");
-        expect(await code(run(OLD_L, "select public.mark_day_seen($1, 1)", [edition.old]))).toBe("forbidden");
-        // a member who did nothing else is deleted by the edition's admin: their days are no one's
-        const fresh = Number(await val(run, "owner", "insert into public.members (email, display_name, role, edition_id) values ('new.trainee@example.org', 'חניך/ה לדוגמה', 'content', $1) returning id", [ed]));
-        expect(await set(run, ED_ADMIN, 4, [fresh, member[A]])).toBe("ok");
-        expect(await code(run(ED_ADMIN, "delete from public.members where id = $1", [fresh]))).toBe("ok");
-        expect((await owners(run)).map((o) => [o.day, o.member])).toEqual([[4, member[A]]]);
-        // next year's edition carries no owners over
-        const next = Number(await val(run, ADMIN, "select public.start_edition('תשפ\"ח', null)"));
-        expect(await owners(run, next)).toEqual([]);
-      });
-    });
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26); // v26 since
   });
 
   // ---------------------------------------------------------------- availability by ranges
@@ -1147,17 +972,6 @@ describe("the reset's data foundation (v18)", () => {
       }
     }
 
-    it("two admins set one day's owners: the second waits and replaces the first's pair — a day never ends with both", async () => {
-      const got = await oneAfterTheOther(
-        [ED_ADMIN, "select public.set_day_owners($1, 3, $2::bigint[])", [ed, [member[A], member[B]]]],
-        [ADMIN, "select public.set_day_owners($1, 3, $2::bigint[])", [ed, [member[ED_ADMIN], member[ADMIN]]]],
-      );
-      expect(got).toBe("ok");
-      const rows = (await db.query("select member_id from public.day_owners where edition_id = $1 and day = 3 order by member_id", [ed])).rows.map((r) => Number(r.member_id));
-      expect(rows).toEqual([member[ED_ADMIN], member[ADMIN]].sort((x, y) => x - y));
-      await commitAs(ED_ADMIN, "select public.set_day_owners($1, 3, null)", [ed]);
-    });
-
     it("two members write one speaker's ranges for one day: the second waits, and the day is the second's alone — never a mix, never PostgreSQL's unique-violation", async () => {
       const got = await oneAfterTheOther(
         [A, "select public.set_availability_ranges($1, $2, array[2], null, 'can')", [ed, sp.av]],
@@ -1183,24 +997,18 @@ describe("the reset's data foundation (v18)", () => {
 
   // ---------------------------------------------------------------- the file, run again
 
-  it("running schema.sql again on a v18 database changes nothing and loses nothing: owners and their «ראיתי», marks, pickups and their minutes, the log", async () => {
-    await commitAs(ED_ADMIN, "select public.set_day_owners($1, 1, $2::bigint[])", [ed, [member[A], member[B]]]);
-    await commitAs(A, "select public.mark_day_seen($1, 1)", [ed]);
+  it("running schema.sql again on a v18 database changes nothing and loses nothing: marks, pickups and their minutes, the log (v26: no day owners)", async () => {
     await commitAs(B, "select public.set_availability_ranges($1, $2, array[1, 4], $3::jsonb, 'can')", [ed, sp.av, JSON.stringify([{ day: 1, start: 600, end: 700, kind: "cannot" }])]);
     await commitAs(A, "select public.set_payment($1, $2, 200)", [lesson.t, await version(lesson.t)]);
     await commitAs(S, "select public.decide_payments(array[$1::bigint], array[$2::integer], 'approved')", [lesson.t, await version(lesson.t)]);
     await commitAs(L, "select public.set_transport_driver($1, $2::jsonb)", [lesson.t, JSON.stringify({ driver_name: DRIVER, driver_phone: PHONE, arranged: true })]);
     const snapshot = async () => ({
-      owners: (await db.query("select edition_id, day, member_id, seen_at from public.day_owners order by 1, 2, 3")).rows,
       slots: (await db.query("select id, edition_id, speaker_id, day, row_id, kind, note, updated_by, updated_at from public.slot_availability order by id")).rows,
       transport: (await db.query("select * from public.transport_details order by lesson_id")).rows,
       lessons: (await db.query("select id, approval, approved_by, approved_at, transport, transport_arranged, version from public.lessons order by id")).rows,
       log: (await db.query("select id, actor, edition_id, entity, entity_id, kind, detail from public.activity order by id")).rows,
     });
     const before = await snapshot();
-    expect(before.owners.filter((o) => Number(o.edition_id) === ed).map((o) => [o.day, Number(o.member_id), o.seen_at != null])).toEqual(
-      [[1, member[A], true], [1, member[B], false]].sort((x, y) => (x[1] as number) - (y[1] as number)),
-    );
     expect(before.slots).toHaveLength(12 + 7);
     expect(before.transport.find((t) => Number(t.lesson_id) === lesson.t)).toEqual({
       lesson_id: String(lesson.t), pickup_address: ADDRESS, pickup_time: "07:15", driver_name: DRIVER, driver_phone: PHONE, pickup_min: 435,
@@ -1208,12 +1016,10 @@ describe("the reset's data foundation (v18)", () => {
     await db.query(SCHEMA);
     await db.query(SCHEMA);
     expect(await snapshot()).toEqual(before);
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25); // v25 since
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26); // v26 since
     // and it all still answers as before
     await inTx(async (run) => {
-      expect(((await val(run, B, "select public.load_week($1)", [ed])) as { dayOwners: unknown[] }).dayOwners).toHaveLength(2);
-      expect(await code(run(A, "select public.mark_day_seen($1, 1)", [ed]))).toBe("ok");
-      expect(await code(run("anon", "select public.mark_day_seen($1, 1)", [ed]))).toBe("42501");
+      expect(((await val(run, B, "select public.load_week($1)", [ed])) as { slotAvailability: unknown[] }).slotAvailability.length).toBeGreaterThan(0);
     });
   });
 });

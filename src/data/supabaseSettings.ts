@@ -5,7 +5,7 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Category, DutyPhrase, Room, TeamMember } from "../domain/types";
 import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember, cleanTraineeName } from "../settings/validate";
-import { CommandError } from "./commands";
+import { CommandError, type GridRules } from "./commands";
 import {
   type EditionPatch, type EscortedLesson, type MemberPatch, type MemberRow, type NewEdition, type NewMember, type PurgeReport, type RosterEntry, type SettingsPort, type StartPreview, resort,
 } from "./settings";
@@ -253,6 +253,12 @@ export class SupabaseSettings implements SettingsPort {
 
   async setCallTemplate(editionId: number, body: string | null): Promise<void> {
     await this.rpc("set_call_template", { p_edition: editionId, p_body: body });
+  }
+
+  async setGridRules(editionId: number, rules: GridRules): Promise<void> {
+    await this.rpc("set_grid_rules", {
+      p_edition: editionId, p_gender_tolerance: rules.gender_tolerance, p_max_category_per_day: rules.max_category_per_day, p_stale_days: rules.stale_days,
+    });
   }
 }
 

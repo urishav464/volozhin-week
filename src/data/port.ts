@@ -6,6 +6,7 @@ import type { KnowledgePort } from "./knowledge";
 import type { LinksPort } from "./links";
 import type { MemorialPort } from "./memorial";
 import type { OutputsPort } from "./outputs";
+import type { LogisticsHomePort, RecommendationsPort } from "./recommendations";
 import type { ReviewsPort } from "./reviews";
 import type { RotaPort } from "./rota";
 import type { SettingsPort } from "./settings";
@@ -69,4 +70,8 @@ export interface DataPort {
   readonly reviews: ReviewsPort;
   /** «תורנויות» (v16): cohorts, groups, duties, assignments, staff shifts, preparations, the heads' phones (src/data/rota.ts). */
   readonly rota: RotaPort;
+  /** v26: the staff's recommendations for an edition — direct writes by its admins (src/data/recommendations.ts). */
+  readonly recommendations: RecommendationsPort;
+  /** v26: the logistics home's area owners and my last visit to it (src/data/recommendations.ts). */
+  readonly logisticsHome: LogisticsHomePort;
 }

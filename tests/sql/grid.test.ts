@@ -115,8 +115,10 @@ describe("the grid's tables and functions", () => {
     await as(db, "authenticated", google(B), async (q) => {
       const w = (await q("select public.load_week($1) as w", [ed])).rows[0].w;
       // v18: the days' owners
-      expect(Object.keys(w).sort()).toEqual(["approaches", "categories", "dayOwners", "edition", "escortTicks", "fallen", "lessonSpeakers", "lessons", "memorialPlans", "pitches", "rooms", "roster", "rows", "slotAvailability", "sourceFiles", "speakers", "team"]);
-      expect(w.dayOwners).toEqual([]);
+      // v26: no dayOwners (the day pairs left the database); the staff's recommendations and the logistics areas' owners
+      expect(Object.keys(w).sort()).toEqual(["approaches", "areaOwners", "categories", "edition", "escortTicks", "fallen", "lessonSpeakers", "lessons", "memorialPlans", "pitches", "recommendations", "rooms", "roster", "rows", "slotAvailability", "sourceFiles", "speakers", "team"]);
+      expect(w.recommendations).toEqual([]);
+      expect(w.areaOwners).toEqual([]);
       expect(w.rows).toHaveLength(21);
       expect(w.lessons).toHaveLength(1);
       expect(JSON.stringify(w)).not.toContain("synthetic-phone");

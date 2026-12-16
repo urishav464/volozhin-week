@@ -1,8 +1,7 @@
 // A day at a glance (v13) — what the day header opens: its women and men (closed,
 // in process, still open) against the tolerance (what it is short of: the closed alone, phase 2), its topics in time order (the axis)
 // and what it has none of yet, its warnings, and every hour of it, folded. An edition
-// admin also sets the grid's two rules here (set_grid_rules); unset, each is «הצעה».
-import { useState } from "react";
+// admin also sets the grid's two rules here (set_grid_rules; v26 «תקוע»'s days beside them — RulesForm); unset, each is «הצעה».
 import { memorialCard } from "../domain/memorial";
 import { displayName } from "../domain/names";
 import { DAY_NAMES, type Day, dateOf, fmt, fmtRange, hebrewDate, overlaps, shortDate } from "../domain/time";
@@ -10,12 +9,13 @@ import type { GridRow, Lesson } from "../domain/types";
 import type { GridRules } from "../data/commands";
 import { DEFAULT_GENDER_TOLERANCE, unbalanced } from "../rules/balance";
 import { DEFAULT_MAX_CATEGORY_PER_DAY } from "../rules/warnings";
-import { Button, Fold, INPUT } from "../screens/settings/kit";
+import { Fold } from "../screens/settings/kit";
 import { GenderDot, NO_TOPIC_COLOR } from "./bits";
 import { needText } from "./DayHeader";
 import { rowActive } from "./layout";
 import { type GridModel, lessonsOfDay, pitchSpeaker } from "./model";
 import { Meta, Section, Sheet, WarningList } from "./Panels";
+import { RulesForm } from "./RulesForm";
 import { TopicAxis } from "./TopicAxis";
 
 const n = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
@@ -156,7 +156,7 @@ export function DayPanel({ model, day, isAdmin, onLesson, onCell, onRules, onClo
           title="כללי הרשת"
           hint={`הפרש עד ${tolerance}${suggested(settings.gender_tolerance != null)} · עד ${max} מאותו נושא${suggested(settings.max_category_per_day != null)}`}
         >
-          <Rules key={`${settings.gender_tolerance ?? ""}:${settings.max_category_per_day ?? ""}`} model={model} onRules={onRules} />
+          <RulesForm key={`${settings.gender_tolerance ?? ""}:${settings.max_category_per_day ?? ""}:${settings.stale_days ?? ""}`} settings={settings} onRules={onRules} />
         </Fold>
       )}
     </Sheet>
@@ -226,45 +226,3 @@ function HourLine({ model, lesson: l, onOpen }: { model: GridModel; lesson: Less
   );
 }
 
-/** The grid's rules, an edition admin's (inside the «כללי הרשת» fold): empty = the «הצעה» default. */
-function Rules({ model, onRules }: { model: GridModel; onRules: (rules: GridRules) => Promise<boolean> }) {
-  const s = model.week.edition.settings;
-  const [tol, setTol] = useState(s.gender_tolerance == null ? "" : String(s.gender_tolerance));
-  const [max, setMax] = useState(s.max_category_per_day == null ? "" : String(s.max_category_per_day));
-  const [busy, setBusy] = useState(false);
-  const num = (v: string) => (v.trim() === "" ? null : Number(v));
-  const ok = (v: string, lo: number, hi: number) => v.trim() === "" || (Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi);
-  const valid = ok(tol, 0, 5) && ok(max, 1, 10);
-  return (
-    <>
-      <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] text-ink-soft">הפרש מותר ביום בין מרצות למרצים</span>
-          <input type="number" inputMode="numeric" min={0} max={5} value={tol} placeholder={`${DEFAULT_GENDER_TOLERANCE} (הצעה)`} onChange={(e) => setTol(e.target.value)} className={INPUT} />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] text-ink-soft">לכל היותר מאותו נושא ביום</span>
-          <input type="number" inputMode="numeric" min={1} max={10} value={max} placeholder={`${DEFAULT_MAX_CATEGORY_PER_DAY} (הצעה)`} onChange={(e) => setMax(e.target.value)} className={INPUT} />
-        </label>
-      </div>
-      <div className="mt-3 flex items-center gap-3">
-        <Button
-          busy={busy}
-          disabled={!valid}
-          onClick={async () => {
-            setBusy(true);
-            await onRules({ gender_tolerance: num(tol), max_category_per_day: num(max) });
-            setBusy(false);
-          }}
-        >
-          שמירה
-        </Button>
-        {/* the ranges matter only when a value is out of them («שמירה» is off then) */}
-        <p className="text-[13px] text-ink-soft">
-          ריק = הצעה.
-          {!valid && <span className="font-semibold text-bad"> הפרש 0–5, נושאים 1–10.</span>}
-        </p>
-      </div>
-    </>
-  );
-}

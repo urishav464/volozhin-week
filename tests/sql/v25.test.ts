@@ -575,8 +575,8 @@ describe("v25 — the transports are logistics' own; the approval is the payment
   // ------------------------------------------------------------------ the catalog
 
   describe("the catalog", () => {
-    it("is v25; set_payment is the amount alone; set_transport_details is gone; transport_details has no arranged; lessons.transport_arranged needs a transport", async () => {
-      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(25);
+    it("is v25 or later (v26 now); set_payment is the amount alone; set_transport_details is gone; transport_details has no arranged; lessons.transport_arranged needs a transport", async () => {
+      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26);
       const sigs = async (name: string) =>
         (await db.query("select pg_get_function_identity_arguments(p.oid) as a from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [name])).rows.map((r) => r.a);
       expect(await sigs("set_payment")).toEqual(["p_lesson bigint, p_version integer, p_pay_amount numeric"]);

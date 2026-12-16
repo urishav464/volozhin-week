@@ -37,21 +37,23 @@ describe("demo settings", () => {
     expect((await s.members(1)).some((m) => m.id === fresh.id)).toBe(false);
   });
 
-  it("owning a day is no history: a deleted member's days lose them (day_owners … on delete cascade); a new edition starts with no owners", async () => {
+  it("v26: owning an area is no history — a deleted member's area loses them (on delete cascade), a recommendation suggested to them is suggested to nobody (on delete set null); a new edition starts with neither", async () => {
     const port = new DemoPort();
     const s = port.settings;
-    const fresh = await s.addMember({ email: "fresh@example.org", display_name: "חדש/ה", gender: null, role: "content", edition_id: 1 });
-    await port.commands(1).setDayOwners(3, [fresh.id, 2]);
-    await port.commands(1).setDayOwners(4, [fresh.id]);
-    expect((await port.loadWeek(1)).dayOwners.map((o) => [o.day, o.member_id])).toEqual([[3, 2], [3, fresh.id], [4, fresh.id]]);
+    const fresh = await s.addMember({ email: "fresh@example.org", display_name: "חדש/ה", gender: null, role: "logistics", edition_id: 1 });
+    const trainee = await s.addMember({ email: "fresh.trainee@example.org", display_name: "חניך/ה חדש/ה", gender: null, role: "content", edition_id: 1 });
+    const team = (await port.loadWeek(1)).team;
+    await port.logisticsHome.setAreaOwner(1, "rota", fresh.id, team);
+    await port.recommendations.set(1, 14, { priority: "high", note: null, suggested_to: trainee.id }, team);
+    expect((await port.loadWeek(1)).areaOwners).toEqual([{ area: "rota", member_id: fresh.id }]);
     expect(await code(s.deleteMember(fresh.id))).toBe("ok");
-    expect((await port.loadWeek(1)).dayOwners).toEqual([{ day: 3, member_id: 2, seen_at: null }]);
-    // a member who left the team (not deleted) keeps the row; they just cannot be given another day
-    await s.updateMember(2, { active: false });
-    expect((await port.loadWeek(1)).dayOwners).toEqual([{ day: 3, member_id: 2, seen_at: null }]);
-    expect(await code(port.commands(1).setDayOwners(1, [2]))).toBe("bad_value");
+    expect(await code(s.deleteMember(trainee.id))).toBe("ok");
+    const after = await port.loadWeek(1);
+    expect(after.areaOwners).toEqual([]);
+    expect(after.recommendations.find((r) => r.speaker_id === 14)?.suggested_to).toBeNull();
     const next = await s.startEdition({ label: "מחזור לדוגמה", start_date: null, first_day_from: null });
-    expect((await port.loadWeek(next)).dayOwners).toEqual([]);
+    const w = await port.loadWeek(next);
+    expect([w.recommendations, w.areaOwners]).toEqual([[], []]);
   });
 
   it("never lets an admin lock themselves out, and sets their own name everywhere", async () => {
