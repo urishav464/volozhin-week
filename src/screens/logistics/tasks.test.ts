@@ -1,9 +1,8 @@
-// The logistics home's tasks (the reset, phase 4; the logistics areas): every task in each of its states — done, open,
-// empty, unknown (or the states it has), the words exact; a read that failed turns only its own tasks «לא נטען»; the
-// transports while the viewer may not decide here «לא זמין במחזור הזה»; the five areas always there, every page of each
-// in the tree's order, each task under the page that does it; the week's line.
+// The logistics home's tasks (the reset, phase 4; the logistics areas; שלב ו): every task in each of its states — done,
+// open, empty, unknown (or the states it has), the words exact; a read that failed turns only its own tasks «לא נטען»;
+// the requests and transports outside a real live edition «לא זמין במחזור הזה»; every task once, in the stages' order,
+// each linking to a page of the tree; each task's units (progress) and what is left (left); the week's line.
 import { describe, expect, it } from "vitest";
-import type { LessonTransport } from "../../data/commands";
 import type { KkData, KkGroup } from "../../data/kk";
 import {
   EMPTY_ROTA, type RotaAssignment, type RotaCohort, type RotaData, type RotaDuty, type RotaGroup, type RotaPrepTask, type RotaPresence, type RotaStaffShift, type ShiftIndex,
@@ -12,7 +11,7 @@ import type { Day } from "../../domain/time";
 import type { SourceFile, Week } from "../../domain/types";
 import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../../testing/week";
 import { LOGISTICS_PAGES, logisticsPath } from "./areas";
-import { logisticsTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, TASK_STATE_LABEL, type TasksInput, weekLine } from "./tasks";
+import { homeLine, homeTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, TASK_STATE_LABEL, type TasksInput, weekLine } from "./tasks";
 
 const NOW = "2027-01-24T10:00:00Z"; // three weeks before the week (Sunday 14.2.2027)
 
@@ -45,10 +44,6 @@ const kkGroup = (id: number, title: string | null): KkGroup => ({ id, title, aut
 const kkOf = (groups: KkGroup[], orders: KkData["orders"] = [], signups: KkData["signups"] = [], leaders: KkData["leaders"] = []): KkData => ({ groups, leaders, signups, orders });
 const signup = (id: number, group_id: number, roster_id: number): KkData["signups"][number] => ({ id, group_id, roster_id, via: "link", created_at: "2027-01-20T10:00:00Z" });
 
-const transport = (lesson_id: number, arranged: boolean): LessonTransport => ({
-  lesson_id, pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged, state: arranged ? "arranged" : "requested", pickup_min: null,
-});
-
 let fileSeq = 1;
 function addFile(w: Week, lessonId: number, speakerId: number, extra: Partial<SourceFile> = {}): SourceFile {
   const f: SourceFile = {
@@ -60,78 +55,52 @@ function addFile(w: Week, lessonId: number, speakerId: number, extra: Partial<So
 }
 
 function input(patch: Partial<TasksInput> = {}): TasksInput {
-  return { week: emptyWeek(), rota: EMPTY_ROTA, kk: kkOf([]), transports: [], seesTransports: true, ...patch };
+  return { week: emptyWeek(), rota: EMPTY_ROTA, kk: kkOf([]), seesTransports: true, ...patch };
 }
 
 function tasksOf(i: TasksInput, now = NOW): Map<TaskKey, Task> {
-  return new Map(logisticsTasks(i, now).areas.flatMap((a) => a.pages.flatMap((p) => p.tasks.map((t) => [t.key, t] as const))));
+  return new Map(homeTasks(i, now).map((t) => [t.key, t] as const));
 }
 const one = (key: TaskKey, i: TasksInput, now = NOW) => tasksOf(i, now).get(key)!;
 const stateLine = (t: Task) => [t.state, t.line];
+/** שלב ו: a task's units done of all, and what its card counts as left. */
+const counts = (t: Task) => [t.progress?.done ?? null, t.progress?.of ?? null, t.left];
 
-describe("the five areas", () => {
-  it("always all five, every page of each in the tree's order, each task under the page that does it — whatever was read", () => {
-    for (const i of [input(), input({ rota: null, kk: null, transports: null }), input({ seesTransports: false, transports: null })]) {
-      const { areas } = logisticsTasks(i, NOW);
-      expect(areas.map((a) => [a.key, a.title])).toEqual([
-        ["speakers", "מרצים"],
-        ["rota", "מכינות ותורנויות"],
-        ["staff", "צוות"],
-        ["trainees", "חניכים"],
-        ["prints", "הדפסות"],
-      ]);
-      // every page of the tree, once, with its own address; a page with no task is still there
-      expect(areas.flatMap((a) => a.pages.map((p) => p.key))).toEqual(LOGISTICS_PAGES);
-      for (const p of areas.flatMap((a) => a.pages)) expect(p.to, p.key).toBe(logisticsPath(p.key));
-      expect(areas.map((a) => a.pages.map((p) => [p.label, p.tasks.map((t) => [t.key, t.title])]))).toEqual([
-        [
-          ["בקשות", [["requests", "בקשות שממתינות"]]],
-          ["הסעות", [["drivers", "הסעות"]]], // v25: every transport asked, «סודרה» or not
-          ["תשלומים", [["payments", "תשלומים"]]],
-        ],
-        [
-          ["מכינות", [["presence", "נוכחות המכינות"]]],
-          ["קבוצות", []],
-          ["תורנויות", []],
-          ["לוח השיבוץ", [["assign", "שיבוץ התורנויות"]]],
-          ["מוצ״ש", [["prep", "מוצ״ש"]]],
-          ["אוכל וקניות", [["shopping", "יציאות קניות"], ["catering", "קייטרינג"]]], // v24
-        ],
-        [["משמרות הצוות", []]],
-        [
-          ["מלווים", [["escorts", "מלווים"]]],
-          ["מכריכה לכריכה", [["signups", "ההרשמה"], ["books", "ספרים"]]],
-        ],
-        [
-          ["הדפסות", [["prints", "הדפסות"]]],
-          ["מקראה", [["reader", "המקראה לדפוס"]]],
-        ],
-      ]);
-      // each task links to its exact page — one that exists in the tree
-      for (const a of areas) for (const p of a.pages) for (const t of p.tasks) {
+/** The home's tasks, in the stages' order (dashboard.ts STAGES), each its page. */
+const ORDER: [TaskKey, string, string][] = [
+  ["presence", "נוכחות המכינות", "rota/cohorts"],
+  ["assign", "שיבוץ התורנויות", "rota/board"],
+  ["staff", "משמרות הצוות", "staff/shifts"], // שלב ו
+  ["escorts", "מלווים", "trainees/escorts"],
+  ["signups", "ההרשמה", "trainees/kk"],
+  ["books", "ספרים", "trainees/kk"],
+  ["requests", "בקשות שממתינות", "speakers/requests"],
+  ["drivers", "הסעות", "speakers/transports"], // v25: every transport asked, «סודרה» or not
+  ["payments", "תשלומים", "speakers/payments"],
+  ["shopping", "יציאות קניות", "rota/food"], // v24
+  ["prints", "הדפסות", "prints/day"],
+  ["reader", "המקראה לדפוס", "prints/reader"],
+  ["prep", "מוצ״ש", "rota/prep"],
+  ["catering", "קייטרינג", "rota/food"], // v24
+];
+
+describe("the home's tasks", () => {
+  it("every task once, in the stages' order, each linking to its page of the tree — whatever was read", () => {
+    for (const i of [input(), input({ rota: null, kk: null }), input({ seesTransports: false })]) {
+      const tasks = homeTasks(i, NOW);
+      expect(tasks.map((t) => [t.key, t.title, t.page])).toEqual(ORDER);
+      for (const t of tasks) {
         expect(LOGISTICS_PAGES, t.key).toContain(t.page);
-        expect([t.page, t.to], t.key).toEqual([p.key, p.to]);
+        expect(t.to, t.key).toBe(logisticsPath(t.page));
       }
     }
   });
 
   it("an edition with nothing yet: every task «empty» — no transport asked is not a false «done»", () => {
-    const states = [...tasksOf(input()).values()].map((t) => [t.key, t.state]);
-    expect(states).toEqual([
-      ["requests", "empty"],
-      ["drivers", "empty"],
-      ["payments", "empty"],
-      ["presence", "empty"],
-      ["assign", "empty"],
-      ["prep", "empty"],
-      ["shopping", "empty"],
-      ["catering", "empty"], // before the week: nothing sent yet
-      ["escorts", "empty"],
-      ["signups", "empty"],
-      ["books", "empty"],
-      ["prints", "empty"],
-      ["reader", "empty"],
-    ]);
+    const tasks = homeTasks(input(), NOW);
+    expect(tasks.map((t) => [t.key, t.state])).toEqual(ORDER.map(([k]) => [k, "empty"])); // the caterer before the week: nothing sent yet
+    // nothing to count: no units, nothing left — never a 0 or a 100 by default
+    for (const t of tasks) expect(counts(t), t.key).toEqual([null, null, null]);
   });
 
   it("the chips' words", () => {
@@ -141,8 +110,11 @@ describe("the five areas", () => {
 
 describe("the week's line (daysToWeek, Israel's calendar days)", () => {
   it("in words", () => {
-    expect([null, -3, -1, 0, 1, 2, 3, 21].map(weekLine)).toEqual([
+    expect([null, -9, -5, -4, -3, -1, 0, 1, 2, 3, 21].map(weekLine)).toEqual([
       "תאריך השבוע עוד לא נקבע",
+      "השבוע הסתיים", // שלב ו: after its five days
+      "השבוע הסתיים",
+      "השבוע כבר התחיל", // Thursday
       "השבוע כבר התחיל",
       "השבוע כבר התחיל",
       "היום",
@@ -157,7 +129,7 @@ describe("the week's line (daysToWeek, Israel's calendar days)", () => {
     const line = (start: string | null, now: string) => {
       const w = emptyWeek();
       w.edition.start_date = start;
-      return logisticsTasks(input({ week: w }), now).line;
+      return homeLine(w, now);
     };
     expect(line(null, NOW)).toBe("תאריך השבוע עוד לא נקבע");
     expect(line("2027-02-14", NOW)).toBe("בעוד 21 ימים");
@@ -165,14 +137,16 @@ describe("the week's line (daysToWeek, Israel's calendar days)", () => {
     expect(line("2027-02-14", "2027-02-12T22:00:00Z")).toBe("מחר"); // Saturday 00:00 in Israel
     expect(line("2027-02-14", "2027-02-13T22:30:00Z")).toBe("היום");
     expect(line("2027-02-14", "2027-02-16T08:00:00Z")).toBe("השבוע כבר התחיל");
+    expect(line("2027-02-14", "2027-02-18T20:00:00Z")).toBe("השבוע כבר התחיל"); // Thursday 22:00
+    expect(line("2027-02-14", "2027-02-19T08:00:00Z")).toBe("השבוע הסתיים"); // Friday
   });
 });
 
 describe("a read that failed (null) turns only its own tasks «לא נטען»", () => {
-  it("the rota: «נוכחות המכינות», «שיבוץ התורנויות», «מוצ״ש» and (v24) «יציאות קניות» and «קייטרינג» — nothing else", () => {
+  it("the rota: «נוכחות המכינות», «שיבוץ התורנויות», (שלב ו) «משמרות הצוות», (v24) «יציאות קניות», «מוצ״ש» and «קייטרינג» — nothing else", () => {
     const t = tasksOf(input({ rota: null }));
-    for (const k of ["presence", "assign", "prep", "shopping", "catering"] as const) expect(stateLine(t.get(k)!)).toEqual(["unknown", NOT_LOADED]);
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "prep", "shopping", "catering"]);
+    for (const k of ["presence", "assign", "staff", "shopping", "prep", "catering"] as const) expect(stateLine(t.get(k)!)).toEqual(["unknown", NOT_LOADED]);
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "staff", "shopping", "prep", "catering"]);
     expect(NOT_LOADED).toBe("לא נטען");
   });
 
@@ -183,30 +157,23 @@ describe("a read that failed (null) turns only its own tasks «לא נטען»",
     expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["signups", "books"]);
   });
 
-  it("the transports read: none of the tasks waits on it (v25: «הסעות» counts from the Week — the read only adds the pickups' times)", () => {
-    const t = tasksOf(input({ transports: null }));
-    expect(stateLine(t.get("drivers")!)).toEqual(["empty", "עוד לא התבקשו הסעות"]);
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual([]);
-  });
-
-  it("all three at once: the Week's own tasks still say what stands", () => {
-    const t = tasksOf(input({ rota: null, kk: null, transports: null }));
-    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "prep", "shopping", "catering", "signups", "books"]);
+  it("both at once: the Week's own tasks still say what stands (שלב ו: no transports read at all — «הסעות» is the Week's)", () => {
+    const t = tasksOf(input({ rota: null, kk: null }));
+    expect([...t.values()].filter((x) => x.state === "unknown").map((x) => x.key)).toEqual(["presence", "assign", "staff", "signups", "books", "shopping", "prep", "catering"]);
     expect(["requests", "drivers", "prints", "payments", "reader", "escorts"].map((k) => t.get(k as TaskKey)!.state)).toEqual(["empty", "empty", "empty", "empty", "empty", "empty"]);
   });
 });
 
-describe("a viewer the transports read answers nothing here (seesTransports false: a practice or demo week, an archive)", () => {
-  it("«בקשות שממתינות» and «הסעות» are «לא זמין במחזור הזה» — whatever the read says (get_transports_for answers [] there)", () => {
+describe("a viewer whose edition's transports are not followed here (seesTransports false: a practice or demo week, an archive)", () => {
+  it("«בקשות שממתינות» and «הסעות» are «לא זמין במחזור הזה» — whatever the Week says", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 300, transport: "one_way" }), s);
     closeWith(w, addLesson(w, 1, 510, 600, { transport: "one_way" }), s);
-    for (const transports of [[], null]) {
-      const t = tasksOf(input({ week: w, transports, seesTransports: false }));
-      expect(stateLine(t.get("requests")!)).toEqual(["unknown", NOT_HERE]);
-      expect(stateLine(t.get("drivers")!)).toEqual(["unknown", NOT_HERE]);
-    }
+    const t = tasksOf(input({ week: w, seesTransports: false }));
+    expect(stateLine(t.get("requests")!)).toEqual(["unknown", NOT_HERE]);
+    expect(stateLine(t.get("drivers")!)).toEqual(["unknown", NOT_HERE]);
+    expect(counts(t.get("drivers")!)).toEqual([null, null, null]);
     expect(NOT_HERE).toBe("לא זמין במחזור הזה");
     // the payments come from the Week: still counted
     expect(one("payments", input({ week: w, seesTransports: false })).state).toBe("empty"); // none approved
@@ -463,23 +430,17 @@ describe("«הסעות» (v25: logistics' own — no approval before it)", () =>
     expect(stateLine(one("drivers", input({ week: w })))).toEqual(["empty", "עוד לא התבקשו הסעות"]);
   });
 
-  it("open: asked and not «סודרה» (the lesson's, in the Week) — singular and plural; how many have no pickup time from the read; done: all arranged", () => {
+  it("open: asked and not «סודרה» (the lesson's, in the Week) — singular and plural; done: all arranged. שלב ו: from the Week alone (no pickup time: the board's)", () => {
     const { w, a, b, c, d } = withTransports();
     a.transport_arranged = true;
-    const timed = { ...transport(b.id, false), pickup_time: "07:15", pickup_min: 435 };
-    // a row missing from the read has no pickup time
-    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true)] })))).toEqual(["open", "3 הסעות עוד לא סודרו · 3 בלי שעת איסוף"]);
-    expect(stateLine(one("drivers", input({ week: w, transports: [transport(a.id, true), timed] })))).toEqual(["open", "3 הסעות עוד לא סודרו · 2 בלי שעת איסוף"]);
-    // the read failed: the count stands without it
-    expect(stateLine(one("drivers", input({ week: w, transports: null })))).toEqual(["open", "3 הסעות עוד לא סודרו"]);
+    expect(stateLine(one("drivers", input({ week: w })))).toEqual(["open", "3 הסעות עוד לא סודרו"]);
+    expect(counts(one("drivers", input({ week: w })))).toEqual([1, 4, 3]); // arranged of asked; left: not arranged
     b.transport_arranged = true;
     c.transport_arranged = true;
-    expect(stateLine(one("drivers", input({ week: w, transports: [] })))).toEqual(["open", "הסעה אחת עוד לא סודרה · אחת בלי שעת איסוף"]);
+    expect(stateLine(one("drivers", input({ week: w })))).toEqual(["open", "הסעה אחת עוד לא סודרה"]);
     d.transport_arranged = true;
-    expect(stateLine(one("drivers", input({ week: w, transports: [] })))).toEqual(["done", "כל ההסעות סודרו"]);
-    // the read's own `arranged` does not decide it: the lesson's does
-    d.transport_arranged = false;
-    expect(one("drivers", input({ week: w, transports: [transport(d.id, true)] })).state).toBe("open");
+    expect(stateLine(one("drivers", input({ week: w })))).toEqual(["done", "כל ההסעות סודרו"]);
+    expect(counts(one("drivers", input({ week: w })))).toEqual([4, 4, 0]);
   });
 });
 
@@ -690,7 +651,7 @@ describe("«ההרשמה» to מכריכה לכריכה (kkStatus)", () => {
 });
 
 describe("one week with every task done", () => {
-  it("thirteen «done»s — on the week's Monday (v24: today's caterer's meal sent, the run's list bought)", () => {
+  it("every task «done» — on the week's Monday (v24: today's caterer's meal sent, the run's list bought)", () => {
     const w = emptyWeek();
     w.edition.kind = "real";
     w.edition.settings = { reader_sent: { at: "2027-02-10T10:00:00.000Z", by: 5 } };
@@ -703,21 +664,102 @@ describe("one week with every task done", () => {
     rota.prep = [prep(1, true)];
     rota.meals = [...rota.meals, { id: 2, edition_id: 1, day: 1, start_min: 795, kind: null, base_n: null, catering_sent_at: "2027-02-15T08:05:00.000Z" }];
     const kk = kkOf([kkGroup(1, "ספר לדוגמה")], [{ group_id: 1, copies: 3, ordered_at: "2027-02-01T10:00:00Z" }], [signup(1, 1, escort.id)]);
-    const t = tasksOf({ week: w, rota, kk, transports: [transport(l.id, true)], seesTransports: true }, "2027-02-15T09:00:00Z");
-    expect([...t.values()].map((x) => [x.key, x.state])).toEqual([
-      ["requests", "done"],
-      ["drivers", "done"],
-      ["payments", "done"],
-      ["presence", "done"],
-      ["assign", "done"],
-      ["prep", "done"],
-      ["shopping", "done"],
-      ["catering", "done"],
-      ["escorts", "done"],
-      ["signups", "done"],
-      ["books", "done"],
-      ["prints", "done"],
-      ["reader", "done"],
-    ]);
+    const t = tasksOf({ week: w, rota, kk, seesTransports: true }, "2027-02-15T09:00:00Z");
+    expect([...t.values()].map((x) => [x.key, x.state])).toEqual(ORDER.map(([k]) => [k, "done"])); // fourteen (שלב ו: the staff's shifts too)
+    // done is all of its units, nothing left
+    for (const x of t.values()) {
+      expect(x.progress!.done, x.key).toBe(x.progress!.of);
+      expect(x.left, x.key).toBe(0);
+    }
+  });
+});
+
+describe("שלב ו «משמרות הצוות»: every shift of the week with someone of the staff on in it", () => {
+  // the test week: Sunday from 08:30 (three shifts), Monday–Wednesday three each, Thursday to 19:00 (no night) — fourteen
+  it("unknown while the rota is not read; empty with no staff shift yet", () => {
+    expect(stateLine(one("staff", input({ rota: null })))).toEqual(["unknown", NOT_LOADED]);
+    expect(stateLine(one("staff", input()))).toEqual(["empty", "עוד אין משמרות צוות"]);
+  });
+
+  it("open: the shifts nobody of the staff is on in — singular and plural; done: someone in each", () => {
+    const sunday = { ...EMPTY_ROTA, staff: leads().filter((x) => x.day === 0) };
+    expect(stateLine(one("staff", input({ rota: sunday })))).toEqual(["open", "11 משמרות בלי צוות"]);
+    expect(counts(one("staff", input({ rota: sunday })))).toEqual([3, 14, 11]);
+    const allButThursdayEvening = { ...EMPTY_ROTA, staff: [...leads().filter((x) => x.day < 4), { ...leads()[4], end_min: 870 }] };
+    expect(stateLine(one("staff", input({ rota: allButThursdayEvening })))).toEqual(["open", "משמרת אחת בלי צוות"]);
+    expect(stateLine(one("staff", input({ rota: { ...EMPTY_ROTA, staff: leads() } })))).toEqual(["done", "בכל המשמרות יש צוות"]);
+    expect(counts(one("staff", input({ rota: { ...EMPTY_ROTA, staff: leads() } })))).toEqual([14, 14, 0]);
+  });
+});
+
+describe("שלב ו: each task's units (progress) and what its card counts as left", () => {
+  it("«נוכחות המכינות»: a cohort is a unit, done with nothing missing", () => {
+    const rota = { ...readyRota(), cohorts: [cohort(1, "א", { trainees: 10, ...DIETS }), cohort(2, "ב", { ...DIETS })], presence: [at(1, 0, 1), at(2, 0, 1)] };
+    expect(counts(one("presence", input({ rota })))).toEqual([1, 2, 1]);
+    expect(counts(one("presence", input({ rota: readyRota() })))).toEqual([1, 1, 0]);
+  });
+
+  it("«שיבוץ התורנויות»: every shift, group and duty a unit; its card counts the shifts short of groups", () => {
+    expect(stateLine(one("assign", input({ rota: readyRota() })))).toEqual(["done", "כל המשמרות שובצו"]);
+    expect(counts(one("assign", input({ rota: readyRota() })))).toEqual([16, 16, 0]); // 14 shifts + 1 group + 1 duty
+    // a duty that needs a group every morning, none placed: five mornings short; a group with no head
+    const short = { ...readyRota(), duties: [duty(1, { need_morning: 1 })], groups: [group(11, 1, { head_name: null })] };
+    expect(stateLine(one("assign", input({ rota: short })))).toEqual(["open", "קבוצה אחת בלי ראש/ת קבוצה · חסרות קבוצות ב-5 משמרות"]);
+    expect(counts(one("assign", input({ rota: short })))).toEqual([10, 16, 5]);
+    // a hand-made assignment on a duty its cohort does not help in: a unit never done
+    const byHand = { ...readyRota(), duties: [duty(1), duty(2)], assignments: [assign(1, 1, 0, 2, 11)] };
+    // (a duty that needs no group then: the shift has one too many — that shift is not done either)
+    expect(stateLine(one("assign", input({ rota: byHand })))).toEqual(["open", "יותר מדי קבוצות במשמרת אחת · שיבוץ אחד בתורנות שהמכינה לא עוזרת בה"]);
+    expect(counts(one("assign", input({ rota: byHand })))).toEqual([16, 18, 0]);
+  });
+
+  it("the requests, the books, the prints, the payments, the escorts, the sign-up: one unit each", () => {
+    const w = emptyWeek();
+    w.edition.kind = "real";
+    const s = addSpeaker(w, "f");
+    const t = addTrainee(w);
+    closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 300 }), s);
+    closeWith(w, addLesson(w, 1, 510, 600, { approval: "approved", pay_amount: 200, escort_roster_id: t.id }), s);
+    closeWith(w, addLesson(w, 2, 510, 600, { approval: "approved", pay_amount: 200, paid_at: "2027-02-01T10:00:00Z", print_when: "same_day" }), s);
+    expect(counts(one("requests", input({ week: w })))).toEqual([2, 3, 1]); // decided of asked
+    expect(counts(one("payments", input({ week: w })))).toEqual([1, 2, 1]); // paid of approved
+    expect(counts(one("escorts", input({ week: w })))).toEqual([1, 3, 2]); // with an escort of those that need one
+    expect(counts(one("prints", input({ week: w })))).toEqual([0, 1, 1]); // with files of those printed
+    const kk = kkOf([kkGroup(1, "ספר לדוגמה"), kkGroup(2, "ספר לדוגמה ב")], [{ group_id: 1, copies: 3, ordered_at: "2027-01-01T10:00:00Z" }], [signup(1, 1, t.id)]);
+    expect(counts(one("books", input({ week: w, kk })))).toEqual([1, 2, 1]);
+    addTrainee(w);
+    expect(counts(one("signups", input({ week: w, kk: { ...kk, groups: [{ ...kk.groups[0], open: true, capacity: 5 }] } })))).toEqual([1, 2, 1]);
+  });
+
+  it("«המקראה לדפוס» is one unit (sent, nothing since); «מוצ״ש» its tasks", () => {
+    const w = emptyWeek();
+    const s = addSpeaker(w, "f");
+    const l = closeWith(w, addLesson(w, 0, 510, 600, { in_reader: true, sources_kind: "sheet" }), s);
+    addFile(w, l.id, s.id);
+    expect(counts(one("reader", input({ week: w })))).toEqual([0, 1, 1]);
+    w.edition.settings = { reader_sent: { at: "2027-02-10T10:00:00.000Z", by: 5 } };
+    expect(counts(one("reader", input({ week: w })))).toEqual([1, 1, 0]);
+    expect(counts(one("prep", input({ rota: { ...EMPTY_ROTA, prep: [prep(1, true), prep(2, false), prep(3, false)] } })))).toEqual([1, 3, 2]);
+  });
+
+  it("v24 «יציאות קניות»: every line a unit (a computed one done when bought and known), every cooked meal before the first run one never done; its card counts the lines not bought", () => {
+    expect(counts(one("shopping", input({ rota: foodRota() })))).toEqual([0, 1, 1]);
+    expect(counts(one("shopping", input({ rota: foodRota({ shopExtras: [mark(1, 1, "פריט לדוגמה|"), line(2, 1, false)] }) })))).toEqual([1, 2, 1]);
+    const tbd = foodRota({
+      meals: [],
+      mealItems: [{ id: 1, edition_id: 1, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 1, unit: null, diet: null, sort: 1 }],
+      shopRuns: [{ id: 1, edition_id: 1, name: "שני", day: 1, time_min: 600 }],
+    });
+    expect(counts(one("shopping", input({ rota: tbd })))).toEqual([0, 4, 1]); // the TBD line and three meals before the run
+    expect(counts(one("shopping", input({ rota: foodRota({ mealItems: [] }) })))).toEqual([0, 1, 0]); // runs with nothing on them yet
+    expect(counts(one("shopping", input({ rota: foodRota({ shopExtras: [mark(1, 1, "פריט לדוגמה|"), line(2, 1, true)] }) })))).toEqual([2, 2, 0]);
+  });
+
+  it("v24 «קייטרינג»: today's caterer's meals, each sent a unit; nothing to count before or after the week", () => {
+    const MONDAY = "2027-02-15T09:00:00Z";
+    expect(counts(one("catering", input({ rota: foodRota() }), MONDAY))).toEqual([0, 1, 1]);
+    const sent = foodRota({ meals: [{ id: 2, edition_id: 1, day: 1, start_min: 795, kind: null, base_n: null, catering_sent_at: "2027-02-15T08:05:00.000Z" }] });
+    expect(counts(one("catering", input({ rota: sent }), MONDAY))).toEqual([1, 1, 0]);
+    expect(counts(one("catering", input({ rota: foodRota() })))).toEqual([null, null, null]);
   });
 });

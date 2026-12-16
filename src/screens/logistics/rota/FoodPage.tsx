@@ -34,7 +34,7 @@ import { toXlsx, XLSX_MIME } from "../../../exports/xlsx";
 import { errorMessage } from "../../../errors";
 import { Badge, Button, CHOICE, CHOICE_OFF, CHOICE_ON, Confirm, Fold, INPUT, useFocusBack } from "../../settings/kit";
 import { LINK_BUTTON } from "../../stages/parts";
-import { CARD, formRefusal, intOrNull, Part, Problem, type RotaCtx } from "./parts";
+import { CARD, formRefusal, intOrNull, Part, Problem, type RotaCtx, Shown, useCopy } from "./parts";
 
 type Plan = MealPlan<MealCount>;
 
@@ -60,37 +60,6 @@ export function FoodPage({ ctx }: { ctx: RotaCtx }) {
       <Catering ctx={ctx} meals={sh.meals} />
       <Runs ctx={ctx} runs={sh.runs} before={sh.before} />
       <Meals ctx={ctx} meals={sh.meals} />
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ copying a text
-
-/** «העתקה»: the text to the clipboard — and when that fails (an old browser, a permission), shown to copy by hand. */
-function useCopy(notify: RotaCtx["notify"]) {
-  const [shown, setShown] = useState<string | null>(null);
-  const copy = async (text: string, done: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setShown(null);
-      notify("ok", done);
-    } catch {
-      setShown(text);
-      notify("error", "לא הצלחנו להעתיק. הטקסט מוצג למטה: אפשר להעתיק אותו משם.");
-    }
-  };
-  return { shown, copy };
-}
-
-function Shown({ text, label }: { text: string | null; label: string }) {
-  const id = useId();
-  if (text == null) return null;
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block text-sm font-bold text-ink">
-        {label}
-      </label>
-      <textarea id={id} readOnly value={text} rows={Math.min(12, text.split("\n").length + 1)} onFocus={(ev) => ev.target.select()} className={`${INPUT} py-2`} />
     </div>
   );
 }

@@ -1,17 +1,19 @@
-// The logistics home's tasks (the reset, phase 4; the logistics areas: `/logistics` with no page — LogisticsHome.tsx) —
-// pure, from the loaded Week and the three reads the home makes once each: the rota (public.load_rota), מכריכה לכריכה
-// (public.load_kk) and the transports (public.get_transports_for — asked only by whom it answers the edition's
-// transports, maySeeTransports: outside a real live edition it answers [] by rule, which says nothing of who has a driver). Above them how far the week is
-// (weekLine(daysToWeek)); then one card per area of the tree (areas.ts), always all five, each listing ALL its pages —
-// a page's tasks under it, a page with none just its link — with no date thresholds. A task is
+// The logistics home's tasks (the reset, phase 4; the logistics areas; שלב ו — the home as a dashboard,
+// LogisticsHome.tsx and the pure dashboard.ts) — pure, from the loaded Week and the two reads the home makes once each:
+// the rota (public.load_rota) and מכריכה לכריכה (public.load_kk). No personal-data read (שלב ו): the transports' state
+// is the lesson's own (v25 `transport_arranged`, in the Week), and the requests and the transports are counted only for
+// whom they are the edition's to follow (maySeeTransports — a real live edition), without reading get_transports_for.
+// A task is
 //   done     what it asks is there («כל הספרים הוזמנו»);
 //   open     something is left, said in numbers («2 ספרים עוד לא הוזמנו»);
 //   empty    nothing to do yet — no cohorts, no books, no transport asked: never a false «done»;
-//   unknown  its read failed («לא נטען»), or the requests and transports for a viewer the read answers none here («לא זמין במחזור הזה»).
+//   unknown  its read failed («לא נטען»), or the requests and transports outside a real live edition («לא זמין במחזור הזה»).
 // A failed read turns only its own tasks unknown. Each task links to the page that does it. Every count is one of the
 // rules the pages themselves use (rotaWarnings, pendingPayments, printRows, paymentRows, boardCounts, the reader's
-// manifest, escortable, kkStatus, v24 shoppingOf) — nothing here decides anything of its own.
-import type { LessonTransport } from "../../data/commands";
+// manifest, escortable, kkStatus, v24 shoppingOf, staffOfShift) — nothing here decides anything of its own. שלב ו: each
+// open or done task also says how much of it is done in its own units (`progress` — the stages' percentages,
+// dashboard.ts) and how many are left in the unit its area card's big number counts (`left`); DECISIONS «שלב ו» has
+// the units task by task.
 import type { KkData } from "../../data/kk";
 import { type RotaData, staffKnown } from "../../data/rota";
 import { escortable } from "../../domain/escorts";
@@ -19,18 +21,19 @@ import { daysToWeek, israelMoment } from "../../domain/israelTime";
 import { kkStatus } from "../../domain/kk";
 import { kkWindowState } from "../../domain/kkWindow";
 import { pendingPayments } from "../../domain/mine";
-import { byCohortOrder, canDrive, cohortHelps, presenceMarked } from "../../domain/rota";
+import { byCohortOrder, canDrive, cohortHelps, presenceMarked, rotaSlots } from "../../domain/rota";
 import { rotaWarnings } from "../../domain/rotaWarnings";
 import type { Week } from "../../domain/types";
 import { paymentRows, printRows } from "../../exports/logistics";
-import { prepCounts, shoppingOf } from "../../exports/rota";
+import { prepCounts, shoppingOf, staffOfShift } from "../../exports/rota";
 import { todayColumn } from "../../offline/view";
 import { filesAfterSent, readerManifest, readerRows } from "../../reader/model";
-import { LOGISTICS_AREAS, type LogisticsArea, logisticsPath, type PageKey } from "./areas";
-import { boardCounts, boardPickupMin, onBoard } from "./lanes";
+import { logisticsPath, type PageKey } from "./areas";
+import { boardCounts } from "./lanes";
 
 export type TaskState = "done" | "open" | "empty" | "unknown";
-export type TaskKey = "requests" | "drivers" | "payments" | "presence" | "assign" | "prep" | "shopping" | "catering" | "escorts" | "signups" | "books" | "prints" | "reader";
+export type TaskKey =
+  | "requests" | "drivers" | "payments" | "presence" | "assign" | "staff" | "prep" | "shopping" | "catering" | "escorts" | "signups" | "books" | "prints" | "reader";
 
 export interface Task {
   key: TaskKey;
@@ -43,21 +46,13 @@ export interface Task {
   page: PageKey;
   /** That page's address. */
   to: string;
-}
-
-/** A page of an area on the home: its name — the link — and its tasks (none: the link alone). */
-export interface HomePage {
-  key: PageKey;
-  label: string;
-  to: string;
-  tasks: Task[];
-}
-
-/** An area's card on the home: every page of the area, in the tree's order. */
-export interface HomeArea {
-  key: LogisticsArea;
-  title: string;
-  pages: HomePage[];
+  /**
+   * שלב ו: how much of it is done, in its own units (an open task's `done` is always below its `of`; a done task's may
+   * be 0 of 0 — nothing was needed). null while it is empty or unknown: nothing to count.
+   */
+  progress: { done: number; of: number } | null;
+  /** שלב ו: how many are left, in the unit its area card's big number counts (null: nothing to count). */
+  left: number | null;
 }
 
 export interface TasksInput {
@@ -66,11 +61,10 @@ export interface TasksInput {
   rota: RotaData | null;
   /** public.load_kk; null: the read failed. */
   kk: KkData | null;
-  /** public.get_transports_for; null: the read failed (or was not made: `seesTransports` false). */
-  transports: readonly LessonTransport[] | null;
   /**
-   * maySeeTransports(actor, edition) — the read answers this viewer the edition's transports (the staff of a real live
-   * edition; v22: whether or not they decide the requests — mayDecide), and it was asked.
+   * maySeeTransports(actor, edition): the edition's requests and transports are this viewer's to follow here (the staff
+   * of a real live edition; v22: whether or not they decide the requests — mayDecide). שלב ו: nothing is read for it —
+   * the Week says each transport's state.
    */
   seesTransports: boolean;
 }
@@ -83,9 +77,13 @@ export const NOT_LOADED = "לא נטען";
 /** The transports outside a real live edition (or for a viewer the read answers none there): nothing, by rule. */
 export const NOT_HERE = "לא זמין במחזור הזה";
 
-/** «בעוד 21 ימים» · «בעוד יומיים» · «מחר» · «היום» · «השבוע כבר התחיל» · «תאריך השבוע עוד לא נקבע» (daysToWeek's answer). */
+/**
+ * «בעוד 21 ימים» · «בעוד יומיים» · «מחר» · «היום» · «השבוע כבר התחיל» · «השבוע הסתיים» (שלב ו: after its five days) ·
+ * «תאריך השבוע עוד לא נקבע» (daysToWeek's answer).
+ */
 export function weekLine(days: number | null): string {
   if (days == null) return "תאריך השבוע עוד לא נקבע";
+  if (days < -4) return "השבוע הסתיים";
   if (days < 0) return "השבוע כבר התחיל";
   if (days === 0) return "היום";
   if (days === 1) return "מחר";
@@ -100,7 +98,16 @@ const count = (n: number, one: string, many: (n: number) => string) => (n === 1 
 const dmy = (iso: string): string => israelMoment(iso).split(" ")[0];
 
 type Base = Pick<Task, "key" | "title" | "page">;
-const task = (base: Base, state: TaskState, line: string): Task => ({ ...base, state, line, to: logisticsPath(base.page) });
+/** What a task counts (its done of its units, and — when it is not all of what is not done — what its card counts as left). */
+type Counted = { done: number; of: number; left?: number };
+const task = (base: Base, state: TaskState, line: string, counted?: Counted): Task => {
+  const known = counted != null && (state === "open" || state === "done");
+  return {
+    ...base, state, line, to: logisticsPath(base.page),
+    progress: known ? { done: counted.done, of: counted.of } : null,
+    left: known ? (counted.left ?? counted.of - counted.done) : null,
+  };
+};
 
 /**
  * «נוכחות המכינות»: the cohorts entered, each marked on campus somewhere (rotaWarnings' presence_unknown) and (v20) with
@@ -124,22 +131,28 @@ function presenceTask(rota: RotaData | null): Task {
     const s = staffKnown(c);
     return s.staff == null || s.staff_diet_veg == null || s.staff_diet_gf == null || s.staff_diet_both == null;
   });
+  // שלב ו: a cohort is one unit, done when nothing of it is missing
+  const missing = new Set([...unmarked, ...uncounted, ...undieted, ...unstaffed].map((c) => c.id));
+  const counted = { done: cohorts.length - missing.size, of: cohorts.length };
   const open = [
     ...(unmarked.length > 0 ? [`לא סומן מתי בקמפוס: ${unmarked.map((c) => c.name).join(", ")}`] : []),
     ...(uncounted.length > 0 ? [`לא הוזן כמה חניכים: ${uncounted.map((c) => c.name).join(", ")}`] : []),
     ...(undieted.length > 0 ? [`לא הוזנה תזונה: ${undieted.map((c) => c.name).join(", ")}`] : []),
     ...(unstaffed.length > 0 ? [`לא הוזן צוות המכינה: ${unstaffed.map((c) => c.name).join(", ")}`] : []),
   ];
-  if (open.length > 0) return task(base, "open", open.join(" · "));
+  if (open.length > 0) return task(base, "open", open.join(" · "), counted);
   const n = count(cohorts.length, "מכינה אחת", (k) => `${k} מכינות`);
   const trainees = cohorts.reduce((sum, c) => sum + (c.trainees ?? 0), 0);
-  return task(base, "done", `${n} · ${trainees} חניכים · עוזרות בתורנויות: ${cohorts.filter((c) => cohortHelps(rota, c.id)).length} · יכולות להסיע: ${cohorts.filter(canDrive).length}`);
+  return task(base, "done", `${n} · ${trainees} חניכים · עוזרות בתורנויות: ${cohorts.filter((c) => cohortHelps(rota, c.id)).length} · יכולות להסיע: ${cohorts.filter(canDrive).length}`, counted);
 }
 
 /**
  * «שיבוץ התורנויות»: what the board warns about that someone has to fill in — groups without a size or a head, duties
  * without a target, shifts short of groups or with too many, and hand-made assignments on a duty the group's cohort
- * does not help in (v20: the `not_eligible` warning's rule). None of these: every shift is placed.
+ * does not help in (v20: the `not_eligible` warning's rule). None of these: every shift is placed. שלב ו — its units: every
+ * shift of the week (done unless short of groups or with too many), every group (done with a size and a head), every
+ * duty (done with its targets), and each hand-made assignment on a duty its cohort does not help in (never done); its
+ * card counts the shifts short of groups.
  */
 function assignTask(rota: RotaData | null, week: Week): Task {
   const base: Base = { key: "assign", title: "שיבוץ התורנויות", page: "rota/board" };
@@ -156,6 +169,15 @@ function assignTask(rota: RotaData | null, week: Week): Task {
   const under = shifts("under");
   const over = shifts("over");
   const byHand = of("not_eligible").length; // one warning per assignment
+  const slots = rotaSlots(week.edition).length;
+  const badShifts = new Set(warnings.filter((w) => w.kind === "under" || w.kind === "over").map((w) => `${w.day}:${w.shift}`)).size;
+  const headlessIds = new Set(of("no_head").flatMap((w) => w.groupIds));
+  const badGroups = rota.groups.filter((g) => g.size == null || headlessIds.has(g.id)).length;
+  const counted = {
+    done: Math.max(0, slots - badShifts) + (rota.groups.length - badGroups) + (rota.duties.length - noTarget),
+    of: slots + rota.groups.length + rota.duties.length + byHand,
+    left: under,
+  };
   const parts = [
     sizeless && count(sizeless, "קבוצה אחת בלי גודל", (n) => `${n} קבוצות בלי גודל`),
     headless && count(headless, "קבוצה אחת בלי ראש/ת קבוצה", (n) => `${n} קבוצות בלי ראש/ת קבוצה`),
@@ -164,7 +186,7 @@ function assignTask(rota: RotaData | null, week: Week): Task {
     over && count(over, "יותר מדי קבוצות במשמרת אחת", (n) => `יותר מדי קבוצות ב-${n} משמרות`),
     byHand && count(byHand, "שיבוץ אחד בתורנות שהמכינה לא עוזרת בה", (n) => `${n} שיבוצים בתורנויות שהמכינה לא עוזרת בהן`),
   ].filter((p): p is string => typeof p === "string");
-  return parts.length > 0 ? task(base, "open", parts.join(" · ")) : task(base, "done", "כל המשמרות שובצו");
+  return parts.length > 0 ? task(base, "open", parts.join(" · "), counted) : task(base, "done", "כל המשמרות שובצו", counted);
 }
 
 /**
@@ -175,9 +197,12 @@ function assignTask(rota: RotaData | null, week: Week): Task {
 function requestsTask(week: Week, seesTransports: boolean): Task {
   const base: Base = { key: "requests", title: "בקשות שממתינות", page: "speakers/requests" };
   if (!seesTransports) return task(base, "unknown", NOT_HERE);
-  if (!week.lessons.some((l) => l.state === "closed" && l.pay_amount != null && l.approval !== "none")) return task(base, "empty", "עוד לא התבקשו תשלומים");
+  const asked = week.lessons.filter((l) => l.state === "closed" && l.pay_amount != null && l.approval !== "none").length;
+  if (asked === 0) return task(base, "empty", "עוד לא התבקשו תשלומים");
   const n = pendingPayments(week).length;
-  return n > 0 ? task(base, "open", count(n, "בקשת תשלום אחת ממתינה", (k) => `${k} בקשות תשלום ממתינות`)) : task(base, "done", "אין בקשות תשלום שממתינות");
+  // שלב ו: a request is one unit, done once decided
+  const counted = { done: asked - n, of: asked };
+  return n > 0 ? task(base, "open", count(n, "בקשת תשלום אחת ממתינה", (k) => `${k} בקשות תשלום ממתינות`), counted) : task(base, "done", "אין בקשות תשלום שממתינות", counted);
 }
 
 /** «ספרים»: the groups with a book, each with its order marked «הוזמן» (a line with no «הוזמן», or none at all, waits). */
@@ -188,9 +213,10 @@ function booksTask(week: Week, kk: KkData | null, nowMs: number): Task {
   if (books.length === 0) return task(base, "empty", "עוד אין ספרים");
   const ordered = new Set(kk.orders.filter((o) => o.ordered_at != null).map((o) => o.group_id));
   const waiting = books.filter((g) => !ordered.has(g.id)).length;
-  if (waiting === 0) return task(base, "done", "כל הספרים הוזמנו");
+  const counted = { done: books.length - waiting, of: books.length };
+  if (waiting === 0) return task(base, "done", "כל הספרים הוזמנו", counted);
   const open = kkWindowState(week.edition.settings?.kk_window, nowMs) === "open";
-  return task(base, "open", `${count(waiting, "ספר אחד עוד לא הוזמן", (n) => `${n} ספרים עוד לא הוזמנו`)}${open ? " · ההרשמה עדיין פתוחה" : ""}`);
+  return task(base, "open", `${count(waiting, "ספר אחד עוד לא הוזמן", (n) => `${n} ספרים עוד לא הוזמנו`)}${open ? " · ההרשמה עדיין פתוחה" : ""}`, counted);
 }
 
 /** «הדפסות»: the lessons printed ahead or on the day (printRows), each with its files. */
@@ -199,29 +225,23 @@ function printsTask(week: Week): Task {
   const rows = printRows(week);
   if (rows.length === 0) return task(base, "empty", "אין שיעורים להדפסה");
   const none = rows.filter((r) => r.files.length === 0).length;
-  return none > 0 ? task(base, "open", count(none, "שיעור אחד עוד בלי קבצים", (n) => `${n} שיעורים עוד בלי קבצים`)) : task(base, "done", "לכל השיעורים להדפסה יש קבצים");
+  const counted = { done: rows.length - none, of: rows.length };
+  return none > 0 ? task(base, "open", count(none, "שיעור אחד עוד בלי קבצים", (n) => `${n} שיעורים עוד בלי קבצים`), counted) : task(base, "done", "לכל השיעורים להדפסה יש קבצים", counted);
 }
 
 /**
  * «הסעות» (v25 — logistics' own, no approval): every transport asked, each «סודרה» — the board's counts from the Week
- * (boardCounts: the state is the lesson's); of those still «התבקשה», the read adds how many have no pickup time yet
- * (nothing added when it failed: the count stands without it).
+ * (boardCounts: the state is the lesson's). שלב ו: from the Week alone — the home reads no transport's details, so how
+ * many still have no pickup time is the board's to say, not the home's.
  */
-function driversTask(week: Week, transports: readonly LessonTransport[] | null, seesTransports: boolean): Task {
+function driversTask(week: Week, seesTransports: boolean): Task {
   const base: Base = { key: "drivers", title: "הסעות", page: "speakers/transports" };
   if (!seesTransports) return task(base, "unknown", NOT_HERE);
   const c = boardCounts(week);
   if (c.requested + c.arranged === 0) return task(base, "empty", "עוד לא התבקשו הסעות");
-  if (c.requested === 0) return task(base, "done", "כל ההסעות סודרו");
-  const requested = new Set(week.lessons.filter((l) => onBoard(l) && !l.transport_arranged).map((l) => l.id));
-  const timeless = transports
-    ? [...requested].filter((id) => {
-        const l = week.lessons.find((x) => x.id === id)!;
-        return boardPickupMin(l.start_min, transports.find((t) => t.lesson_id === id)) == null;
-      }).length
-    : 0;
-  const text = count(c.requested, "הסעה אחת עוד לא סודרה", (n) => `${n} הסעות עוד לא סודרו`);
-  return task(base, "open", timeless > 0 ? `${text} · ${count(timeless, "אחת בלי שעת איסוף", (n) => `${n} בלי שעת איסוף`)}` : text);
+  const counted = { done: c.arranged, of: c.requested + c.arranged };
+  if (c.requested === 0) return task(base, "done", "כל ההסעות סודרו", counted);
+  return task(base, "open", count(c.requested, "הסעה אחת עוד לא סודרה", (n) => `${n} הסעות עוד לא סודרו`), counted);
 }
 
 /** «תשלומים»: the approved amounts (paymentRows), each marked «שולם». */
@@ -230,7 +250,8 @@ function paymentsTask(week: Week): Task {
   const rows = paymentRows(week);
   if (rows.length === 0) return task(base, "empty", "אין תשלומים שאושרו");
   const unpaid = rows.filter((r) => r.paidAt == null).length;
-  return unpaid > 0 ? task(base, "open", count(unpaid, "תשלום אחד עוד לא שולם", (n) => `${n} תשלומים עוד לא שולמו`)) : task(base, "done", "כל התשלומים שולמו");
+  const counted = { done: rows.length - unpaid, of: rows.length };
+  return unpaid > 0 ? task(base, "open", count(unpaid, "תשלום אחד עוד לא שולם", (n) => `${n} תשלומים עוד לא שולמו`), counted) : task(base, "done", "כל התשלומים שולמו", counted);
 }
 
 /**
@@ -242,11 +263,12 @@ function readerTask(week: Week): Task {
   const at = week.edition.settings?.reader_sent?.at;
   if (at && Number.isFinite(Date.parse(at))) {
     const after = filesAfterSent(week);
-    if (after === 0) return task(base, "done", `נשלחה לדפוס ב-${dmy(at)}`);
-    return task(base, "open", `נשלחה ב-${dmy(at)} · ${count(after, "נוסף קובץ אחד אחרי השליחה", (n) => `נוספו ${n} קבצים אחרי השליחה`)}`);
+    // שלב ו: one unit — sent, with nothing uploaded since
+    if (after === 0) return task(base, "done", `נשלחה לדפוס ב-${dmy(at)}`, { done: 1, of: 1 });
+    return task(base, "open", `נשלחה ב-${dmy(at)} · ${count(after, "נוסף קובץ אחד אחרי השליחה", (n) => `נוספו ${n} קבצים אחרי השליחה`)}`, { done: 0, of: 1 });
   }
   const printable = readerRows(readerManifest(week)).some((r) => r.printable.length > 0);
-  return printable ? task(base, "open", "עוד לא נשלחה לדפוס") : task(base, "empty", "עוד אין חומרים במקראה");
+  return printable ? task(base, "open", "עוד לא נשלחה לדפוס", { done: 0, of: 1 }) : task(base, "empty", "עוד אין חומרים במקראה");
 }
 
 /** «מוצ״ש»: Saturday night's tasks done (v24: its shopping is a run's — «יציאות קניות»). */
@@ -255,13 +277,15 @@ function prepTask(rota: RotaData | null): Task {
   if (!rota) return task(base, "unknown", NOT_LOADED);
   const c = prepCounts(rota);
   if (c.tasks === 0) return task(base, "empty", "עוד אין משימות");
-  return task(base, c.tasksDone === c.tasks ? "done" : "open", `${c.tasksDone}/${c.tasks} משימות בוצעו`);
+  return task(base, c.tasksDone === c.tasks ? "done" : "open", `${c.tasksDone}/${c.tasks} משימות בוצעו`, { done: c.tasksDone, of: c.tasks });
 }
 
 /**
  * v24 «יציאות קניות»: the runs, and of their lists (shoppingOf — the page's own model) the lines not computable yet
  * (TBD), the cooked meals before the first run and the lines bought of all; done when every line is bought and none is
- * TBD or left out. Counts only, no date.
+ * TBD or left out. Counts only, no date. שלב ו — its units: every line (done when bought — a computed one also with its
+ * quantity known), and every cooked meal before the first run (never done); runs with no line at all are one unit not
+ * done. Its card counts the lines not bought.
  */
 function shoppingTask(rota: RotaData | null, week: Week): Task {
   const base: Base = { key: "shopping", title: "יציאות קניות", page: "rota/food" };
@@ -278,7 +302,9 @@ function shoppingTask(rota: RotaData | null, week: Week): Task {
     ...(sh.before.length > 0 ? [count(sh.before.length, "ארוחה אחת לפני היציאה הראשונה", (n) => `${n} ארוחות לפני היציאה הראשונה`)] : []),
   ];
   const done = lines.length > 0 && bought === lines.length && tbd === 0 && sh.before.length === 0;
-  return task(base, done ? "done" : "open", parts.join(" · "));
+  const settled = sh.runs.reduce((n, r) => n + r.lines.filter((l) => l.qty != null && r.bought.has(l.key)).length + r.own.filter((x) => x.bought).length, 0);
+  const counted = lines.length === 0 ? { done: 0, of: 1, left: 0 } : { done: settled, of: lines.length + sh.before.length, left: lines.length - bought };
+  return task(base, done ? "done" : "open", parts.join(" · "), counted);
 }
 
 /**
@@ -298,11 +324,12 @@ function cateringTask(rota: RotaData | null, week: Week, nowIso: string): Task {
     return task(base, "empty", `${count(catering.length, "ארוחה אחת בקייטרינג", (n) => `${n} ארוחות בקייטרינג`)} · שולחים את המספרים בכל יום`);
   }
   const ofToday = catering.filter((m) => m.day === today);
-  if (ofToday.length === 0) return task(base, "done", "אין קייטרינג היום");
+  if (ofToday.length === 0) return task(base, "done", "אין קייטרינג היום", { done: 0, of: 0 });
   const unsent = ofToday.filter((m) => m.sentAt == null);
-  if (unsent.length > 0) return task(base, "open", "לא נשלח היום");
+  const counted = { done: ofToday.length - unsent.length, of: ofToday.length };
+  if (unsent.length > 0) return task(base, "open", "לא נשלח היום", counted);
   const last = ofToday.map((m) => m.sentAt!).sort().at(-1)!;
-  return task(base, "done", `נשלח היום ב-${israelMoment(last).split(" ")[1]}`);
+  return task(base, "done", `נשלח היום ב-${israelMoment(last).split(" ")[1]}`, counted);
 }
 
 /**
@@ -314,8 +341,10 @@ function escortsTask(week: Week): Task {
   const closed = week.lessons.filter((l) => l.state === "closed" && escortable(l));
   if (closed.length === 0) return task(base, "empty", "עוד אין שיעורים סגורים");
   // a lesson whose speaker introduces themself needs none (its stage, the escorts' page and the suggestion say so too)
-  const none = closed.filter((l) => l.escort_roster_id == null && !l.self_intro).length;
-  return none > 0 ? task(base, "open", count(none, "שיעור אחד בלי מלווה", (n) => `${n} שיעורים בלי מלווה`)) : task(base, "done", "לכל השיעורים הסגורים יש מלווה");
+  const need = closed.filter((l) => !l.self_intro);
+  const none = need.filter((l) => l.escort_roster_id == null).length;
+  const counted = { done: need.length - none, of: need.length };
+  return none > 0 ? task(base, "open", count(none, "שיעור אחד בלי מלווה", (n) => `${n} שיעורים בלי מלווה`), counted) : task(base, "done", "לכל השיעורים הסגורים יש מלווה", counted);
 }
 
 /**
@@ -328,40 +357,51 @@ function signupsTask(week: Week, kk: KkData | null): Task {
   const s = kkStatus(kk, week.roster);
   if (s.eligible === 0) return task(base, "empty", "עוד אין רשימת חניכים");
   if (s.signedUp === 0 && s.offered === 0) return task(base, "empty", "עוד אין קבוצות פתוחות להרשמה");
-  return task(base, s.signedUp >= s.eligible ? "done" : "open", `נרשמו ${s.signedUp} מתוך ${s.eligible}`);
+  return task(base, s.signedUp >= s.eligible ? "done" : "open", `נרשמו ${s.signedUp} מתוך ${s.eligible}`, { done: Math.min(s.signedUp, s.eligible), of: s.eligible });
 }
 
 /**
- * The home: how far the week is, then one card per area — always all five, every page of each (areas.ts), each task in
- * one of its four states under its page.
+ * שלב ו «משמרות הצוות»: every shift of the week (rotaSlots — Sunday from the opening, Thursday to the close) with someone
+ * of the staff on in it (staffOfShift: the day sheet's and «השבוע ← משמרות צוות»'s rule); no staff shift at all yet:
+ * nothing to count. A count, not a rule — how many on a shift is enough is the team's to say.
  */
-export function logisticsTasks(input: TasksInput, nowIso: string): { line: string; areas: HomeArea[] } {
-  const { week, rota, kk, transports, seesTransports } = input;
+function staffTask(rota: RotaData | null, week: Week): Task {
+  const base: Base = { key: "staff", title: "משמרות הצוות", page: "staff/shifts" };
+  if (!rota) return task(base, "unknown", NOT_LOADED);
+  if (rota.staff.length === 0) return task(base, "empty", "עוד אין משמרות צוות");
+  const slots = rotaSlots(week.edition);
+  const bare = slots.filter((x) => staffOfShift(rota, week.edition, x.day, x.shift).length === 0).length;
+  const counted = { done: slots.length - bare, of: slots.length };
+  if (bare === 0) return task(base, "done", "בכל המשמרות יש צוות", counted);
+  return task(base, "open", count(bare, "משמרת אחת בלי צוות", (n) => `${n} משמרות בלי צוות`), counted);
+}
+
+/**
+ * Every task of the home, once each, in the order of the stages they belong to (dashboard.ts STAGES — the working order:
+ * the cohorts, the duties, the staff, the trainees, transports and payments, food, prints, the week itself).
+ */
+export function homeTasks(input: TasksInput, nowIso: string): Task[] {
+  const { week, rota, kk, seesTransports } = input;
   const nowMs = Date.parse(nowIso);
-  const tasks: Task[] = [
-    requestsTask(week, seesTransports),
-    driversTask(week, transports, seesTransports),
-    paymentsTask(week),
+  return [
     presenceTask(rota),
     assignTask(rota, week),
-    prepTask(rota),
-    shoppingTask(rota, week),
-    cateringTask(rota, week, nowIso),
+    staffTask(rota, week),
     escortsTask(week),
     signupsTask(week, kk),
     booksTask(week, kk, nowMs),
+    requestsTask(week, seesTransports),
+    driversTask(week, seesTransports),
+    paymentsTask(week),
+    shoppingTask(rota, week),
     printsTask(week),
     readerTask(week),
+    prepTask(rota),
+    cateringTask(rota, week, nowIso),
   ];
-  return {
-    line: weekLine(daysToWeek(week.edition.start_date, nowIso)),
-    areas: LOGISTICS_AREAS.map((a) => ({
-      key: a.key,
-      title: a.label,
-      pages: a.pages.map((p): HomePage => {
-        const key = `${a.key}/${p.key}` as PageKey;
-        return { key, label: p.label, to: logisticsPath(key), tasks: tasks.filter((t) => t.page === key) };
-      }),
-    })),
-  };
+}
+
+/** How far the week is, in words (weekLine of daysToWeek — Israel's calendar days). */
+export function homeLine(week: Pick<Week, "edition">, nowIso: string): string {
+  return weekLine(daysToWeek(week.edition.start_date, nowIso));
 }

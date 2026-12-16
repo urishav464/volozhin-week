@@ -556,8 +556,8 @@ the heading the paragraph names.
   `OLD_LOGISTICS_ADDRESSES` — every old address redirects, query kept; tested in `areas.test.ts`). `LogisticsScreen.tsx`
   draws both strips from it at `/logistics/:area?/:page?`; the rota's old Setup is `rota/CohortsPage.tsx`,
   `GroupsPage.tsx`, `DutiesPage.tsx` (shared bits in `rota/parts.tsx`), one `RotaTab` read for the rota pages and «צוות».
-  The home (`tasks.ts` `logisticsTasks` → `{ line, areas }`, `LogisticsHome.tsx`) is a card per area, every page, its tasks
-  under it. Logistics' «אישורים» is `/logistics/speakers/requests` (`Requests`; `approvalsRedirect` in `nav.ts`, a
+  The home (`tasks.ts` `logisticsTasks` → `{ line, areas }`, `LogisticsHome.tsx`) was a card per area, every page, its tasks
+  under it (since שלב ו a dashboard, below). Logistics' «אישורים» is `/logistics/speakers/requests` (`Requests`; `approvalsRedirect` in `nav.ts`, a
   `NavItem.except` so «בית» is not lit there). `ReaderScreen` and `Requests` render `embedded`. «מצגות» is a tab of
   `OutputsTabs`, no header item. **Escorts:** `src/screens/escorts/` (`EscortsPage` at `/escorts` and in «חניכים»;
   `Suggestion.tsx`, `ByLesson.tsx`), the pure `src/domain/escortSuggest.ts` (closed, no escort, not self-intro; never
@@ -674,6 +674,27 @@ the heading the paragraph names.
   arranged transport it removes (`via: "reopen"`); the migration never arranges a rejected request; `nextLessonStep`
   waits for the payment alone (`TRANSPORT_WAIT` on «היום שלי»); the escort page's `ESCORT_ARRANGED`. CONTRACT «v25»,
   DECISIONS «גרסה 25» and «גרסה 25 ← ביקורת».
+- **The logistics home as a dashboard (שלב ו, no schema change; 16.12):** `/logistics` (`LogisticsHome.tsx`) answers where
+  are we, what is next, what happens today, and edits nothing — every number and line a link. The pure model
+  `src/screens/logistics/dashboard.ts` over `tasks.ts` (`homeTasks` — the tasks in the stages' order, each with
+  `progress` {done, of} in its own units and `left`; `homeLine`; `weekLine` adds «השבוע הסתיים»; the new task `staff`,
+  shifts with nobody of the staff in them — `rotaSlots` × `staffOfShift`): `STAGES` (eight, each its tasks — the mapping in
+  DECISIONS «שלב ו»), `progressOf` / `progressText` (the mean of the counted tasks' shares; open ≤ 99; nothing counted →
+  «עוד לא התחיל» or «לא ידוע (…)», never a default 0 or 100), `homeStages` / `todayStage` («כאן היום»: the first stage not
+  done; during the week the week itself; after it none), `nextItems` (the open tasks in the stages' order, five, no
+  requests), `paymentsCard` (`mayDecide` × `pendingPayments` → `/approvals`), `areaCards` (`AREA_CARDS`: each area's
+  headline task's `left`, its bar, `cardLine` per other task), `homeWhen` (`todayColumn`: during from the first day's 06:30
+  to Friday's 06:30), `homeModeParam` (`?mode=week|before`), `shownDay` (`?day=`), `staffClockNow`, and `dayView` (one day:
+  the caterer's meals — v24 `cateringOf` / `cateringText` —, the day's transports from the Week by lesson time — no pickup,
+  driver or phone, not even a key —, the runs that go out that day and the next, who is on campus now by their shifts' own
+  hours, the cohorts and duties of the shift, what is still open that day). The screen: `Timeline`, `NextItems`,
+  `PaymentsCard`, `AreaCards`, `AllTasks` (every task behind a `Fold`), `TheWeek` (the day chips and five cards; «העתקה
+  להודעה» through `useCopy` / `Shown`, moved from `FoodPage.tsx` to `rota/parts.tsx`). Reads: the Week, `load_rota`,
+  `load_kk` — once each; NO personal-data function (no `get_transports_for` since שלב ו; `maySeeTransports` gates without
+  reading). `LogisticsScreen` widens the home to `max-w-6xl` and hands it `notify`. Tests: `dashboard.test.ts`,
+  `tasks.test.ts`, `LogisticsHome.test.ts`, e2e `logistics-home.spec.ts` (every link lands; the payments card by role;
+  the week mode by the switch, by `?mode=week&day=` and by Playwright's clock — a day, Thursday, the day before).
+  DECISIONS «שלב ו — הבית של הלוגיסטיקה».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties

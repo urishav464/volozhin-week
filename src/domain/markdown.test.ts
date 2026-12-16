@@ -127,11 +127,17 @@ describe("markdown-lite", () => {
     // the five areas and their pages (areas.ts LOGISTICS_AREAS), and the home's five cards, always all there
     const strip = line("- **«לוגיסטיקה»**");
     for (const a of ["**מרצים** (בקשות · הסעות · תשלומים)", "**מכינות ותורנויות** (מכינות · קבוצות · תורנויות · לוח השיבוץ · מוצ״ש", "**צוות** (משמרות הצוות)", "**חניכים** (מלווים · מכריכה לכריכה)", "**הדפסות** (הדפסות · מקראה)"]) expect(strip).toContain(a);
-    const home = line("- **«בית» — מה נשאר לעשות:**");
-    for (const g of ["**מרצים:**", "**מכינות ותורנויות:**", "**חניכים:**", "**הדפסות:**", "תמיד כולם", "«תאריך השבוע עוד לא נקבע»", "«N שיעורים בלי מלווה»", "«נרשמו N מתוך M»"]) expect(home).toContain(g);
-    // the four chips (TASK_STATE_LABEL), and the two «לא ידוע» lines (NOT_LOADED, NOT_HERE)
-    const states = line("- **כל משימה**");
-    for (const w of ["«הושלם»", "«לטיפול»", "«עוד לא התחיל»", "«לא ידוע»", "«לא נטען»", "«לא זמין במחזור הזה»"]) expect(states).toContain(w);
+    // שלב ו — the home as a dashboard: before the week, the eight stages (dashboard.ts STAGES) in order, «כאן היום», the
+    // next items, the payments card, the five cards, the fold with the four chips (TASK_STATE_LABEL)
+    const home = line("- **«בית» — לפני השבוע:**");
+    expect(home).toContain("מכינות ונוכחות · קבוצות ותורנויות · צוות ומשמרות · מלווים והרשמה · הסעות ותשלומים · אוכל וקניות · הדפסות ומקראה · השבוע עצמו");
+    for (const g of ["**«איפה אנחנו»:**", "«כאן היום»", "**«הדבר הבא»:**", "**«ממתין לאישור שלך»:**", "**הנושאים:**", "**«כל המשימות, לפי שלב»**", "«הושלם»", "«לטיפול»", "«עוד לא התחיל»", "«לא ידוע»"]) expect(home).toContain(g);
+    // during the week: the caterer's copy, the transports with no address, driver or phone
+    const week = line("- **«בית» — השבוע עצמו:**");
+    for (const g of ["«העתקה להודעה»", "בלי כתובת, נהג/ת או טלפון", "**בקמפוס עכשיו:**", "«לפני השבוע» / «השבוע עצמו»"]) expect(week).toContain(g);
+    // the home edits nothing; the two «לא ידוע» lines (NOT_LOADED, NOT_HERE)
+    const states = line("- **בבית רק קוראים:**");
+    for (const w of ["«לא נטען»", "«לא זמין במחזור הזה»", "קישור"]) expect(states).toContain(w);
     // the cohorts' flags (Setup.tsx) — v20: «עוזרת» is the duties it helps in (rota_cohort_duties), «יכול להסיע» stays —
     // and the board's cohorts that can drive (TransportBoard.tsx)
     const helps = line("- **באילו תורנויות מכינה עוזרת:**");
