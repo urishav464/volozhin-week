@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { EMPTY_ROTA } from "../../data/rota";
 import { addLesson, addSpeaker, closeWith, emptyWeek } from "../../testing/week";
-import { areaCards, dayView, homeStages, nextItems } from "./dashboard";
+import { areaCards, dayView, homeStages, nextItems, nextNote } from "./dashboard";
 import { driveCohorts } from "./lanes";
 import { AllTasks, AreaCards, NextItems, PaymentsCard, TheWeek, Timeline } from "./LogisticsHome";
 import { homeTasks, type TasksInput } from "./tasks";
@@ -42,14 +42,28 @@ describe("the home's markup", () => {
   });
 
   it("«הדבר הבא»: each item its page's link; none — said so", () => {
-    expect(html(NextItems, { items: [] })).toContain("אין כרגע משימות פתוחות.");
+    expect(html(NextItems, { items: [], note: nextNote([]) })).toContain("אין כרגע משימות פתוחות.");
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     closeWith(w, addLesson(w, 0, 510, 600), s);
-    const out = html(NextItems, { items: nextItems(homeStages(homeTasks(input({ week: w }), NOW), "before")) });
+    const stages = homeStages(homeTasks(input({ week: w }), NOW), "before");
+    const out = html(NextItems, { items: nextItems(stages), note: nextNote(stages) });
     expect(hrefs(out, "data-home-link")).toEqual(["/logistics/trainees/escorts"]);
     expect(out).toContain('data-next="escorts"');
     expect(out).toContain("שיעור אחד בלי מלווה");
+  });
+
+  it("the review (L2): «הדבר הבא» with only a payment request open says so — never «אין כרגע משימות פתוחות» — and links it", () => {
+    const w = emptyWeek();
+    w.edition.kind = "real";
+    closeWith(w, addLesson(w, 0, 510, 600, { approval: "pending", pay_amount: 100, self_intro: true }), addSpeaker(w, "f")); // needs no escort
+    const stages = homeStages(homeTasks(input({ week: w, seesTransports: true }), NOW), "before");
+    expect(nextItems(stages)).toEqual([]);
+    const out = html(NextItems, { items: [], note: nextNote(stages) });
+    expect(out).not.toContain("אין כרגע משימות פתוחות");
+    expect(out).toContain("אין כרגע משימה הבאה");
+    expect(hrefs(out, "data-home-link")).toEqual(["/logistics/speakers/requests"]);
+    expect(out).toContain("בקשת תשלום אחת ממתינה");
   });
 
   it("the payments card: the count, a link to «אישורים»", () => {
@@ -69,6 +83,9 @@ describe("the home's markup", () => {
       "/logistics/speakers/requests", "/logistics/speakers/payments", "/logistics/rota/cohorts", "/logistics/rota/food", "/logistics/rota/prep", "/logistics/trainees/kk", "/logistics/trainees/kk",
       "/logistics/prints/reader",
     ]);
+    // the review (L4): each area's progress — its bar and words — a link too, to the area's first page
+    expect(hrefs(out, "data-area-progress=")).toEqual(["/logistics/speakers/requests", "/logistics/rota/cohorts", "/logistics/staff", "/logistics/trainees/escorts", "/logistics/prints/day"]);
+    expect(out).toMatch(/<a[^>]*data-area-progress="speakers"[^>]*>.*?<span data-area-line="true"[^>]*>לא ידוע \(לא זמין במחזור הזה\)<\/span><\/a>/);
     expect(out).toContain("<strong>ההרשמה: </strong>עוד אין רשימת חניכים");
     expect(out).toContain("לא ידוע (לא זמין במחזור הזה)"); // «מרצים» outside a real live edition
   });
@@ -98,6 +115,9 @@ describe("the home's markup", () => {
     expect(out).toContain('href="/logistics/speakers/transports?day=1"');
     expect(out).not.toMatch(/כתובת|טלפון|נהג/);
     expect(out).toContain("בקמפוס עכשיו · משמרת בוקר");
+    // the review (L4): no number beside the transports' title — its counts are a link
+    expect(out).toMatch(/<h3[^>]*>הסעות היום<\/h3><\/div>/);
+    expect(out).toMatch(/<a[^>]*data-transport-counts[^>]*>התבקשו ועוד לא סודרו 1 · סודרו 0<\/a>|<a[^>]*href="[^"]*"[^>]*data-transport-counts/);
   });
 });
 

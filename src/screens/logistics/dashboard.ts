@@ -29,7 +29,7 @@ import { rotaLens } from "../../grid/rotaLens";
 import { todayColumn } from "../../offline/view";
 import { LOGISTICS_HOME_PATH, type LogisticsArea, logisticsPath, splitPage } from "./areas";
 import { type BoardState, onBoard } from "./lanes";
-import type { Task, TaskKey, TaskState } from "./tasks";
+import { NOT_HERE, type Task, type TaskKey, type TaskState } from "./tasks";
 
 // ------------------------------------------------------------------ «איפה אנחנו»
 
@@ -124,15 +124,27 @@ export interface Stage extends Omit<StageDef, "tasks">, Progress {
 
 export type Phase = "before" | "during" | "after";
 
+/** A task that is not this edition's to follow (the requests and transports outside a real live edition, by rule). */
+const notHere = (t: Task): boolean => t.state === "unknown" && t.line === NOT_HERE;
+
+/**
+ * A stage the marker passes: done — or done but for the tasks that are not this edition's (the review, L3: in a practice
+ * week «הסעות ותשלומים» is unknown by rule, and the marker could never pass it). A read that failed still holds it.
+ */
+function passed(s: Pick<Stage, "state" | "tasks">): boolean {
+  if (s.state === "done") return true;
+  return s.tasks.some(notHere) && progressOf(s.tasks.filter((t) => !notHere(t))).state === "done";
+}
+
 /**
  * Where «היום» is on the timeline: during the week, «השבוע עצמו»; after it, nowhere; before it (or while its date is
- * TBD), the first stage that is not done — no target dates exist, so where we are is the first stage still open, not
- * started or not known; every stage done: the week itself is what is left.
+ * TBD), the first stage the marker does not pass (passed) — no target dates exist, so where we are is the first stage
+ * still open, not started or not known; every stage passed: the week itself is what is left.
  */
-export function todayStage(stages: readonly Pick<Stage, "key" | "state">[], phase: Phase): StageKey | null {
+export function todayStage(stages: readonly Pick<Stage, "key" | "state" | "tasks">[], phase: Phase): StageKey | null {
   if (phase === "during") return "week";
   if (phase === "after") return null;
-  return stages.find((s) => s.state !== "done")?.key ?? "week";
+  return stages.find((s) => !passed(s))?.key ?? "week";
 }
 
 /** The eight stages from the home's tasks, «היום» marked. */
@@ -152,15 +164,32 @@ export function homeStages(tasks: readonly Task[], phase: Phase): Stage[] {
 /** How many next items the home lists at most (the mockup: three to five). */
 export const NEXT_LIMIT = 5;
 
-/**
- * «הדבר הבא»: the open tasks in the stages' order, the first NEXT_LIMIT. The payment requests are left out — deciding
- * them is the navy card's (paymentsCard), and a viewer who does not decide has nothing to do with them.
- */
+/** The open tasks «הדבר הבא» leaves out: the payment requests — the navy card's to decide (paymentsCard); whoever does not decide has nothing to do with them. */
+const LEFT_OUT: ReadonlySet<TaskKey> = new Set<TaskKey>(["requests"]);
+
+/** «הדבר הבא»: the open tasks in the stages' order, the first NEXT_LIMIT — but those left out (LEFT_OUT). */
 export function nextItems(stages: readonly Pick<Stage, "tasks">[], limit = NEXT_LIMIT): Task[] {
   return stages
     .flatMap((s) => s.tasks)
-    .filter((t) => t.state === "open" && t.key !== "requests")
+    .filter((t) => t.state === "open" && !LEFT_OUT.has(t.key))
     .slice(0, limit);
+}
+
+/** What «הדבר הבא» says when nothing is next: the open tasks it left out, each to name and link — or that nothing is open. */
+export interface NextNote {
+  text: string;
+  leftOut: Task[];
+}
+
+/**
+ * «הדבר הבא» with nothing in it (the review, L2): never «nothing open» while a task left out is — a payment request
+ * waiting is named, its page linked («אין כרגע משימה הבאה — מלבד:»); otherwise nothing is open.
+ */
+export function nextNote(stages: readonly Pick<Stage, "tasks">[]): NextNote {
+  const leftOut = stages.flatMap((s) => s.tasks).filter((t) => t.state === "open" && LEFT_OUT.has(t.key));
+  return leftOut.length > 0
+    ? { text: "אין כרגע משימה הבאה — מלבד:", leftOut }
+    : { text: "אין כרגע משימות פתוחות. מה שעוד לא התחיל — בשלבים למעלה.", leftOut: [] };
 }
 
 // ------------------------------------------------------------------ «ממתין לאישור שלך»

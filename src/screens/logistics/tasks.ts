@@ -77,13 +77,12 @@ export const NOT_LOADED = "לא נטען";
 /** The transports outside a real live edition (or for a viewer the read answers none there): nothing, by rule. */
 export const NOT_HERE = "לא זמין במחזור הזה";
 
-/**
- * «בעוד 21 ימים» · «בעוד יומיים» · «מחר» · «היום» · «השבוע כבר התחיל» · «השבוע הסתיים» (שלב ו: after its five days) ·
- * «תאריך השבוע עוד לא נקבע» (daysToWeek's answer).
- */
+/** שלב ו: the week is over — no day of it is today any more (homeLine). */
+export const WEEK_ENDED = "השבוע הסתיים";
+
+/** «בעוד 21 ימים» · «בעוד יומיים» · «מחר» · «היום» · «השבוע כבר התחיל» · «תאריך השבוע עוד לא נקבע» (daysToWeek's answer). */
 export function weekLine(days: number | null): string {
   if (days == null) return "תאריך השבוע עוד לא נקבע";
-  if (days < -4) return "השבוע הסתיים";
   if (days < 0) return "השבוע כבר התחיל";
   if (days === 0) return "היום";
   if (days === 1) return "מחר";
@@ -320,7 +319,7 @@ function cateringTask(rota: RotaData | null, week: Week, nowIso: string): Task {
   const today = todayColumn(week.edition.start_date, nowIso);
   if (today == null) {
     const days = daysToWeek(week.edition.start_date, nowIso);
-    if (days != null && days < 0) return task(base, "empty", "השבוע הסתיים");
+    if (days != null && days < 0) return task(base, "empty", WEEK_ENDED);
     return task(base, "empty", `${count(catering.length, "ארוחה אחת בקייטרינג", (n) => `${n} ארוחות בקייטרינג`)} · שולחים את המספרים בכל יום`);
   }
   const ofToday = catering.filter((m) => m.day === today);
@@ -360,10 +359,14 @@ function signupsTask(week: Week, kk: KkData | null): Task {
   return task(base, s.signedUp >= s.eligible ? "done" : "open", `נרשמו ${s.signedUp} מתוך ${s.eligible}`, { done: Math.min(s.signedUp, s.eligible), of: s.eligible });
 }
 
+/** The threshold behind «משמרות הצוות» — ours, so said as one (CLAUDE.md: a threshold not confirmed is «הצעה»). */
+export const STAFF_SUGGESTION = "(הצעה: לפחות אחד/ת בכל משמרת)";
+
 /**
  * שלב ו «משמרות הצוות»: every shift of the week (rotaSlots — Sunday from the opening, Thursday to the close) with someone
  * of the staff on in it (staffOfShift: the day sheet's and «השבוע ← משמרות צוות»'s rule); no staff shift at all yet:
- * nothing to count. A count, not a rule — how many on a shift is enough is the team's to say.
+ * nothing to count. «At least one in every shift, nights too» is OUR threshold, not the instructor's (the review): its
+ * line says «הצעה».
  */
 function staffTask(rota: RotaData | null, week: Week): Task {
   const base: Base = { key: "staff", title: "משמרות הצוות", page: "staff/shifts" };
@@ -372,8 +375,8 @@ function staffTask(rota: RotaData | null, week: Week): Task {
   const slots = rotaSlots(week.edition);
   const bare = slots.filter((x) => staffOfShift(rota, week.edition, x.day, x.shift).length === 0).length;
   const counted = { done: slots.length - bare, of: slots.length };
-  if (bare === 0) return task(base, "done", "בכל המשמרות יש צוות", counted);
-  return task(base, "open", count(bare, "משמרת אחת בלי צוות", (n) => `${n} משמרות בלי צוות`), counted);
+  if (bare === 0) return task(base, "done", "בכל המשמרות יש איש/אשת צוות", counted);
+  return task(base, "open", `${count(bare, "משמרת אחת בלי איש/אשת צוות", (n) => `${n} משמרות בלי איש/אשת צוות`)} ${STAFF_SUGGESTION}`, counted);
 }
 
 /**
@@ -401,7 +404,14 @@ export function homeTasks(input: TasksInput, nowIso: string): Task[] {
   ];
 }
 
-/** How far the week is, in words (weekLine of daysToWeek — Israel's calendar days). */
+/**
+ * How far the week is, in words (weekLine of daysToWeek — Israel's calendar days); «השבוע הסתיים» only once no day of
+ * the week is today (todayColumn — the review, M1: Thursday's night after midnight is still Thursday's, as the home's
+ * week mode and the caterer have it).
+ */
 export function homeLine(week: Pick<Week, "edition">, nowIso: string): string {
-  return weekLine(daysToWeek(week.edition.start_date, nowIso));
+  const start = week.edition.start_date;
+  const days = daysToWeek(start, nowIso);
+  if (days != null && days < 0 && todayColumn(start ?? null, nowIso) == null) return WEEK_ENDED;
+  return weekLine(days);
 }

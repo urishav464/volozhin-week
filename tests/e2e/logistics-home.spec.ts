@@ -165,7 +165,7 @@ test.describe("demo build — `?as=logistics`", () => {
       // v20 (plan §א, §ג): the trainees typed are counted (48 + 47 + 40 + «ד»'s 30); «ד» helps in no duty
       presence: ["done", "4 מכינות · 165 חניכים · עוזרות בתורנויות: 3 · יכולות להסיע: 1"],
       assign: ["open", "חסרות קבוצות ב-14 משמרות"], // no assignment yet; v20 (plan §ה): no «אחראי/ת משמרת», so no shift is short of one
-      staff: ["open", "9 משמרות בלי צוות"], // שלב ו
+      staff: ["open", "9 משמרות בלי איש/אשת צוות (הצעה: לפחות אחד/ת בכל משמרת)"], // שלב ו — the threshold ours (the review)
       escorts: ["open", "12 שיעורים בלי מלווה"], // the demo's self-introduced lesson needs none
       signups: ["open", "נרשמו 3 מתוך 4"],
       books: ["open", "3 ספרים עוד לא הוזמנו · ההרשמה עדיין פתוחה"],
@@ -270,6 +270,20 @@ test.describe("demo build — `?as=logistics`", () => {
     await page.getByRole("group", { name: "מצב הבית" }).getByRole("button", { name: "לפני השבוע" }).click();
     await expect(page).toHaveURL(new RegExp(`${demoUrl()}/logistics\\?day=1$`));
     await expect(page.locator("[data-home-before]")).toBeVisible();
+  });
+
+  test("the review (L1): a copy that fails shows the caterer's message to copy by hand — its label readable on the navy card", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator.clipboard, "writeText", { value: () => Promise.reject(new Error("denied")), configurable: true }));
+    await page.goto(`${demoUrl()}/logistics?as=logistics&mode=week&day=1`);
+    const lunch = page.locator("[data-catering-meal]").first();
+    await lunch.getByRole("button", { name: /^העתקה להודעה/ }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "לא הצלחנו להעתיק" })).toBeVisible(); // an error's toast is an alert
+    const fallback = lunch.locator("[data-copy-fallback]");
+    await expect(fallback.getByRole("textbox", { name: /^ההודעה: ארוחת צהריים, יום שני/ })).toHaveValue(/^ארוחת צהריים, יום שני/);
+    // the label in ink on the card's white — not ink on navy
+    const [fg, bg] = await fallback.locator("label").evaluate((l) => [getComputedStyle(l).color, getComputedStyle(l.closest("[data-copy-fallback]")!).backgroundColor]);
+    expect([fg, bg]).toEqual(["rgb(28, 34, 51)", "rgb(255, 255, 255)"]);
+    await noSidewaysScroll(page);
   });
 
   test("the strips: «בית» and the five areas, an area's pages below it; «הסעות» the board with the cohorts whose staff can drive — on campus that day first; old addresses land on their pages, an unknown one, `/`, /myday, /after and /day/2 go home; «השבוע» has «לבית»", async ({ page }) => {
@@ -789,6 +803,8 @@ test.describe("mock build", () => {
     await expect(home(page)).toHaveAttribute("data-mode", "week");
     await expect(page.getByRole("group", { name: "ימי השבוע" }).locator('[aria-pressed="true"]')).toHaveText("חמישי(היום)");
     await expect(page.locator("[data-day-title]")).toHaveText(/^היום · יום חמישי \d{1,2}\.\d{1,2}$/);
+    // the review (M1): the top line agrees — Thursday (and its night after midnight) is the week, not «השבוע הסתיים»
+    await expect(page.locator("[data-week-line]")).toHaveText("השבוע כבר התחיל");
     await expect(page.locator("[data-home-campus] [data-campus-staff]")).toContainText("איש/אשת צוות לדוגמה");
     await noSidewaysScroll(page);
   });

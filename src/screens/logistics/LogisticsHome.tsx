@@ -27,9 +27,9 @@ import { useRota } from "../rota/shared";
 import { Button, Fold, useFocusRescue } from "../settings/kit";
 import type { Notify } from "../speakers/parts";
 import type { Actor } from "../weekStore";
-import { logisticsPath, pageLabel } from "./areas";
+import { areaPath, logisticsPath, pageLabel } from "./areas";
 import {
-  type AreaCard, areaCards, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, nextItems, paymentsCard, type Stage,
+  type AreaCard, areaCards, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, nextItems, type NextNote, nextNote, paymentsCard, type Stage,
   shownDay,
 } from "./dashboard";
 import { Shown, useCopy } from "./rota/parts";
@@ -219,7 +219,7 @@ function BeforeWeek({ week, actor, tasks, phase }: { week: Week; actor: Actor; t
       <Timeline stages={stages} />
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className={pay ? "lg:col-span-2" : "lg:col-span-3"}>
-          <NextItems items={next} />
+          <NextItems items={next} note={nextNote(stages)} />
         </div>
         {pay && <PaymentsCard n={pay.n} to={pay.to} />}
       </div>
@@ -270,8 +270,11 @@ export function Timeline({ stages }: { stages: readonly Stage[] }) {
   );
 }
 
-/** «הדבר הבא»: the first open tasks in the stages' order — each its page's link. */
-export function NextItems({ items }: { items: readonly Task[] }) {
+/**
+ * «הדבר הבא»: the first open tasks in the stages' order — each its page's link. None: what is left out of it (a payment
+ * request waiting) named and linked — never «nothing is open» while one is (the review, L2).
+ */
+export function NextItems({ items, note }: { items: readonly Task[]; note: NextNote }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className={`${CARD} space-y-3`} data-home-next>
@@ -279,7 +282,20 @@ export function NextItems({ items }: { items: readonly Task[] }) {
         הדבר הבא
       </h3>
       {items.length === 0 ? (
-          <p className="text-sm text-ink-soft">אין כרגע משימות פתוחות. מה שעוד לא התחיל — בשלבים למעלה.</p>
+          <div data-next-none className="space-y-1">
+            <p className="text-sm text-ink-soft">{note.text}</p>
+            {note.leftOut.length > 0 && (
+              <ul>
+                {note.leftOut.map((t) => (
+                  <li key={t.key} data-next-left={t.key}>
+                    <Link to={t.to} data-home-link className={`${LINE} text-[15px]`}>
+                      {t.title}: {t.line}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         ) : (
           <ul className="space-y-2">
             {items.map((t) => (
@@ -352,10 +368,13 @@ function AreaCardView({ card: c }: { card: AreaCard }) {
           {c.big.label}
         </span>
       </Link>
-      <Meter pct={c.pct} />
-      <p data-area-line className="text-sm text-ink-soft">
-        {c.line}
-      </p>
+      {/* the area's progress — its bar and its words — a link too (the review, L4): to the area's first page */}
+      <Link to={areaPath(c.key)} data-home-link data-area-progress={c.key} className="flex min-h-11 flex-col justify-center gap-1.5 text-ink-soft hover:text-navy">
+        <Meter pct={c.pct} />
+        <span data-area-line className="text-sm">
+          {c.line}
+        </span>
+      </Link>
       {c.lines.length > 0 && (
         <ul>
           {c.lines.map((l) => (
@@ -450,11 +469,11 @@ export function TheWeek({ view, today, rotaFailed, notify, onDay }: { view: DayV
   );
 }
 
-/** A white card of the week mode: the kit's Section (its title, a count beside it). */
-function DayCard({ title, count, hook, children }: { title: string; count?: ReactNode; hook: string; children: ReactNode }) {
+/** A white card of the week mode: the kit's Section (its title; every number in it is a link — none beside the title). */
+function DayCard({ title, hook, children }: { title: string; hook: string; children: ReactNode }) {
   return (
     <div className={CARD} {...{ [`data-home-${hook}`]: "" }}>
-      <Section title={title} count={count}>
+      <Section title={title}>
         <div className="space-y-2">{children}</div>
       </Section>
     </div>
@@ -520,9 +539,12 @@ function CateringMealCard({ meal: m, notify }: { meal: CateringMeal; notify: Not
       <Button kind="secondary" onClick={() => void copy(m.text, "ההודעה הועתקה")} aria-label={`העתקה להודעה: ${m.title}`}>
         העתקה להודעה
       </Button>
-      <div className="text-ink">
-        <Shown text={shown} label={`ההודעה: ${m.title}`} />
-      </div>
+      {/* the copy that failed, to select by hand: on a light surface — the label reads on the navy card too (the review, L1) */}
+      {shown != null && (
+        <div data-copy-fallback className="rounded-lg bg-card p-2 text-ink">
+          <Shown text={shown} label={`ההודעה: ${m.title}`} />
+        </div>
+      )}
     </div>
   );
 }
@@ -530,7 +552,7 @@ function CateringMealCard({ meal: m, notify }: { meal: CateringMeal; notify: Not
 function Transports({ view, dayWord }: { view: DayView; dayWord: string }) {
   const t = view.transports;
   return (
-    <DayCard title={`הסעות ${dayWord}`} count={t ? t.rows.length : undefined} hook="transports">
+    <DayCard title={`הסעות ${dayWord}`} hook="transports">
       {t == null ? (
         <p className="text-sm text-ink-soft">{NOT_HERE}</p>
       ) : (

@@ -13,7 +13,7 @@ import { shoppingOf } from "../../exports/rota";
 import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../../testing/week";
 import { logisticsPath } from "./areas";
 import {
-  AREA_CARDS, areaCards, cardLine, dayView, homeModeParam, homeStages, homeWhen, nextItems, paymentsCard, progressOf, progressText, shownDay, STAGES, staffClockNow, todayStage,
+  AREA_CARDS, areaCards, cardLine, dayView, homeModeParam, homeStages, homeWhen, nextItems, nextNote, paymentsCard, progressOf, progressText, shownDay, STAGES, staffClockNow, todayStage,
   WEEK_MODE_PATH,
 } from "./dashboard";
 import { homeTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, type TaskState, type TasksInput } from "./tasks";
@@ -100,7 +100,7 @@ describe("«איפה אנחנו»: the stages from the home's tasks, «כאן ה
   });
 
   it("where «היום» is: during the week the week itself; after it nowhere; before it the first stage not done; all done — the week", () => {
-    const s = (states: TaskState[]) => STAGES.map((d, i) => ({ key: d.key, state: states[i] }));
+    const s = (states: TaskState[]) => STAGES.map((d, i) => ({ key: d.key, state: states[i], tasks: [] }));
     const done: TaskState[] = Array(8).fill("done");
     expect(todayStage(s(["done", "open", "empty", ...done.slice(3)]), "before")).toBe("duties");
     expect(todayStage(s(["done", "done", "empty", ...done.slice(3)]), "before")).toBe("staff");
@@ -108,6 +108,30 @@ describe("«איפה אנחנו»: the stages from the home's tasks, «כאן ה
     expect(todayStage(s(done), "before")).toBe("week");
     expect(todayStage(s(["open", ...done.slice(1)]), "during")).toBe("week");
     expect(todayStage(s(["open", ...done.slice(1)]), "after")).toBeNull();
+  });
+
+  it("the review (L3): a stage done but for its tasks not this edition's («לא זמין במחזור הזה») is passed — a read that failed still holds the marker", () => {
+    // every stage before it done, the one after it («אוכל וקניות») open
+    const stages = (speakers: Task[]) =>
+      homeStages(
+        ALL_TASKS.map((k) => (k === "shopping" ? t(k, "open", [0, 1]) : ["requests", "drivers", "payments"].includes(k) ? speakers.find((x) => x.key === k)! : t(k, "done", [1, 1]))),
+        "before",
+      );
+    const here = (k: TaskKey) => ({ ...t(k, "unknown"), line: NOT_HERE });
+    const failed = (k: TaskKey) => ({ ...t(k, "unknown"), line: NOT_LOADED });
+    // a practice week: the requests and transports not this edition's, the payments done — passed
+    let s = stages([here("requests"), here("drivers"), t("payments", "done", [1, 1])]);
+    expect(s.find((x) => x.key === "speakers")!.state).toBe("unknown");
+    expect(todayStage(s, "before")).toBe("food");
+    // every task of it not this edition's but one not started: held (as a stage not started is)
+    s = stages([here("requests"), here("drivers"), t("payments", "empty")]);
+    expect(todayStage(s, "before")).toBe("speakers");
+    // a read that failed: held — it may not be done
+    s = stages([failed("requests"), here("drivers"), t("payments", "done", [1, 1])]);
+    expect(todayStage(s, "before")).toBe("speakers");
+    // an open task beside them: held
+    s = stages([here("requests"), here("drivers"), t("payments", "open", [0, 1])]);
+    expect(todayStage(s, "before")).toBe("speakers");
   });
 
   it("a stage's percentage over its counted tasks, its words, and exactly one «כאן היום»", () => {
@@ -135,6 +159,16 @@ describe("«הדבר הבא»", () => {
     expect(nextItems(stages, 10)).not.toContainEqual(expect.objectContaining({ key: "requests" }));
     // nothing open: nothing next (an empty task is not «next» — it says it has nothing to do yet)
     expect(nextItems(homeStages(homeTasks(input(), NOW), "before"))).toEqual([]);
+    expect(nextNote(homeStages(homeTasks(input(), NOW), "before"))).toEqual({ text: "אין כרגע משימות פתוחות. מה שעוד לא התחיל — בשלבים למעלה.", leftOut: [] });
+  });
+
+  it("the review (L2): nothing next but a payment request open — never «אין כרגע משימות פתוחות»: the request named, its page linked", () => {
+    const tasks = ALL_TASKS.map((k) => (k === "requests" ? t(k, "open", [0, 1]) : t(k, "done", [1, 1])));
+    const stages = homeStages(tasks, "before");
+    expect(nextItems(stages)).toEqual([]);
+    const note = nextNote(stages);
+    expect(note.text).toBe("אין כרגע משימה הבאה — מלבד:");
+    expect(note.leftOut.map((x) => x.key)).toEqual(["requests"]);
   });
 });
 

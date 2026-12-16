@@ -112,8 +112,8 @@ describe("the week's line (daysToWeek, Israel's calendar days)", () => {
   it("in words", () => {
     expect([null, -9, -5, -4, -3, -1, 0, 1, 2, 3, 21].map(weekLine)).toEqual([
       "תאריך השבוע עוד לא נקבע",
-      "השבוע הסתיים", // שלב ו: after its five days
-      "השבוע הסתיים",
+      "השבוע כבר התחיל", // by days alone (whether it ended is homeLine's: today is no day of it)
+      "השבוע כבר התחיל",
       "השבוע כבר התחיל", // Thursday
       "השבוע כבר התחיל",
       "השבוע כבר התחיל",
@@ -139,6 +139,10 @@ describe("the week's line (daysToWeek, Israel's calendar days)", () => {
     expect(line("2027-02-14", "2027-02-16T08:00:00Z")).toBe("השבוע כבר התחיל");
     expect(line("2027-02-14", "2027-02-18T20:00:00Z")).toBe("השבוע כבר התחיל"); // Thursday 22:00
     expect(line("2027-02-14", "2027-02-19T08:00:00Z")).toBe("השבוע הסתיים"); // Friday
+    // the review (M1): Thursday's night after midnight is still Thursday's (todayColumn) — the home shows Thursday as today
+    expect(line("2027-02-14", "2027-02-18T23:00:00Z")).toBe("השבוע כבר התחיל"); // Friday 01:00 in Israel
+    expect(line("2027-02-14", "2027-02-19T04:29:00Z")).toBe("השבוע כבר התחיל"); // Friday 06:29
+    expect(line("2027-02-14", "2027-02-19T04:30:00Z")).toBe("השבוע הסתיים"); // Friday 06:30: over
   });
 });
 
@@ -683,11 +687,12 @@ describe("שלב ו «משמרות הצוות»: every shift of the week with so
 
   it("open: the shifts nobody of the staff is on in — singular and plural; done: someone in each", () => {
     const sunday = { ...EMPTY_ROTA, staff: leads().filter((x) => x.day === 0) };
-    expect(stateLine(one("staff", input({ rota: sunday })))).toEqual(["open", "11 משמרות בלי צוות"]);
+    // the review: the threshold is ours — said «הצעה»
+    expect(stateLine(one("staff", input({ rota: sunday })))).toEqual(["open", "11 משמרות בלי איש/אשת צוות (הצעה: לפחות אחד/ת בכל משמרת)"]);
     expect(counts(one("staff", input({ rota: sunday })))).toEqual([3, 14, 11]);
     const allButThursdayEvening = { ...EMPTY_ROTA, staff: [...leads().filter((x) => x.day < 4), { ...leads()[4], end_min: 870 }] };
-    expect(stateLine(one("staff", input({ rota: allButThursdayEvening })))).toEqual(["open", "משמרת אחת בלי צוות"]);
-    expect(stateLine(one("staff", input({ rota: { ...EMPTY_ROTA, staff: leads() } })))).toEqual(["done", "בכל המשמרות יש צוות"]);
+    expect(stateLine(one("staff", input({ rota: allButThursdayEvening })))).toEqual(["open", "משמרת אחת בלי איש/אשת צוות (הצעה: לפחות אחד/ת בכל משמרת)"]);
+    expect(stateLine(one("staff", input({ rota: { ...EMPTY_ROTA, staff: leads() } })))).toEqual(["done", "בכל המשמרות יש איש/אשת צוות"]);
     expect(counts(one("staff", input({ rota: { ...EMPTY_ROTA, staff: leads() } })))).toEqual([14, 14, 0]);
   });
 });
