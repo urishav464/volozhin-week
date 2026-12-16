@@ -2,14 +2,14 @@
 // way to run a write (its toast, then the rota read again — it is never in Realtime), the problems a form says itself,
 // and the small parts every view draws with. The rota is direct writes under RLS (CONTRACT «תורנויות»): the port cleans
 // every value first (src/data/rota.ts), so a refusal comes back as a code, said in Hebrew beside the form.
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { CommandError } from "../../../data/commands";
 import type { DataPort } from "../../../data/port";
 import type { RotaData } from "../../../data/rota";
 import { codeOf } from "../../../domain/rota";
 import type { Week } from "../../../domain/types";
 import { errorMessage } from "../../../errors";
-import { Button, type useFocusBack } from "../../settings/kit";
+import { Button, INPUT, type useFocusBack } from "../../settings/kit";
 import type { Notify } from "../../speakers/parts";
 
 /** Runs a write: progress on its button (`key`), a toast, the rota read again — after a refusal too. */
@@ -135,4 +135,36 @@ export function refusalOf(check: () => unknown): string | null {
     if (e instanceof CommandError) return e.code;
     throw e;
   }
+}
+
+// ------------------------------------------------------------------ copying a text (v24's caterer and runs; שלב ו the home's caterer)
+
+/** «העתקה»: the text to the clipboard — and when that fails (an old browser, a permission), shown to copy by hand. */
+export function useCopy(notify: Notify) {
+  const [shown, setShown] = useState<string | null>(null);
+  const copy = async (text: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setShown(null);
+      notify("ok", done);
+    } catch {
+      setShown(text);
+      notify("error", "לא הצלחנו להעתיק. הטקסט מוצג למטה: אפשר להעתיק אותו משם.");
+    }
+  };
+  return { shown, copy };
+}
+
+/** The text a failed copy shows, to select and copy by hand. */
+export function Shown({ text, label }: { text: string | null; label: string }) {
+  const id = useId();
+  if (text == null) return null;
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-sm font-bold text-ink">
+        {label}
+      </label>
+      <textarea id={id} readOnly value={text} rows={Math.min(12, text.split("\n").length + 1)} onFocus={(ev) => ev.target.select()} className={`${INPUT} py-2`} />
+    </div>
+  );
 }

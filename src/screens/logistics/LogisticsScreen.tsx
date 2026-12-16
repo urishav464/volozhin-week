@@ -1,7 +1,8 @@
 // «לוגיסטיקה» (/logistics/<area>/<page>, milestone 5ב-2; the logistics areas) — the logistics team's and the admins'
 // pages, ONE tree (areas.ts): five areas, each its pages, and the component that draws each page here (PAGES). Both
-// strips are drawn from it: the areas (with «בית» first — `/logistics` itself, the HOME: LogisticsHome.tsx, a card per
-// area), then the area's pages as smaller pills (none for an area of one page). The areas: «מרצים» — «בקשות» (the
+// strips are drawn from it: the areas (with «בית» first — `/logistics` itself, the HOME: LogisticsHome.tsx, since שלב ו a
+// dashboard — where we are, what is next, what happens today), then the area's pages as smaller pills (none for an area
+// of one page). The areas: «מרצים» — «בקשות» (the
 // payment requests waiting for a decision, as «אישורים» shows them), «הסעות» (the transport board, TransportBoard.tsx —
 // v25 logistics' own: every transport asked, by day and pickup time on a time axis beside the staff shifts, arranged
 // there; it prints «לוח ההסעות» by day or by driver), «תשלומים» (the approved amounts, «שולם» by the existing command,
@@ -85,7 +86,7 @@ export function LogisticsScreen({ port, me }: { port: DataPort; me: Me }) {
   const tabProps: TabProps = { port, week, actor, notify, clear, label: (key && PRINT_LABEL[key]) ?? "" };
 
   return (
-    <div className={`mx-auto ${here && (WIDE.has(here.area) || key === "speakers/transports") ? "max-w-7xl" : "max-w-5xl"} space-y-4 pb-20`}>
+    <div className={`mx-auto ${here && (WIDE.has(here.area) || key === "speakers/transports") ? "max-w-7xl" : key == null ? "max-w-6xl" : "max-w-5xl"} space-y-4 pb-20`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 print:hidden">
         <h2 className="font-display text-2xl font-extrabold text-navy">לוגיסטיקה</h2>
         <EditionSelect />
@@ -130,7 +131,7 @@ export function LogisticsScreen({ port, me }: { port: DataPort; me: Me }) {
               )}
             </div>
           )}
-          {key == null && <LogisticsHome key={week.edition.id} port={port} week={week} actor={actor} />}
+          {key == null && <LogisticsHome key={week.edition.id} port={port} week={week} actor={actor} notify={notify} />}
           {key === "speakers/requests" && <SpeakerRequests port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} />}
           {key === "speakers/transports" && <TransportBoard key={week.edition.id} port={port} week={week} actor={actor} notify={notify} clear={clear} reload={store.reload} label={tabProps.label} />}
           {key === "speakers/payments" && <Payments {...tabProps} reload={store.reload} />}
