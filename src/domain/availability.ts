@@ -28,7 +28,7 @@ export function coveredRows(rows: readonly GridRow[], edition: Edition, day: Day
 
 /**
  * v18: availability typed as a time range — an INPUT method only (the slots stay the one store): «יכול/ה» or «לא»
- * from `start` to `end`, minutes of the grid's day (06:30 = 390 … 06:30 the next morning = 1830; a night hour belongs
+ * from `start` to `end`, minutes of the grid's day (06:15 = 375 … 06:30 the next morning = 1830; a night hour belongs
  * to the day before it).
  */
 export interface AvailabilityRange {

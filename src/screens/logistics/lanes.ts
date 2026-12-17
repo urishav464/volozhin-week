@@ -25,7 +25,7 @@ import { lessonHandler } from "../../domain/handler";
 import { teachMinutes } from "../../domain/message";
 import { pickupInput, pickupMin, typedPickupMin } from "../../domain/pickup";
 import { byCohortOrder, canDrive, presentAt } from "../../domain/rota";
-import { DAY_END, DAY_START, type Day, DAYS, fmt } from "../../domain/time";
+import { DAY_END, STAFF_DAY_START, type Day, DAYS, fmt } from "../../domain/time";
 import { transportState } from "../../domain/stages";
 import type { Lesson, TransportDetails, Week } from "../../domain/types";
 import { speakersOf } from "../../exports/logistics";
@@ -34,7 +34,7 @@ import { onStaffClock } from "../../exports/staffSchedule";
 import { todayColumn } from "../../offline/view";
 
 /** The board's time axis: the grid's day, fixed — 06:30 to 06:30 the next morning. */
-export const AXIS = { start: DAY_START, end: DAY_END } as const;
+export const AXIS = { start: STAFF_DAY_START, end: DAY_END } as const;
 
 /** Where a transport stands on the board (v25): «התבקשה» — logistics' to arrange — or «סודרה» (a driver and a time). */
 export type BoardState = "requested" | "arranged";
@@ -309,7 +309,7 @@ export function tripPieces(day: Day, pickup: number, start: number): { day: Day;
   const at = onStaffClock(day, pickup);
   const out: { day: Day; from: number; to: number }[] = [];
   if (at && at.day !== day) out.push({ day: at.day, from: at.min, to: DAY_END });
-  const from = Math.max(pickup, DAY_START);
+  const from = Math.max(pickup, STAFF_DAY_START);
   out.push({ day, from, to: Math.max(start, from + 1) });
   return out;
 }
@@ -327,7 +327,7 @@ export function driverSuggestions(
 ): DriverSuggestions {
   if (pickup == null) return { at: null, staff: [], cohorts: [] };
   // Sunday before 06:30 has no night before it in the week: its own morning
-  const at = onStaffClock(lesson.day, pickup) ?? { day: lesson.day, min: DAY_START };
+  const at = onStaffClock(lesson.day, pickup) ?? { day: lesson.day, min: STAFF_DAY_START };
   if (!rota) return { at, staff: [], cohorts: [] };
   const team = new Map(week.team.map((t) => [t.id, t.display_name]));
   const ordered = staffInOrder(rota);

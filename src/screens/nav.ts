@@ -67,8 +67,9 @@ export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: stri
   const outputs: NavItem = { to: "/tracking", label: "תוצרים", match: ["/tracking", "/print/", "/export/", "/reader", PRESENTATIONS] };
   items.push(persona === "logistics" ? outputs : { ...outputs, more: true });
   if (persona !== "logistics") {
-    // memorial times (5ב-2): every member reads them; admins plan and place
-    items.push({ to: "/memorial", label: "זמני זיכרון", more: true });
+    // memorial times (5ב-2): every member reads them; admins plan and place. v27: only where the edition's grid has a
+    // memorial row (תשפ"ז has none — the owner's mornings by topic); the address still opens
+    if (hasMemorialRows(week)) items.push({ to: "/memorial", label: "זמני זיכרון", more: true });
     // מכריכה לכריכה (milestone 5a): every member reads it; admins write (logistics' part is «לוגיסטיקה ← חניכים»)
     items.push({ to: "/kk", label: "מכריכה לכריכה", more: true });
   }
@@ -82,6 +83,11 @@ export function navFor(me: Me, persona: Persona, week: Week | null, nowIso: stri
  * The header's two parts below 1024px (Shell.tsx): the row, and what «עוד» opens — in the header's order. From 1024px
  * Shell draws them all in one row. No `more` anywhere (a trainee): nothing behind «עוד», and no «עוד».
  */
+/** Does the edition's grid hold a «זמן זיכרון» row? Unknown (the week not loaded yet) counts as yes, as before v27. */
+export function hasMemorialRows(week: Week | null): boolean {
+  return week == null || week.rows.some((r) => r.kind === "memorial");
+}
+
 export function splitNav(items: readonly NavItem[]): { inline: NavItem[]; more: NavItem[] } {
   return { inline: items.filter((i) => !i.more), more: items.filter((i) => i.more) };
 }

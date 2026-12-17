@@ -1,8 +1,8 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v23 (abea5fc), v24 (eb03132) and
-// v25 (81b1410, what production runs); each new version adds the commit production runs and drops the oldest
-// (CLAUDE.md; v13–v22 were dropped once production ran v25 and v26 came, and their branches below stay as the
+// that, from the last three versions' bases read from git history — v24 (eb03132), v25 (81b1410) and
+// v26 (ed9aa85, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v23 were dropped once production ran v26 and v27 came, and their branches below stay as the
 // record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
@@ -57,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "abea5fc", version: 23 }, // the cohorts' staff, lodging, Saturday night by cohort
   { commit: "eb03132", version: 24 }, // meals, the caterer, shopping runs
-  { commit: "81b1410", version: 25 }, // transports logistics' own, apart from the payment — what production runs before v26
+  { commit: "81b1410", version: 25 }, // transports logistics' own, apart from the payment
+  { commit: "ed9aa85", version: 26 }, // the week built speaker-first — what production runs before v27
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -322,8 +322,13 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       }
     }
     // v26: the old version's day pairs — Monday's owner (a line of the log) who has looked at the day; v26 drops them
-    await asAdmin(() => db.query("select public.set_day_owners($1, 1, array[(select id from public.members where email = 'content@example.org')])", [ed]));
-    await db.query("update public.day_owners set seen_at = '2027-02-01T08:00:00Z' where edition_id = $1", [ed]);
+    // (a v26 base has none: the log's line is written as v18–v25 wrote it)
+    if (version < 26) {
+      await asAdmin(() => db.query("select public.set_day_owners($1, 1, array[(select id from public.members where email = 'content@example.org')])", [ed]));
+      await db.query("update public.day_owners set seen_at = '2027-02-01T08:00:00Z' where edition_id = $1", [ed]);
+    } else {
+      await db.query("insert into public.activity (edition_id, entity, entity_id, kind, detail) values ($1, 'editions', $1, 'day_owners', '{\"day\": 1}')", [ed]);
+    }
     // v26: s2's latest line is a pitch's (propose / unpropose / set_pitch log under «pitches», with the approach's id) —
     // three days after its own last line; and a pitch line naming no approach the backfill can read, later still
     await db.query(
@@ -388,8 +393,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v26, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26);
+  it("is v27, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(27);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -790,7 +795,9 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       `select a.speaker_id, a.touched_at = (select max(x.at) from public.activity x where x.entity = 'approaches' and x.entity_id = a.id and x.at <= a.touched_at) as by_log,
               a.touched_at = (select max(x.at) from public.activity x where x.entity = 'pitches' and x.detail ->> 'approach' = a.id::text) as by_pitch
          from public.approaches a where a.edition_id = $1 and a.speaker_id = any ($2) order by a.speaker_id`, [ed, [s1, s2]])).rows;
-    expect(touched.map((r) => [r.by_log, r.by_pitch])).toEqual([[true, null], [false, true]]);
+    // (a v26 base keeps touched_at itself — the backfill ran on its own base: s2's is its own last line, the pitch's line
+    // written straight into the log after it never touched it)
+    expect(touched.map((r) => [r.by_log, r.by_pitch])).toEqual(version >= 26 ? [[true, null], [true, false]] : [[true, null], [false, true]]);
     // no follow-up on an old row (s1's is v26's own, below); no asked-at time on an old lesson
     expect((await db.query("select to_char(follow_up_on, 'YYYY-MM-DD') as f from public.approaches where edition_id = $1 and speaker_id <> $2 order by speaker_id", [ed, s1])).rows.map((r) => r.f)).toEqual([null, null]);
     expect((await db.query("select count(*)::int as n from public.lessons where transport_asked_at is not null or pay_asked_at is not null")).rows[0].n).toBe(0);

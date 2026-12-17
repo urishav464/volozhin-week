@@ -115,10 +115,16 @@ create schema if not exists app;
 -- asked (lessons.transport_asked_at, pay_asked_at — the database's clock). The
 -- day pairs leave the database: day_owners, set_day_owners and mark_day_seen are
 -- dropped (two definer functions fewer for the browser). No new function for a browser.
+-- v27: תשפ"ז's mornings by topic (DECISIONS «גרסה 27»). The grid's day opens at
+-- 06:15 (375; the staff's clock stays 06:30), and תשפ"ז's grid changes once —
+-- «פתיחת יום» 06:15–07:00, «סדר בוקר» 08:00–10:30 and two lessons to 13:30, lunch
+-- 13:30–14:30, the night ending 06:15, no «דרך ארץ» and no «זמן זיכרון» — its
+-- speakers' marks carried to the new rows, each morning's topic in its settings.
+-- No new table or function.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 26 $$;
+  as $$ select 27 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -129,8 +135,8 @@ create table if not exists public.editions (
   label          text not null unique check (btrim(label) <> ''),
   kind           text not null default 'real' check (kind in ('real', 'practice', 'demo', 'archive')),
   start_date     date,                          -- the Sunday the week opens; NULL = TBD
-  first_day_from integer check (first_day_from between 390 and 1830),   -- Sunday's opening minute; NULL = TBD
-  last_day_until integer not null default 1140 check (last_day_until between 390 and 1830), -- Thursday ends 19:00
+  first_day_from integer check (first_day_from between 375 and 1830),   -- Sunday's opening minute; NULL = TBD
+  last_day_until integer not null default 1140 check (last_day_until between 375 and 1830), -- Thursday ends 19:00
   status         text not null default 'planning' check (status in ('planning', 'active', 'archived')),
   settings       jsonb not null default '{}'::jsonb,
   created_at     timestamptz not null default now()
@@ -383,8 +389,8 @@ create or replace function public.team(p_edition bigint)
 -- re-running this file never overwrites edits.
 create table if not exists public.grid_template (
   id        bigint generated always as identity primary key,
-  start_min integer not null check (start_min between 390 and 1830),
-  end_min   integer not null check (end_min between 390 and 1830 and end_min > start_min),
+  start_min integer not null check (start_min between 375 and 1830),
+  end_min   integer not null check (end_min between 375 and 1830 and end_min > start_min),
   kind      text not null check (kind in ('lesson', 'fixed', 'kk', 'memorial')),
   label     text not null default '',
   days      smallint[] not null default '{0,1,2,3,4}'
@@ -524,8 +530,8 @@ create index if not exists speaker_photos_uploaded_by on public.speaker_photos (
 create table if not exists public.grid_rows (
   id         bigint generated always as identity primary key,
   edition_id bigint not null references public.editions (id) on delete cascade,
-  start_min  integer not null check (start_min between 390 and 1830),
-  end_min    integer not null check (end_min between 390 and 1830 and end_min > start_min),
+  start_min  integer not null check (start_min between 375 and 1830),
+  end_min    integer not null check (end_min between 375 and 1830 and end_min > start_min),
   kind       text not null check (kind in ('lesson', 'fixed', 'kk', 'memorial')),
   label      text not null default '',
   days       smallint[] not null default '{0,1,2,3,4}'
@@ -605,7 +611,7 @@ create table if not exists public.lessons (
   version          integer not null default 1,
   updated_by       bigint,
   created_at       timestamptz not null default now(),
-  check (start_min >= 390 and end_min <= 1830 and start_min < end_min and start_min % 5 = 0 and end_min % 5 = 0),
+  check (start_min >= 375 and end_min <= 1830 and start_min < end_min and start_min % 5 = 0 and end_min % 5 = 0),
   constraint lesson_room_excl exclude using gist (edition_id with =, room_id with =, span with &&) where (state <> 'cancelled')
 );
 create index if not exists lessons_edition on public.lessons (edition_id);
@@ -732,7 +738,7 @@ create or replace function app.check_bounds(p_day integer, p_start integer, p_en
   as $$
   begin
     if p_day is null or p_start is null or p_end is null or p_day not between 0 and 4
-       or p_start < 390 or p_end > 1830 or p_start >= p_end or p_start % 5 <> 0 or p_end % 5 <> 0 then
+       or p_start < 375 or p_end > 1830 or p_start >= p_end or p_start % 5 <> 0 or p_end % 5 <> 0 then
       perform app.refuse('bad_shape');
     end if;
   end
@@ -6677,7 +6683,7 @@ create or replace function public.import_commit(p_kind text, p_payload jsonb) re
           v_day := app.jint(v_item -> 'day');
           v_start := app.jint(v_item -> 'start_min');
           v_end := app.jint(v_item -> 'end_min');
-          if v_day is null or v_start is null or v_end is null or v_day not between 0 and 4 or v_start < 390 or v_end > 1830
+          if v_day is null or v_start is null or v_end is null or v_day not between 0 and 4 or v_start < 375 or v_end > 1830
              or v_start >= v_end or v_start % 5 <> 0 or v_end % 5 <> 0 then
             perform app.refuse('bad_shape');
           end if;
@@ -8171,6 +8177,131 @@ begin
      order by t.sort, t.id;
     delete from public.rota_prep_tasks where edition_id = v_ed and kind = 'item';
   end loop;
+end $$;
+
+-- v27 — the mornings by topic, for תשפ"ז only (DECISIONS «גרסה 27»). The grid's
+-- day opens at 06:15 (375) instead of 06:30 and still closes at 06:30 the next
+-- morning (1830): every check that held a minute of the grid's day (an edition's
+-- opening and close, a row, a lesson, app.check_bounds, the import) to 390–1830
+-- holds it to 375–1830 — on a v26 database the table checks are replaced by name
+-- (a fresh install creates them so), once. The staff's clock (the rota, the staff
+-- shifts, the meals, the shopping runs) stays 06:30 → 06:30. Last year's archive
+-- and the template keep their 06:30 shape.
+do $$
+declare
+  v record;
+begin
+  for v in
+    select * from (values
+      ('editions', 'editions_first_day_from_check', 'check (first_day_from between 375 and 1830)'),
+      ('editions', 'editions_last_day_until_check', 'check (last_day_until between 375 and 1830)'),
+      ('grid_template', 'grid_template_start_min_check', 'check (start_min between 375 and 1830)'),
+      ('grid_template', 'grid_template_check', 'check (end_min between 375 and 1830 and end_min > start_min)'),
+      ('grid_rows', 'grid_rows_start_min_check', 'check (start_min between 375 and 1830)'),
+      ('grid_rows', 'grid_rows_check', 'check (end_min between 375 and 1830 and end_min > start_min)'),
+      ('lessons', 'lessons_check', 'check (start_min >= 375 and end_min <= 1830 and start_min < end_min and start_min % 5 = 0 and end_min % 5 = 0)')
+    ) as t(tbl, con, def)
+  loop
+    if exists (select 1 from pg_constraint
+                where conrelid = format('public.%I', v.tbl)::regclass and conname = v.con
+                  and position('390' in pg_get_constraintdef(oid)) > 0) then
+      execute format('alter table public.%I drop constraint %I', v.tbl, v.con);
+      execute format('alter table public.%I add constraint %I %s', v.tbl, v.con, v.def);
+    end if;
+  end loop;
+end $$;
+
+-- v27: תשפ"ז's mornings, once — the owner's new day: 05:00–06:15 מכריכה לכריכה, 06:15–07:00 a lesson («פתיחת יום»),
+-- 07:00–08:00 breakfast (as it was), 08:00–10:30 «סדר בוקר» (a lesson row: a speaker may be placed in it), 10:30–12:00
+-- and 12:00–13:30 two lessons, 13:30–14:30 lunch; from 14:30 nothing changes. «דרך ארץ» and both «זמן זיכרון» rows go
+-- (and with them the memorial screens, which show only where the grid has a memorial row); each morning's topic is
+-- settings.day_topics (Monday תנ"ך, Tuesday ציונות, Wednesday גמרא, Thursday פילוסופיה; Sunday none). It runs only on
+-- production's edition — real, «תשפ"ז», from 14.2.2027, Sunday's opening TBD (as it stands when v27 is written) —
+-- while its grid still has the old opening row (06:30–07:15), and only when nothing but empty
+-- memorial slots sits in the rows that change — else it says why and changes nothing (the next run tries again).
+-- A speaker's availability on the old morning rows becomes marks on the new ones by the v14 conversion's rule:
+-- «לא» wins every new row an old «לא» row overlaps; «יכול/ה» only where old «יכול/ה» rows cover the new row whole;
+-- else no mark. The deciding row gives its note. A meal's settings and menu move with lunch to 13:30 («נשלח» is
+-- stamped anew: the guard's clock). Nobody's act: nothing is logged.
+do $$
+declare
+  v_ed     bigint;
+  v_block  integer;
+  v_marks  integer;
+  v_before integer;
+begin
+  select e.id into v_ed from public.editions e
+   where e.kind = 'real' and e.label = 'תשפ"ז' and e.start_date = date '2027-02-14' and e.first_day_from is null
+     and exists (select 1 from public.grid_rows r where r.edition_id = e.id and r.kind = 'lesson' and r.start_min = 390 and r.end_min = 435);
+  if v_ed is null then return; end if;
+
+  -- what would be lost: a lesson in a row that goes or moves (06:30–14:30), but an empty memorial slot
+  select count(*) into v_block from public.lessons l
+   where l.edition_id = v_ed and l.start_min < 870 and l.end_min > 390
+     and not (l.kind = 'memorial' and not exists (select 1 from public.memorial_plans p where p.lesson_id = l.id)
+              and not exists (select 1 from public.lesson_speakers s where s.lesson_id = l.id)
+              and not exists (select 1 from public.source_files f where f.lesson_id = l.id));
+  if v_block > 0 then
+    raise notice 'v27: תשפ"ז''s mornings were NOT changed — % lesson(s) sit between 06:30 and 14:30; move them, then run the file again', v_block;
+    return;
+  end if;
+
+  delete from public.lessons l where l.edition_id = v_ed and l.kind = 'memorial' and l.start_min < 870 and l.end_min > 390;
+
+  -- the old marks on the rows that go, as ranges
+  drop table if exists v27_old;
+  create temporary table v27_old on commit drop as
+    select a.speaker_id, a.day, r.start_min, r.end_min, a.kind, a.note, a.id
+      from public.slot_availability a join public.grid_rows r on r.id = a.row_id
+     where a.edition_id = v_ed and r.kind = 'lesson' and r.start_min < 870 and r.end_min > 390;
+  select count(*) into v_before from v27_old;
+
+  delete from public.grid_rows r
+   where r.edition_id = v_ed
+     and (r.kind = 'memorial'
+          or (r.kind = 'lesson' and r.start_min < 870 and r.end_min > 390)
+          or (r.kind = 'fixed' and r.start_min = 480 and r.end_min = 510));
+  update public.grid_rows set start_min = 810, end_min = 870
+   where edition_id = v_ed and kind = 'fixed' and start_min = 795 and end_min = 855;
+  update public.grid_rows set end_min = 1815
+   where edition_id = v_ed and kind = 'kk' and start_min = 1740 and end_min = 1830;
+  insert into public.grid_rows (edition_id, start_min, end_min, kind, label)
+  values (v_ed, 375, 420, 'lesson', 'פתיחת יום'),
+         (v_ed, 480, 630, 'lesson', 'סדר בוקר'),
+         (v_ed, 630, 720, 'lesson', ''),
+         (v_ed, 720, 810, 'lesson', '');
+
+  -- lunch's settings and menu (a meal is its day and start; the guards never move one: copied, then the old deleted)
+  insert into public.rota_meal_settings (edition_id, day, start_min, kind, base_n, catering_sent_at)
+  select edition_id, day, 810, kind, base_n, catering_sent_at from public.rota_meal_settings where edition_id = v_ed and start_min = 795;
+  delete from public.rota_meal_settings where edition_id = v_ed and start_min = 795;
+  insert into public.rota_meal_items (edition_id, day, start_min, name, qty, unit, diet, sort)
+  select edition_id, day, 810, name, qty, unit, diet, sort from public.rota_meal_items where edition_id = v_ed and start_min = 795;
+  delete from public.rota_meal_items where edition_id = v_ed and start_min = 795;
+
+  insert into public.slot_availability (edition_id, speaker_id, day, row_id, kind, note)
+  select v_ed, s.speaker_id, s.day, r.id,
+         case when c.id is not null then 'cannot' else 'can' end,
+         case when c.id is not null then c.note else k.note end
+    from (select distinct speaker_id, day from v27_old) s
+    cross join public.grid_rows r
+    left join lateral (select o.id, o.note from v27_old o
+                        where o.speaker_id = s.speaker_id and o.day = s.day and o.kind = 'cannot'
+                          and o.start_min < r.end_min and o.end_min > r.start_min
+                        order by o.start_min, o.id limit 1) c on true
+    left join lateral (select min(o.id) as id, (array_agg(o.note order by o.start_min, o.id))[1] as note,
+                              sum(least(o.end_min, r.end_min) - greatest(o.start_min, r.start_min)) as covered
+                         from v27_old o
+                        where o.speaker_id = s.speaker_id and o.day = s.day and o.kind = 'can'
+                          and o.start_min < r.end_min and o.end_min > r.start_min) k on true
+   where r.edition_id = v_ed and r.kind = 'lesson' and r.start_min < 870 and s.day = any (r.days)
+     and (c.id is not null or k.covered = r.end_min - r.start_min);
+  get diagnostics v_marks = row_count;
+
+  update public.editions
+     set settings = settings || jsonb_build_object('day_topics', jsonb_build_object('1', 'תנ"ך', '2', 'ציונות', '3', 'גמרא', '4', 'פילוסופיה'))
+   where id = v_ed;
+  raise notice 'v27: תשפ"ז''s mornings changed — % availability mark(s) on the old rows became % on the new ones', v_before, v_marks;
 end $$;
 
 -- ------------------------------------------------------------- reads

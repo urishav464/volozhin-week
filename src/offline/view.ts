@@ -15,7 +15,7 @@ export function savedAtText(iso: string): string {
 }
 
 /**
- * The day column «now» falls in, when the week is on: its date in Israel, the small hours (before 06:30) still the
+ * The day column «now» falls in, when the week is on: its date in Israel, the small hours (before 06:15) still the
  * day before's column, as the grid draws them. null before or after the week, or while its date is TBD.
  */
 export function todayColumn(startDate: string | null, nowIso: string): Day | null {

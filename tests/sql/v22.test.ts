@@ -377,7 +377,7 @@ describe("v22", () => {
 
   describe("the catalog", () => {
     it("is v22 or later (v26 now); app.is_logistics_role pinned, immutable, no API role's to run; members' role check has the four", async () => {
-      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(26);
+      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(27);
       expect((await db.query(
         `select p.prosecdef, p.provolatile, coalesce(array_to_string(p.proconfig, ','), '') as cfg,
                 has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth, has_function_privilege('anon', p.oid, 'EXECUTE') as anon,

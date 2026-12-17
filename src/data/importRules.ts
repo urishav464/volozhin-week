@@ -103,7 +103,7 @@ export interface ArchiveWeek {
  */
 export function cleanLessonRow(l: ArchiveLessonRow, categories: ReadonlySet<number>, speakers: number, week: ArchiveWeek): CleanLessonRow {
   const int = (v: unknown) => typeof v === "number" && Number.isInteger(v);
-  if (!int(l.day) || !int(l.start_min) || !int(l.end_min) || l.day < 0 || l.day > 4 || l.start_min < 390 || l.end_min > 1830 || l.start_min >= l.end_min || l.start_min % 5 !== 0 || l.end_min % 5 !== 0) {
+  if (!int(l.day) || !int(l.start_min) || !int(l.end_min) || l.day < 0 || l.day > 4 || l.start_min < 375 || l.end_min > 1830 || l.start_min >= l.end_min || l.start_min % 5 !== 0 || l.end_min % 5 !== 0) {
     fail("bad_shape");
   }
   if ((l.day === 4 && l.end_min > week.last_day_until) || (l.day === 0 && week.first_day_from != null && l.start_min < week.first_day_from)) fail("bad_shape");

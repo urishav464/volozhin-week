@@ -5,7 +5,7 @@
 // public.set_rota_shifts); the count stays three, so a moved cut never orphans an assignment's shift index.
 // `rotaShiftActive` ≡ app.rota_shift_active (tests/sql/rota.test.ts compares them value for value).
 import type { RotaAssignment, RotaCohort, RotaData, RotaDuty, RotaGroup, ShiftIndex } from "../data/rota";
-import { DAY_END, DAY_START, type Day } from "./time";
+import { DAY_END, STAFF_DAY_START, type Day } from "./time";
 import type { Edition, RotaShiftsSetting } from "./types";
 
 export const SHIFTS: readonly ShiftIndex[] = [0, 1, 2];
@@ -22,7 +22,7 @@ export function rotaShiftsOf(edition: Pick<Edition, "settings">): RotaShiftsSett
 
 /** A shift's whole block, before the week's opening and close cut it: [from, to) in the day's minutes (390–1830). */
 export function shiftBounds(s: RotaShiftsSetting, shift: ShiftIndex): { from: number; to: number } {
-  const edges = [DAY_START, s.cuts[0], s.cuts[1], DAY_END];
+  const edges = [STAFF_DAY_START, s.cuts[0], s.cuts[1], DAY_END];
   return { from: edges[shift], to: edges[shift + 1] };
 }
 

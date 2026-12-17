@@ -23,7 +23,7 @@ import { daysToWeek, israelLocal } from "../../domain/israelTime";
 import { pendingPayments } from "../../domain/mine";
 import { type DietSplit, presentAt, rotaShiftsOf } from "../../domain/rota";
 import { cateringOf, cateringText, mealDayWords, mealName, mealTitle, runsInOrder, runWhen } from "../../domain/shopping";
-import { DAY_START, type Day } from "../../domain/time";
+import { STAFF_DAY_START, type Day } from "../../domain/time";
 import type { Week } from "../../domain/types";
 import { paymentRows, printRows, speakersOf } from "../../exports/logistics";
 import { cohortsInOrder, shiftAt, shoppingOf, staffInOrder, staffWho } from "../../exports/rota";
@@ -324,7 +324,7 @@ export function staffClockNow(startDate: string | null | undefined, nowIso: stri
   if (day == null) return null;
   const [h, m] = israelLocal(nowIso).split("T")[1].split(":").map(Number);
   const min = h * 60 + m;
-  return { day, min: min < DAY_START ? min + 1440 : min };
+  return { day, min: min < STAFF_DAY_START ? min + 1440 : min };
 }
 
 // ------------------------------------------------------------------ «השבוע עצמו»: one day
@@ -523,7 +523,7 @@ export function dayView({ week, rota, seesTransports }: DayInput, day: Day, nowI
   return {
     day,
     today,
-    title: mealDayWords(edition, { day, start: DAY_START }),
+    title: mealDayWords(edition, { day, start: STAFF_DAY_START }),
     catering,
     transports,
     runs,

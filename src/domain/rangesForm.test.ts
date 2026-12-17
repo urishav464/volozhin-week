@@ -21,6 +21,11 @@ describe("the editor's clock", () => {
     expect(gridMinute("06:30", false)).toBe(390);
     expect(gridMinute("06:30", true)).toBe(1830);
     expect(gridMinute("00:00", true)).toBe(1440);
+    // v27: the day opens at 06:15 — as a start it is the day's; as an end, up to 06:30 the next morning's
+    expect(gridMinute("06:15", false)).toBe(375);
+    expect(gridMinute("06:14", false)).toBe(1814);
+    expect(gridMinute("06:15", true)).toBe(1815);
+    expect(gridMinute("07:00", true)).toBe(420);
     for (const bad of ["", "24:00", "12:60", "12", "ab:cd"]) expect(gridMinute(bad, false)).toBeNull();
   });
 
