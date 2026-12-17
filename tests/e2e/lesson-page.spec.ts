@@ -55,7 +55,9 @@ test.describe("demo build — a trainee", () => {
     await expect(header).toContainText("יום ראשון");
     await expect(header).toContainText("17:30–19:00");
     await expect(header).toContainText("משבצת בתהליך");
-    await expect(header).toContainText("היום של חניך/ה א׳ ו-חניך/ה ב׳");
+    // «הבית לפי מרצים»: the header names no pair (the trainee demo's week still gives Sunday its two owners)
+    await expect(header).not.toContainText("היום של");
+    await expect(header).not.toContainText("זוג");
     await expect(page.locator("[data-page-step]")).toHaveCount(6);
     await expect(page.locator("#guest")).toHaveCount(0); // a draft is not on the guests' site
     for (const k of ["pay", "msg", "sources", "escort"]) {
@@ -188,7 +190,7 @@ test.describe("demo build — a trainee", () => {
     // a lesson that is not there
     await page.goto(`${demoUrl()}/lesson/99999?as=trainee`);
     await expect(page.locator("[data-lesson-missing]")).toBeVisible();
-    await expect(page.getByRole("link", { name: "להיום שלי" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "למרצים שלי" })).toBeVisible();
   });
 });
 
@@ -261,35 +263,24 @@ test.describe("demo build — a trainee, «מקורות ומצגת» and the gue
   });
 });
 
-test.describe("demo build — a trainee, on another pair's day", () => {
-  test("the chooser's «הצע» asks first; «ביטול» gives that «הצע» the focus back; the list for the slot is this draft's", async ({ page }) => {
-    // a speaker proposed on Monday — the other pair's day — from their page, after the Confirm
+test.describe("demo build — a trainee, on a day that was another pair's (v18)", () => {
+  test("«הבית לפי מרצים»: nothing asks about the day's pair — the placement and the chooser propose at once; the list for the slot is this draft's", async ({ page }) => {
+    // a speaker proposed on Monday (two other trainees own it in the week's data) from their page: at once
     await page.goto(`${demoUrl()}/speakers/6?as=trainee`);
     const monday = page.locator('#placement [data-place-day="1"]');
     await monday.locator("summary").click();
     await monday.locator("[data-place-option]").first().getByRole("button").click();
-    await monday.getByRole("group", { name: "אישור" }).getByRole("button").first().click();
     await expect(toast(page, /הוצע(ה)? /)).toBeVisible();
+    await expect(page.getByRole("group", { name: "אישור" })).toHaveCount(0);
     await page.locator("#lessons").getByRole("link", { name: "לשיעור" }).first().click();
     await expect(page).toHaveURL(/\/lesson\/(\d+)\?step=place$/);
     const id = Number(/\/lesson\/(\d+)/.exec(page.url())![1]);
-
-    // one more speaker for the slot, from the chooser: asked first, it is the other pair's day
-    const place = step(page, "place");
-    await place.getByRole("button", { name: /הצעת מרצה/ }).click();
-    const pick = place.getByRole("button", { name: "הצע", exact: true }).first();
-    const picked = await pick.locator("xpath=ancestor::li[1]").getAttribute("data-chooser-speaker");
-    await pick.click();
-    const ask = place.getByRole("group", { name: "אישור" });
-    await expect(ask).toContainText("היום הזה של חניך/ה ב׳ ו-חניך/ה ג׳");
-    await ask.getByRole("button", { name: "ביטול" }).click();
-    await expect(ask).toHaveCount(0);
-    await expect(place.locator(`[data-chooser-speaker="${picked}"]`).getByRole("button", { name: "הצע", exact: true })).toBeFocused();
-    // typing in the chooser's search after the cancel leaves the focus there (no stale «follow the row»)
-    await place.getByRole("searchbox", { name: "חיפוש מרצה למשבצת" }).fill("מרצה");
-    await expect(place.getByRole("searchbox", { name: "חיפוש מרצה למשבצת" })).toBeFocused();
+    // the lesson's header names its handler, never a day's pair
+    await expect(page.locator("[data-lesson-header]")).not.toContainText("היום של");
+    await expect(page.locator("[data-lesson-header]")).not.toContainText("זוג");
 
     // she declined: the card leaves for «סירבו כאן», the chooser is back — and the focus in its search
+    const place = step(page, "place");
     const decline = place.locator("[data-pitch-id]").filter({ hasText: "מרצה 06" }).getByRole("button", { name: "סירבה", exact: true });
     await decline.focus();
     await decline.press("Enter");
@@ -297,6 +288,13 @@ test.describe("demo build — a trainee, on another pair's day", () => {
     await expect(place.getByRole("searchbox", { name: "חיפוש מרצה למשבצת" })).toBeFocused();
     // «לכל המרצים שמתאימים למשבצת» names this draft, not only its time (a parallel twin shares it)
     await expect(place.getByRole("link", { name: /לכל המרצים שמתאימים למשבצת/ })).toHaveAttribute("href", new RegExp(`[?&]lesson=${id}(&|$)`));
+
+    // one more speaker for the slot, from the chooser: proposed at once — no «אישור» to answer first
+    const pick = place.getByRole("button", { name: "הצע", exact: true }).first();
+    const picked = await pick.locator("xpath=ancestor::li[1]").getAttribute("data-chooser-speaker");
+    await pick.click();
+    await expect(place.locator("[data-pitch-id]").filter({ hasText: `מרצה ${String(picked).padStart(2, "0")}` })).toBeVisible();
+    await expect(place.getByRole("group", { name: "אישור" })).toHaveCount(0);
   });
 });
 

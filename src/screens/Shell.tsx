@@ -28,6 +28,11 @@ interface Props {
   onSignOut?: () => void;
   /** The sections a signed-in member may open. */
   nav?: NavItem[];
+  /**
+   * From which width every section is in the row (nav.ts navBreak): 1024px (`lg`), or — the staff's twelve, which do not
+   * fit beside the member's name before it — 1280px (`xl`): until then the row's few and «עוד», in the header's one row.
+   */
+  navBreak?: NavBreak;
   /** The grid needs the whole width; notices and forms stay in a reading column (the signed-in header is always full width). */
   full?: boolean;
   /** A quiet line under the header (a new version of the site is waiting). */
@@ -44,17 +49,37 @@ export function sectionActive(item: Pick<NavItem, "to" | "match" | "except">, pa
   return path === item.to || path.startsWith(`${item.to}/`);
 }
 
+/** The width from which the header draws every section in its row. */
+export type NavBreak = "lg" | "xl";
+
 const HEADER_BUTTON = "inline-flex min-h-11 shrink-0 items-center rounded-full border border-white/50 px-3 text-sm font-bold hover:bg-white/10";
 
 /**
- * A section's pill in the header — the row's, «עוד»'s and the panel's alike. From 1024px to 1280px a little slimmer
- * (px-2, the row's gap 2px): the staff's twelve (phase 5 added «מצגות») beside the name and «התנתקות» at 1024px.
+ * A section's pill in the header — the row's, «עוד»'s and the panel's alike. Where every section is in the row from
+ * 1024px (`lg`: logistics' six, a trainee's few) the pills are a little slimmer up to 1280px (px-2, the row's gap 2px).
  */
-const NAV_PILL = "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 lg:px-2 xl:px-2.5 text-sm font-bold transition-colors duration-150";
+const PILL = "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-sm font-bold transition-colors duration-150";
+const NAV_PILL: Record<NavBreak, string> = { lg: `${PILL} px-2.5 lg:px-2 xl:px-2.5`, xl: `${PILL} px-2.5` };
+
+/**
+ * The header's classes by where its row takes every section (the review, L3). `lg`: as since the reset's phase 5.
+ * `xl` (the staff's twelve): from 1024px the sections sit in the header's ONE row all the same — the row's few and
+ * «עוד» — so the name keeps its room, «התנתקות» its gutter and the week's grid its height; «עוד» opens a strip under
+ * the header, over the page (absolute: the header does not grow); from 1280px all twelve are in the row.
+ */
+const NAV: Record<NavBreak, string> = {
+  lg: "lg:order-none lg:w-auto lg:shrink-0 lg:flex-nowrap lg:gap-0.5 lg:overflow-x-auto lg:p-1 xl:gap-1",
+  xl: "lg:order-none lg:w-auto lg:shrink-0 lg:flex-nowrap lg:p-1 xl:overflow-x-auto",
+};
+const MORE_BUTTON: Record<NavBreak, string> = { lg: "lg:hidden", xl: "xl:hidden" };
+const MORE_PANEL: Record<NavBreak, string> = {
+  lg: "lg:flex lg:basis-auto lg:flex-nowrap lg:gap-0.5 lg:border-0 lg:pt-0 xl:gap-1",
+  xl: "lg:absolute lg:inset-x-0 lg:top-full lg:z-30 lg:bg-navy lg:px-4 lg:py-2 lg:shadow-md xl:static xl:z-auto xl:flex xl:basis-auto xl:flex-nowrap xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none",
+};
 const PILL_ON = "bg-paper text-navy shadow-sm";
 const PILL_OFF = "text-white hover:bg-white/10";
 
-export function Shell({ demo, user, onSignOut, nav, full = false, notice, children }: Props) {
+export function Shell({ demo, user, onSignOut, nav, navBreak = "lg", full = false, notice, children }: Props) {
   const path = useLocation().pathname;
   return (
     <div className="app-shell min-h-dvh flex flex-col">
@@ -64,7 +89,8 @@ export function Shell({ demo, user, onSignOut, nav, full = false, notice, childr
         </div>
       )}
       {/* Prat Navy, the seal in white beside the name; on it the focus ring is gold (index.css, .on-navy) */}
-      <header className="on-navy bg-navy text-white shadow-md print:hidden">
+      {/* `relative`: «עוד»'s strip (MORE_PANEL.xl) hangs under it */}
+      <header className="on-navy relative bg-navy text-white shadow-md print:hidden">
         {/* Signed in, the header keeps one width on every screen, so a section link stays under the pointer.
             Below 1024px the sections move to a row of their own, under the name and «התנתקות» — one row:
             since the reset's phase 5 the sections a role uses less sit behind «עוד» (HeaderNav, below).
@@ -84,10 +110,10 @@ export function Shell({ demo, user, onSignOut, nav, full = false, notice, childr
               </span>
             )}
           </h1>
-          {nav && nav.length > 0 && <HeaderNav items={nav} path={path} />}
+          {nav && nav.length > 0 && <HeaderNav items={nav} path={path} at={navBreak} />}
           <div className="ms-auto flex h-14 min-w-0 items-center gap-2 sm:gap-3">
             {user && (
-              <span className="truncate text-sm" title={`${user.name} · ${user.roleLabel}`}>
+              <span data-user-name className="truncate text-sm" title={`${user.name} · ${user.roleLabel}`}>
                 {user.name} · <span className="text-white/80">{user.roleLabel}</span>
               </span>
             )}
@@ -112,9 +138,10 @@ export function Shell({ demo, user, onSignOut, nav, full = false, notice, childr
  * so the panel's list is drawn ONCE: from 1024px it is simply the row's end, «עוד» hidden. It closes on Escape (the
  * focus back on «עוד»), on a tap outside it, and when the page changes (a link in it gives «עוד» the focus, so it never
  * falls to the page). While the page is under a section behind it, «עוד» wears the active pill: «עוד, כאן: …».
- * A trainee's four or five need no «עוד» (no `more`: no button).
+ * A trainee's four or five need no «עוד» (no `more`: no button). `at` (nav.ts navBreak): where «1024px» above is 1280px —
+ * the staff's twelve — the row's few and «עוד» sit in the header's one row from 1024px, and the panel hangs under the header.
  */
-function HeaderNav({ items, path }: { items: NavItem[]; path: string }) {
+function HeaderNav({ items, path, at }: { items: NavItem[]; path: string; at: NavBreak }) {
   const { inline, more } = splitNav(items);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -154,9 +181,9 @@ function HeaderNav({ items, path }: { items: NavItem[]; path: string }) {
 
   return (
     // lg:p-1: the sideways-scroll box clips what overflows it, so a link's focus ring (4px out) needs the room
-    <nav aria-label="אזורי המערכת" className="order-last flex w-full flex-wrap gap-1 pb-2 lg:order-none lg:w-auto lg:shrink-0 lg:flex-nowrap lg:gap-0.5 lg:overflow-x-auto lg:p-1 xl:gap-1">
+    <nav aria-label="אזורי המערכת" className={`order-last flex w-full flex-wrap gap-1 pb-2 ${NAV[at]}`}>
       {inline.map((item) => (
-        <NavLink key={item.to} item={item} path={path} />
+        <NavLink key={item.to} item={item} path={path} pill={NAV_PILL[at]} />
       ))}
       {more.length > 0 && (
         <>
@@ -169,25 +196,27 @@ function HeaderNav({ items, path }: { items: NavItem[]; path: string }) {
             data-nav-more
             data-active={here ? "" : undefined}
             onClick={() => setOpen((v) => !v)}
-            className={`${NAV_PILL} lg:hidden ${here ? PILL_ON : open ? "bg-white/15 text-white" : PILL_OFF}`}
+            className={`${NAV_PILL[at]} ${MORE_BUTTON[at]} ${here ? PILL_ON : open ? "bg-white/15 text-white" : PILL_OFF}`}
           >
             {MORE_LABEL}
             <span aria-hidden className={`text-xs motion-safe:transition-transform ${open ? "rotate-180" : ""}`}>
               ▾
             </span>
           </button>
-          {/* below 1024px: only while open, a line of its own under the row; from 1024px: the row's end */}
+          {/* below the break: only while open — a line of its own under the row (under the header, from 1024px, where
+              the break is 1280px); from the break: the row's end */}
           <ul
             ref={panel}
             id="nav-more"
             data-nav-more-panel
-            className={`${open ? "flex" : "hidden"} basis-full flex-wrap gap-1 border-t border-white/20 pt-1 lg:flex lg:basis-auto lg:flex-nowrap lg:gap-0.5 lg:border-0 lg:pt-0 xl:gap-1`}
+            className={`${open ? "flex" : "hidden"} basis-full flex-wrap gap-1 border-t border-white/20 pt-1 ${MORE_PANEL[at]}`}
           >
             {more.map((item) => (
               <li key={item.to} className="flex">
                 <NavLink
                   item={item}
                   path={path}
+                  pill={NAV_PILL[at]}
                   onPick={() => {
                     // the same page again (no route change): close all the same, the focus on «עוד»
                     if (!open) return;
@@ -204,7 +233,7 @@ function HeaderNav({ items, path }: { items: NavItem[]; path: string }) {
   );
 }
 
-function NavLink({ item, path, onPick }: { item: NavItem; path: string; onPick?: () => void }) {
+function NavLink({ item, path, pill, onPick }: { item: NavItem; path: string; pill: string; onPick?: () => void }) {
   const isActive = sectionActive(item, path);
   return (
     <Link
@@ -213,7 +242,7 @@ function NavLink({ item, path, onPick }: { item: NavItem; path: string; onPick?:
       aria-current={isActive ? "page" : undefined}
       aria-label={item.badge ? `${item.label}, ${item.badge} ${item.badgeLabel ?? ""}`.trim() : undefined}
       onClick={onPick}
-      className={`${NAV_PILL} ${isActive ? PILL_ON : PILL_OFF}`}
+      className={`${pill} ${isActive ? PILL_ON : PILL_OFF}`}
     >
       {item.label}
       {!!item.badge && (

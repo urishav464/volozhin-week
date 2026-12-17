@@ -1,63 +1,39 @@
 // The staff's screens (the reset, phase 3) in a real browser, demo build (the instructor, a global admin), every width.
-// «ימים» (/day/:d): the day owners set in «הגדרות ← צוות ← ימים» (the default demo has none), then any day as a wide
-// page — a tab each, the pair named (or «אין עדיין זוג ליום» with the way to set it), the slots in time order each with
-// its next step and handler, «חריגים» (handled outside the pair; nothing on a day with no pair), «ראיתי» only for an
-// owner of the day; /day with no day is my first owned day; /myday and a bad day send staff to /day. The grid's
-// «אחריות»: each day's header names its pair and a card handled outside it is «חריג» — the same lessons «ימים» lists;
-// a day with no pair marks nothing. «התקדמות» is a lesson × step table in the grid's place (cards on a phone and a
+// «ימים» (/day/:d): any day as a wide page — a tab each, the slots in time order each with its next step and handler.
+// «הבית לפי מרצים»: a day has no owners — no pair named, no «שלי» on a tab, no «חריגים», no «ראיתי»; /day with no day
+// is today's (Sunday while the date is TBD); a bad day goes to /day; /myday only redirects home. The grid's «אחריות»:
+// the handler's colour on each card and «רק של X» — no pair in a day's header, no «חריג». «התקדמות» is a lesson × step
+// table in the grid's place (cards on a phone and a
 // tablet): its rows, the six steps as links to the lesson page, its filters. The writing grid stays the staff's `/` (and
 // since the reset's phase 5 `/grid` is it too): no pool, a closed lesson's panel a summary — its five stages to read,
 // «לדף השיעור», no stage worked there —, a speaker's name to their page, «+ מרצה חדש/ה» to /speakers/new. An admin's
 // «ימים» leads to «אתר האורחים» for the day.
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
 import { demoWeek } from "../../src/data/demoWeek";
-import { noSidewaysScroll } from "./helpers";
+import { goSection, noSidewaysScroll, sectionLink } from "./helpers";
 
 const demoUrl = () => process.env.E2E_DEMO_URL!;
 
-const toast = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
-const nav = (page: Page) => page.getByRole("banner").getByRole("navigation", { name: "אזורי המערכת" });
 const slot = (page: Page, speaker: string) => page.locator("[data-slot-card]").filter({ hasText: speaker });
 const dayTab = (page: Page, name: string) => page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab", { name: new RegExp(`^${name}`) });
 
 /** The demo's lessons by place (src/data/demoWeek.ts). */
 const lessonAt = (day: number, start: number) => demoWeek().lessons.find((l) => l.day === day && l.start_min === start && l.kind === "lesson" && l.state === "closed")!.id;
-const draftAt = (day: number, start: number) => demoWeek().lessons.find((l) => l.day === day && l.start_min === start && l.kind === "lesson" && l.state === "draft")!.id;
-
-/** «הגדרות ← צוות ← ימים»: Sunday to חניך/ה א׳ and ב׳; Monday to the instructor (the demo's user) and חניך/ה ב׳. */
-async function setDayOwners(page: Page) {
-  await page.goto(`${demoUrl()}/settings/team`);
-  for (const [day, a, b, name] of [
-    [0, "2", "3", "ראשון"],
-    [1, "1", "3", "שני"],
-  ] as const) {
-    await page.locator(`[data-day-owner-select="${day}:0"]`).selectOption(a);
-    await page.locator(`[data-day-owner-select="${day}:1"]`).selectOption(b);
-    await page.locator(`li[data-day-owners="${day}"]`).getByRole("button", { name: /שמירה/ }).click();
-    await expect(toast(page, `נשמר: יום ${name}`)).toBeVisible();
-  }
-}
-
-/** The lesson ids of a list's rows, as an attribute names them. */
-const ids = (page: Page, selector: string, attr: string) => page.locator(selector).evaluateAll((els, a) => els.map((e) => Number(e.getAttribute(a))).sort((x, y) => x - y), attr);
-const slotIds = (page: Page, selector: string) =>
-  page.locator(selector).evaluateAll((els) => els.map((e) => Number((e.getAttribute("data-slot-card") ?? "").split(":")[1])).sort((x, y) => x - y));
 
 test.describe("demo build — «ימים»", () => {
-  test("any day as a wide page: the pair, the slots with their next steps, «חריגים», «ראיתי» only for an owner", async ({ page }) => {
-    await setDayOwners(page);
-    await nav(page).getByRole("link", { name: "ימים" }).click();
-    // no day in the address: my first owned day (Monday)
+  test("any day as a wide page: the slots with their next steps and handlers — a day with no owners: no pair, no «חריגים», no «ראיתי»", async ({ page }) => {
+    await page.goto(demoUrl());
+    await goSection(page, "ימים"); // behind «עוד» below 1024px since «תמונת מצב» came
+    // no day in the address: today's column — Sunday while the week's date is TBD
     await expect(page).toHaveURL(/\/day$/);
-    await expect(nav(page).getByRole("link", { name: "ימים" })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("[data-day-page]")).toHaveAttribute("data-day-page", "1");
-    await expect(page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab")).toHaveCount(5);
+    await expect(sectionLink(page, "ימים")).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("[data-day-page]")).toHaveAttribute("data-day-page", "0");
+    // a tab per day, its name alone: no day is anyone's
+    await expect(page.getByRole("tablist", { name: "ימי השבוע" }).getByRole("tab")).toHaveText(["ראשון", "שני", "שלישי", "רביעי", "חמישי"]);
+    await dayTab(page, "שני").click();
+    await expect(page).toHaveURL(/\/day\/1$/);
     await expect(dayTab(page, "שני")).toHaveAttribute("aria-selected", "true");
-    await expect(dayTab(page, "שני")).toContainText("שלי");
-    // the chip is a word of its own to a screen reader («שני (שלי)», never «שנישלי»); a day not mine is its name alone
-    await expect(dayTab(page, "שני")).toHaveAccessibleName("שני (שלי)");
-    await expect(dayTab(page, "שלישי")).toHaveAccessibleName("שלישי");
-    await expect(page.locator("[data-day-pair]")).toHaveText("הזוג: מדריך/ה (הדגמה) ו-חניך/ה ב׳");
+    await expect(dayTab(page, "שני")).toHaveAccessibleName("שני");
     await expect(page.locator("[data-day-balance]")).toBeVisible();
 
     // the slots in time order, each with its next step; a lesson someone else handles names them
@@ -75,59 +51,33 @@ test.describe("demo build — «ימים»", () => {
     await expect(slot(page, "מרצה 25").locator("[data-slot-handler]")).toHaveText("בטיפול חניך/ה א׳");
     await noSidewaysScroll(page);
 
-    // «חריגים»: handled outside the pair — highlighted in the slots, listed below, «חדש» for an owner until «ראיתי»
-    const others = page.getByRole("region", { name: "חריגים — בטיפול מי שאינו מהזוג" });
-    expect(await ids(page, "[data-other-lesson]", "data-other-lesson")).toEqual([lessonAt(1, 600), lessonAt(1, 930), lessonAt(1, 1470)].sort((a, b) => a - b));
-    expect(await slotIds(page, "[data-slot-card][data-exception]")).toEqual(await ids(page, "[data-other-lesson]", "data-other-lesson"));
-    await expect(slot(page, "מרצה 25")).toContainText("חריג");
-    await expect(others.locator("[data-fresh]")).toHaveCount(3);
-    await others.getByRole("button", { name: "ראיתי" }).click();
-    await expect(others.locator("[data-fresh]")).toHaveCount(0);
-    await expect(others.getByRole("button", { name: "ראיתי" })).toHaveCount(0);
-    await expect(page.locator("#day-others")).toBeFocused(); // the button went with the marks: the list keeps the focus
-    await expect(others.locator("[data-other-lesson]")).toHaveCount(3); // still listed, no longer new
+    // nothing of a pair: on this day or any other
+    for (const day of ["שני", "ראשון", "רביעי"]) {
+      await dayTab(page, day).click();
+      await expect(page.locator("[data-slot-card]").first()).toBeVisible();
+      await expect(page.locator("[data-day-pair], [data-others], [data-other-lesson], [data-fresh], [data-exception]")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "ראיתי" })).toHaveCount(0);
+      await expect(page.locator("[data-day-page]")).not.toContainText("זוג");
+      await expect(page.locator("[data-day-page]")).not.toContainText("חריג");
+    }
 
     // a slot's step opens its lesson page there
+    await dayTab(page, "שני").click();
     await slot(page, "מרצה 12").getByRole("link", { name: "לשיעור" }).click();
     await expect(page).toHaveURL(new RegExp(`/lesson/${lessonAt(1, 1200)}\\?step=msg$`));
     await expect(page.locator('[data-page-step="msg"] h3 button')).toHaveAttribute("aria-expanded", "true");
     await page.goBack();
 
-    // ← is the next day (right to left): Tuesday has no pair — nothing is an exception, and an admin is shown where to set it
+    // ← is the next day (right to left)
     await dayTab(page, "שני").press("ArrowLeft");
     await expect(page).toHaveURL(/\/day\/2$/);
     await expect(dayTab(page, "שלישי")).toBeFocused();
-    await expect(page.locator("[data-day-pair]")).toContainText("אין עדיין זוג ליום");
-    const setIt = page.locator("[data-day-pair]").getByRole("link", { name: "קובעים ב«הגדרות ← צוות ← ימים»" });
-    await expect(setIt).toHaveAttribute("href", "/settings/team");
-    expect((await setIt.boundingBox())!.height).toBeGreaterThanOrEqual(44); // a finger's target, like every settings link
-    await expect(page.locator("[data-slot-card][data-exception]")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "חריגים — בטיפול מי שאינו מהזוג" })).toHaveCount(0);
     await noSidewaysScroll(page);
-
-    // Sunday is the other pair's: its exceptions, and no «ראיתי» or «חדש» for whoever does not own it
-    await dayTab(page, "ראשון").click();
-    await expect(page).toHaveURL(/\/day\/0$/);
-    await expect(page.locator("[data-day-pair]")).toHaveText("הזוג: חניך/ה א׳ ו-חניך/ה ב׳");
-    expect(await ids(page, "[data-other-lesson]", "data-other-lesson")).toEqual([lessonAt(0, 600), lessonAt(0, 870), draftAt(0, 960)].sort((a, b) => a - b));
-    expect(await slotIds(page, "[data-slot-card][data-exception]")).toEqual(await ids(page, "[data-other-lesson]", "data-other-lesson"));
-    await expect(page.getByRole("button", { name: "ראיתי" })).toHaveCount(0);
-    await expect(page.locator("[data-fresh]")).toHaveCount(0);
-    await noSidewaysScroll(page);
-
-    // the grid's «אחריות» marks the same lessons, by the same rule
-    await nav(page).getByRole("link", { name: "השבוע" }).click();
-    await page.getByRole("radio", { name: "אחריות" }).click();
-    const tab = page.getByRole("tablist", { name: "ימים" });
-    if (await tab.isVisible()) await tab.getByRole("tab", { name: /ראשון/ }).click();
-    expect(await ids(page, '[data-day="0"] [data-lesson-id][data-exception]', "data-lesson-id")).toEqual([lessonAt(0, 600), lessonAt(0, 870), draftAt(0, 960)].sort((a, b) => a - b));
   });
 
-  test("/day without a pair anywhere opens Sunday; a day that is not one goes to /day; /myday is a trainee's — staff go to /day", async ({ page }) => {
+  test("/day opens Sunday while the date is TBD; a day that is not one goes to /day; /myday only redirects home — the staff's grid", async ({ page }) => {
     await page.goto(`${demoUrl()}/day`);
     await expect(page.locator("[data-day-page]")).toHaveAttribute("data-day-page", "0");
-    await expect(page.locator("[data-day-pair]")).toContainText("אין עדיין זוג ליום");
-    await expect(page.locator("[data-slot-card][data-exception]")).toHaveCount(0); // a day with no owners marks nothing
     // an admin's way to what guests will see of the day (the reset, phase 5)
     const guests = page.locator("[data-day-guests]");
     await expect(guests).toHaveText("אתר האורחים ליום הזה ‹");
@@ -138,37 +88,32 @@ test.describe("demo build — «ימים»", () => {
     await page.goto(`${demoUrl()}/day/9`);
     await expect(page).toHaveURL(/\/day$/);
     await page.goto(`${demoUrl()}/myday`);
-    await expect(page).toHaveURL(/\/day$/);
-    await expect(page.getByRole("heading", { name: "ימים", level: 2 })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${demoUrl()}/$`));
+    await expect(page.getByRole("radiogroup", { name: "עדשה" })).toBeVisible();
   });
 });
 
 test.describe("demo build — the grid's lenses", () => {
-  test("«אחריות»: each day's header names its pair, a card handled outside it is «חריג», a day with no pair marks nothing", async ({ page }, info) => {
+  test("«אחריות»: the handler's colour on each card and «רק של X» — no pair in a day's header, no «חריג»", async ({ page }, info) => {
     const wide = info.project.name === "desktop";
-    await setDayOwners(page);
-    await nav(page).getByRole("link", { name: "השבוע" }).click();
-    await expect(page.locator("[data-day-pair]")).toHaveCount(0); // only under «אחריות»
+    await page.goto(demoUrl());
     await page.getByRole("radio", { name: "אחריות" }).click();
-    await expect(page.locator("[data-owner-note]")).toHaveText("חריג: שיעור שמטופל על ידי מי שאינו מהזוג של היום.");
     const day = async (name: string) => {
       if (!wide) await page.getByRole("tablist", { name: "ימים" }).getByRole("tab", { name: new RegExp(name) }).click();
     };
+    for (const name of ["ראשון", "שני", "שלישי"]) {
+      await day(name);
+      await expect(page.locator("[data-lesson-id][data-owner]").first()).toBeVisible();
+      await expect(page.locator("[data-day-pair], [data-owner-note], [data-exception], [data-mine-day]")).toHaveCount(0);
+      await expect(page.getByText("חריג", { exact: true })).toHaveCount(0); // (a memorial time's «בלי חריגה» is another word)
+      await expect(page.locator("[data-day-header]").first()).not.toContainText("זוג");
+    }
+    // each card says who handles it
     await day("ראשון");
-    await expect(page.locator('[data-day-header="0"] [data-day-pair]').first()).toHaveText("הזוג: חניך/ה א׳ ו-חניך/ה ב׳");
-    const sunday = page.locator('[data-day="0"] [data-lesson-id][data-exception]');
-    await expect(sunday).toHaveCount(3);
-    await expect(sunday.first()).toContainText("חריג");
-    await expect(page.locator(`[data-lesson-id="${lessonAt(0, 600)}"]`)).toHaveAttribute("aria-label", /, חריג: בטיפול מי שאינו מהזוג של היום$/);
-    await expect(page.locator(`[data-lesson-id="${lessonAt(0, 510)}"]`)).not.toHaveAttribute("data-exception"); // the pair's own
-    await day("שני");
-    await expect(page.locator('[data-day-header="1"] [data-day-pair]').first()).toHaveText("הזוג: מדריך/ה (הדגמה) ו-חניך/ה ב׳");
-    await expect(page.locator('[data-day="1"] [data-lesson-id][data-exception]')).toHaveCount(3);
-    await day("שלישי");
-    await expect(page.locator('[data-day-header="2"] [data-day-pair]').first()).toHaveText("אין זוג ליום");
-    await expect(page.locator('[data-day="2"] [data-lesson-id][data-exception]')).toHaveCount(0);
-    if (wide) await expect(page.locator("[data-day-header] [data-day-pair]")).toHaveCount(5);
-    // «רק של X» stays: the others fade, the marks stay
+    await expect(page.locator(`[data-lesson-id="${lessonAt(0, 510)}"]`)).toHaveAttribute("data-owner", "2");
+    await expect(page.locator(`[data-lesson-id="${lessonAt(0, 600)}"]`)).toHaveAttribute("data-owner", "4");
+    await expect(page.locator(`[data-lesson-id="${lessonAt(0, 600)}"]`)).not.toHaveAttribute("aria-label", /חריג/);
+    // «רק של X» stays: the others fade
     await page.getByRole("group", { name: "מקרא האחריות" }).getByRole("button", { name: "חניך/ה ג׳" }).click();
     await expect(page.getByRole("group", { name: "מקרא האחריות" }).getByRole("button", { name: "רק של חניך/ה ג׳" })).toHaveAttribute("aria-pressed", "true");
     await day("ראשון");

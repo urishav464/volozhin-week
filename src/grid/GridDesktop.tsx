@@ -24,13 +24,11 @@ interface Props {
   onDayPanel?: (day: Day) => void;
   /** Nothing to place, shape or add: a free cell is only a label; a card still opens. */
   readOnly?: boolean;
-  /** The days the viewer owns (v18 day owners): their headers say «היום שלי». */
-  mine?: ReadonlySet<Day>;
 }
 
 const COLS = "3.25rem repeat(5, minmax(0, 1fr))";
 
-export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false, mine }: Props) {
+export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false }: Props) {
   const { layout } = model;
   const { edition } = model.week;
 
@@ -43,8 +41,6 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
             key={dm.day}
             model={model}
             dm={dm}
-            mine={mine?.has(dm.day)}
-            pairLine={lens === "owner"}
             onOpen={onDayPanel && !readOnly ? () => onDayPanel(dm.day) : undefined}
           />
         ))}

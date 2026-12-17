@@ -1,4 +1,4 @@
-// Who handles a lesson — the ONE rule (the reset, phase 3): the current lead speaker's approach's owner. «היום שלי»,
+// Who handles a lesson — the ONE rule (the reset, phase 3): the current lead speaker's approach's owner. «המרצים שלי»,
 // the lesson page's stages, «אחרי השבוע» and the transport board all ask it here; the grid's «אחריות» lens
 // (src/grid/owners.ts lessonOwner) adds a draft's first live pitch on top of it.
 import type { Week } from "./types";

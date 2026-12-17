@@ -11,8 +11,8 @@ import type { WeekSnapshot } from "./offline/snapshot";
 import { indexedDbKeyValue, OfflineCopy } from "./offline/store";
 import { Notice } from "./screens/Notice";
 import { ScreenBoundary } from "./screens/ScreenBoundary";
-import { MyDayScreen } from "./screens/myday/MyDayScreen";
-import { afterRedirect, approvalsRedirect, gridRedirect, homeRedirect, mineRedirect, myDayRedirect, navFor, PRESENTATIONS } from "./screens/nav";
+import { TraineeHome } from "./screens/home/TraineeHome";
+import { afterRedirect, approvalsRedirect, gridRedirect, homeRedirect, mineRedirect, navBreak, navFor, PRESENTATIONS } from "./screens/nav";
 import { OfflineWeek } from "./screens/OfflineWeek";
 import { SettingsScreen } from "./screens/settings/SettingsScreen";
 import { Shell, UpdateBanner } from "./screens/Shell";
@@ -46,6 +46,8 @@ const AfterScreen = lazy(() => import("./screens/after/AfterScreen").then((m) =>
 // The reset, phase 5 — «מצגות» (every member by address; a page of «תוצרים» since the logistics areas) and «תוצרים ← אתר האורחים» (admins)
 const PresentationsScreen = lazy(() => import("./screens/presentations/PresentationsScreen").then((m) => ({ default: m.PresentationsScreen })));
 const GuestsScreen = lazy(() => import("./screens/outputs/GuestsScreen").then((m) => ({ default: m.GuestsScreen })));
+// «הבית לפי מרצים» — the staff's overview (a trainee's home, TraineeHome, is in the first bundle: it is their `/`)
+const StaffOverview = lazy(() => import("./screens/home/StaffOverview").then((m) => ({ default: m.StaffOverview })));
 // The logistics areas — «מלווים», every member's (also «לוגיסטיקה ← חניכים ← מלווים»)
 const EscortsPage = lazy(() => import("./screens/escorts/EscortsPage").then((m) => ({ default: m.EscortsPage })));
 
@@ -197,6 +199,7 @@ export default function App() {
         full={(!!me && ((path === "/" && persona === "staff") || FULL_WIDTH.has(path) || path.startsWith("/logistics/speakers/transports"))) || !!offlineMe}
         user={header ? { name: header.display_name || header.email, roleLabel: ROLE_LABEL[topRole(header)] } : null}
         nav={me && persona ? navFor(me, persona, store.week) : undefined}
+        navBreak={navBreak(persona)}
         onSignOut={signedIn && !demo ? () => void signOut() : undefined}
         notice={update.ready ? <UpdateBanner onApply={update.apply} /> : undefined}
       >
@@ -247,14 +250,14 @@ export default function App() {
 const FULL_WIDTH = new Set(["/tracking", "/week", PRESENTATIONS]);
 
 /**
- * `/`: a trainee's home is «היום שלי»; staff keep the writing grid there (their overview); logistics' home is
- * «לוגיסטיקה ← בית» (`/logistics`, the reset, phase 4 — nav.ts homeRedirect).
+ * `/`: a trainee's home is «המרצים שלי» («הבית לפי מרצים»); staff keep the writing grid there («תמונת מצב» is
+ * `/overview`); logistics' home is «לוגיסטיקה ← בית» (`/logistics`, the reset, phase 4 — nav.ts homeRedirect).
  */
 function Home({ port, me, persona }: { port: DataPort; me: Me; persona: Persona | null }) {
   const to = homeRedirect(persona);
   if (to) return <Navigate replace to={to} />;
   if (persona !== "trainee") return <WeekScreen port={port} me={me} />;
-  return <MyDayScreen port={port} me={me} />;
+  return <TraineeHome me={me} />;
 }
 
 /** An address another persona's (nav.ts): sent on, else its own page. */
@@ -328,11 +331,12 @@ function GateScreen(props: {
       // designer's export an admin's; the reader (v19) every member's — content and admins build it whole, logistics
       // build, download and mark «נשלח לדפוס» — «לוגיסטיקה» logistics' and admins' (the
       // screens also check the edition on screen). «תורנויות» is edited in «לוגיסטיקה» (/logistics/rota/<view>) and
-      // printed from «תוצרים» (/print/rota), which every member reads. The reset, phase 2: a trainee's `/` is «היום
-      // שלי» (Home); the trainee's pages — /week, /speakers…, /lesson/:id — are every member's by address (the
-      // commands decide what each may do), and the old grid stays at /grid. Phase 3: the staff's «ימים» is /day/:d
-      // (DayScreen sends a trainee or logistics elsewhere by itself), /myday is a trainee's — staff go to /day,
-      // logistics home; «אחרי השבוע» (/after) is content's and admins', never logistics'; /mine only redirects.
+      // printed from «תוצרים» (/print/rota), which every member reads. The reset, phase 2: a trainee's `/` is their
+      // home (Home — «המרצים שלי» since «הבית לפי מרצים»); the trainee's pages — /week, /speakers…, /lesson/:id — are
+      // every member's by address (the commands decide what each may do). Phase 3: the staff's «ימים» is /day/:d
+      // (DayScreen sends a trainee or logistics elsewhere by itself); /myday only redirects to `/` since «היום שלי»
+      // went; «אחרי השבוע» (/after) is content's and admins', never logistics'; /mine only redirects. «תמונת מצב»
+      // (/overview) is the staff's — the screen sends anyone else home.
       // Phase 4: logistics' home is /logistics (no tab; an unknown tab goes there too) — their `/`, /myday, /day/* and
       // /after all land there, and the catch-all `*` → `/` → /logistics. Phase 5: /grid is staff's `/` (anyone else
       // /week — GridRedirect); «מצגות» (/presentations) is every member's by address (the bucket's rules decide who
@@ -344,8 +348,9 @@ function GateScreen(props: {
         <Suspense fallback={<p className="text-ink-soft text-center mt-10">טוען…</p>}>
         <Routes>
           <Route path="/" element={<Home port={props.port} me={gate.me} persona={props.persona} />} />
-          <Route path="/myday" element={redirectOr(myDayRedirect(props.persona), <MyDayScreen port={props.port} me={gate.me} />)} />
-          <Route path="/day/:d?" element={<DayScreen port={props.port} me={gate.me} />} />
+          <Route path="/overview" element={<StaffOverview me={gate.me} />} />
+          <Route path="/myday" element={<Navigate replace to="/" />} />
+          <Route path="/day/:d?" element={<DayScreen me={gate.me} />} />
           <Route path="/after" element={redirectOr(afterRedirect(props.persona), <AfterScreen port={props.port} me={gate.me} />)} />
           <Route path="/week" element={<ReadOnlyWeek port={props.port} me={gate.me} />} />
           <Route path="/grid" element={<GridRedirect persona={props.persona} store={props.store} />} />

@@ -29,11 +29,11 @@ import type { Notify } from "../speakers/parts";
 import type { Actor } from "../weekStore";
 import { areaPath, logisticsPath, pageLabel } from "./areas";
 import {
-  type AreaCard, areaCards, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, nextItems, type NextNote, nextNote, paymentsCard, type Stage,
+  type AreaCard, areaCards, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, nextItems, type NextNote, nextNote, paymentsCard, type Stage, waitingItems,
   shownDay,
 } from "./dashboard";
 import { Shown, useCopy } from "./rota/parts";
-import { homeLine, homeTasks, NOT_HERE, NOT_LOADED, type Task, TASK_STATE_LABEL, type TaskState } from "./tasks";
+import { homeLine, homeTasks, NOT_HERE, NOT_LOADED, type Task, TASK_STATE_LABEL, type TaskState, waitingText } from "./tasks";
 
 /** A read of the home: under way, its answer, or failed. */
 type Read<T> = { kind: "loading" } | { kind: "ok"; data: T } | { kind: "failed" };
@@ -219,7 +219,7 @@ function BeforeWeek({ week, actor, tasks, phase }: { week: Week; actor: Actor; t
       <Timeline stages={stages} />
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className={pay ? "lg:col-span-2" : "lg:col-span-3"}>
-          <NextItems items={next} note={nextNote(stages)} />
+          <NextItems items={next} note={nextNote(stages)} waiting={waitingItems(stages)} />
         </div>
         {pay && <PaymentsCard n={pay.n} to={pay.to} />}
       </div>
@@ -271,16 +271,21 @@ export function Timeline({ stages }: { stages: readonly Stage[] }) {
 }
 
 /**
- * «הדבר הבא»: the first open tasks in the stages' order — each its page's link. None: what is left out of it (a payment
- * request waiting) named and linked — never «nothing is open» while one is (the review, L2).
+ * «הדבר הבא» — «התור שלנו»: the first open tasks that are logistics' own, in the stages' order — each its page's link.
+ * None: what is left out of it (a payment request waiting) named and linked — never «nothing is open» while one is (the
+ * review, L2). Below it «מחכה לאחרים» (`waiting`): the open tasks that wait for someone else, each saying for whom.
  */
-export function NextItems({ items, note }: { items: readonly Task[]; note: NextNote }) {
+export function NextItems({ items, note, waiting = [] }: { items: readonly Task[]; note: NextNote; waiting?: readonly Task[] }) {
   const id = useId();
+  const waitId = useId();
   return (
     <section aria-labelledby={id} className={`${CARD} space-y-3`} data-home-next>
-      <h3 id={id} className="font-display text-xl font-bold text-navy">
-        הדבר הבא
-      </h3>
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h3 id={id} className="font-display text-xl font-bold text-navy">
+          הדבר הבא
+        </h3>
+        <p className="text-sm text-ink-soft">התור שלנו</p>
+      </div>
       {items.length === 0 ? (
           <div data-next-none className="space-y-1">
             <p className="text-sm text-ink-soft">{note.text}</p>
@@ -311,6 +316,26 @@ export function NextItems({ items, note }: { items: readonly Task[]; note: NextN
             ))}
           </ul>
         )}
+      {waiting.length > 0 && (
+        <div data-home-waiting className="space-y-2 border-t border-line/70 pt-3">
+          <h4 id={waitId} className="font-bold text-ink">
+            מחכה לאחרים
+          </h4>
+          <ul aria-labelledby={waitId} className="space-y-2">
+            {waiting.map((t) => (
+              <li key={t.key} data-waiting={t.key}>
+                <Link to={t.to} data-home-link className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-dashed border-line bg-card px-3.5 py-2 hover:border-navy/50">
+                  <span className="min-w-0 flex-1 basis-40 font-bold break-words text-navy">{t.title}</span>
+                  <span className="min-w-0 text-sm break-words text-ink-soft">{t.line}</span>
+                  <span data-waiting-on className="text-sm font-bold text-ink">
+                    {waitingText(t)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

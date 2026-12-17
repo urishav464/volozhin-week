@@ -8,7 +8,7 @@ import { type DemoPool, DemoSpeakers } from "./demoSpeakers";
 import { DemoRota, seedDemoRota } from "./demoRota";
 import { DemoKk, type DemoLinkStore, DemoLinks, DemoPublic, demoToken, seedDemoLinks } from "./demoLinks";
 import {
-  DEMO_FALLEN, demoContacts, demoDayOwners, demoLogisticsStart, demoTraineeAvailability, demoFallenContacts, demoHistory, demoLog, demoPastReviews, demoReviews, demoTransport,
+  DEMO_FALLEN, demoContacts, demoDayOwners, demoLogisticsStart, demoTraineeAvailability, demoFallenContacts, seedDemoTrainee, demoHistory, demoLog, demoPastReviews, demoReviews, demoTransport,
   demoWeek, seedDemoGuests, seedDemoLogistics, seedDemoPresentations, seedDemoSources,
 } from "./demoWeek";
 import { DemoReviews } from "./demoReviews";
@@ -47,7 +47,8 @@ export interface DemoOptions {
   /**
    * The demo user is the trainee DEMO_TRAINEE names (demo@example.org is member 2; member 1, the instructor, gets
    * team.a@example.org); the week has day owners (demoDayOwners — the trainee owns two days, each with a partner) and a
-   * few more speakers' availability on them (demoTraineeAvailability); and the edition is `real`, so the trainee meets
+   * few more speakers' availability on them (demoTraineeAvailability), and a speaker of the trainee's in every part of
+   * «המרצים שלי» (seedDemoTrainee); and the edition is `real`, so the trainee meets
    * production's rules (contacts, transport details).
    */
   trainee?: boolean;
@@ -125,6 +126,7 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     if (opts.trainee) {
       week.dayOwners = demoDayOwners();
       week.slotAvailability.push(...demoTraineeAvailability(Math.max(0, ...week.slotAvailability.map((v) => v.id)) + 1));
+      seedDemoTrainee(week);
     }
     if (opts.logisticsStaff) week.team.push({ ...DEMO_STAFF_MEMBER });
     // whose address the demo signs in with: the instructor's (member 1), the trainee's (DEMO_TRAINEE), logistics' (DEMO_LOGISTICS)

@@ -84,7 +84,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
   const side = useSpeakerSide(port, s.id, [s.version, a?.version, a?.owner_member_id]);
   const [editing, setEditing] = useState(false);
 
-  // Opened at a section (`#call` from «היום שלי», `#placement` from an old screen's «שבץ»): scrolled there, the focus on it.
+  // Opened at a section (`#call` from «המרצים שלי», `#placement` from an old screen's «שבץ»): scrolled there, the focus on it.
   const location = useLocation();
   const section = parseSpeakerSection(location.hash);
   useEffect(() => {

@@ -14,9 +14,9 @@ import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../../t
 import { logisticsPath } from "./areas";
 import {
   AREA_CARDS, areaCards, cardLine, dayView, homeModeParam, homeStages, homeWhen, nextItems, nextNote, paymentsCard, progressOf, progressText, shownDay, STAGES, staffClockNow, todayStage,
-  WEEK_MODE_PATH,
+  waitingItems, WEEK_MODE_PATH,
 } from "./dashboard";
-import { homeTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, type TaskState, type TasksInput } from "./tasks";
+import { homeTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, type TaskState, type TasksInput, WAITING_ON, waitingText } from "./tasks";
 
 const NOW = "2027-01-24T10:00:00Z"; // three weeks before the week (Sunday 14.2.2027)
 const MONDAY = "2027-02-15T09:00:00Z"; // 11:00 in Israel, the week's Monday
@@ -29,7 +29,7 @@ function input(patch: Partial<TasksInput> = {}): TasksInput {
 
 /** A task as the model needs it: its state, and its units when it counts something. */
 function t(key: TaskKey, state: TaskState, progress: [number, number] | null = null, left: number | null = null): Task {
-  return { key, title: key, page: "rota/board", to: "/x", line: `${key}-line`, state, progress: progress && { done: progress[0], of: progress[1] }, left };
+  return { key, title: key, page: "rota/board", to: "/x", line: `${key}-line`, state, progress: progress && { done: progress[0], of: progress[1] }, left, waitingOn: WAITING_ON[key] };
 }
 
 describe("the stages (DECISIONS «שלב ו» — the mapping)", () => {
@@ -151,11 +151,12 @@ describe("«איפה אנחנו»: the stages from the home's tasks, «כאן ה
 });
 
 describe("«הדבר הבא»", () => {
-  it("the open tasks in the stages' order, at most five; the payment requests left out (the navy card's)", () => {
+  it("«התור שלנו»: the open tasks that are logistics' own, in the stages' order, at most five; the payment requests left out (the navy card's)", () => {
     const tasks = ALL_TASKS.map((k) => t(k, k === "staff" || k === "catering" ? "done" : "open", [0, 1]));
     const stages = homeStages(tasks, "before");
     expect(nextItems(stages).map((x) => x.key)).toEqual(["presence", "assign", "escorts", "signups", "books"]);
-    expect(nextItems(stages, 10).map((x) => x.key)).toEqual(["presence", "assign", "escorts", "signups", "books", "drivers", "payments", "shopping", "prints", "reader"]);
+    // «הדפסות» waits for the lessons' handlers and their speakers: not ours to do next
+    expect(nextItems(stages, 10).map((x) => x.key)).toEqual(["presence", "assign", "escorts", "signups", "books", "drivers", "payments", "shopping", "reader", "prep"]);
     expect(nextItems(stages, 10)).not.toContainEqual(expect.objectContaining({ key: "requests" }));
     // nothing open: nothing next (an empty task is not «next» — it says it has nothing to do yet)
     expect(nextItems(homeStages(homeTasks(input(), NOW), "before"))).toEqual([]);
@@ -169,6 +170,40 @@ describe("«הדבר הבא»", () => {
     const note = nextNote(stages);
     expect(note.text).toBe("אין כרגע משימה הבאה — מלבד:");
     expect(note.leftOut.map((x) => x.key)).toEqual(["requests"]);
+  });
+});
+
+describe("«מחכה לאחרים» («הבית לפי מרצים — שלב א»: each task says whose turn it is)", () => {
+  it("the mapping: every task logistics' own — but «הדפסות», which waits for the lesson's handler and the speaker", () => {
+    expect(Object.keys(WAITING_ON).sort()).toEqual([...ALL_TASKS].sort());
+    for (const k of ALL_TASKS) expect(WAITING_ON[k], k).toEqual(k === "prints" ? ["handler", "speaker"] : ["logistics"]);
+    expect(homeTasks(input(), NOW).map((x) => [x.key, x.waitingOn])).toEqual(ALL_TASKS.map((k) => [k, WAITING_ON[k]]));
+    expect(waitingText(t("prints", "open"))).toBe("מחכה למי שמטפל/ת בשיעור ולמרצה");
+  });
+
+  it("the open tasks that wait for someone else — all of them, never one of ours, never one that is not open", () => {
+    const open = homeStages(ALL_TASKS.map((k) => t(k, "open", [0, 1])), "before");
+    expect(waitingItems(open).map((x) => x.key)).toEqual(["prints"]);
+    for (const state of ["done", "empty", "unknown"] as const) {
+      expect(waitingItems(homeStages(ALL_TASKS.map((k) => t(k, k === "prints" ? state : "open", [0, 1])), "before"))).toEqual([]);
+    }
+    // every open task is in exactly one of: ours next, waiting for others, left out (the requests)
+    const next = nextItems(open, 99).map((x) => x.key);
+    expect([...next, ...waitingItems(open).map((x) => x.key), "requests"].sort()).toEqual([...ALL_TASKS].sort());
+  });
+
+  it("nothing of ours next, but a task waits for someone else: said so — never «אין כרגע משימות פתוחות»", () => {
+    const stages = homeStages(ALL_TASKS.map((k) => (k === "prints" ? t(k, "open", [0, 1]) : t(k, "done", [1, 1]))), "before");
+    expect(nextItems(stages)).toEqual([]);
+    expect(nextNote(stages)).toEqual({ text: "אין כרגע משימה בתור שלנו. מה שמחכה לאחרים — כאן למטה.", leftOut: [] });
+  });
+
+  it("from a Week: a lesson to print with no file waits for others; the same lesson's escort is ours", () => {
+    const w = emptyWeek();
+    closeWith(w, addLesson(w, 0, 510, 600, { sources_kind: "sheet", print_when: "before" }), addSpeaker(w, "f"));
+    const stages = homeStages(homeTasks(input({ week: w }), NOW), "before");
+    expect(nextItems(stages).map((x) => x.key)).toEqual(["escorts"]);
+    expect(waitingItems(stages).map((x) => [x.key, x.line, waitingText(x)])).toEqual([["prints", "שיעור אחד עוד בלי קבצים", "מחכה למי שמטפל/ת בשיעור ולמרצה"]]);
   });
 });
 

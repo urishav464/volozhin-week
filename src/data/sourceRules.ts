@@ -175,6 +175,21 @@ export function fromPreviousSpeaker(f: Pick<SourceFile, "speaker_id">, lead: num
   return lead == null || f.speaker_id !== lead;
 }
 
+/** Is the lesson one whose sources are printed — a closed lesson marked «להדפיס מראש» or «להדפיס באותו יום»? */
+export function toPrint<L extends Pick<Lesson, "state" | "kind" | "print_when">>(l: L): l is L & { print_when: "before" | "same_day" } {
+  return l.state === "closed" && l.kind === "lesson" && (l.print_when === "before" || l.print_when === "same_day");
+}
+
+/**
+ * A lesson's files to print: its current lead speaker's — never a previous speaker's, never a presentation (v19: shown
+ * in the room, not printed) — by id. The ONE rule of «הדפסות»: the prints page and the logistics home's task
+ * (src/exports/logistics.ts printRows) and the handler's «חסר קובץ להדפסה» (src/domain/pipeline.ts) all ask it.
+ */
+export function printFilesOf(week: { sourceFiles?: SourceFile[]; lessonSpeakers: { lesson_id: number; speaker_id: number; role: "lead" | "co" }[] }, lessonId: number): SourceFile[] {
+  const lead = week.lessonSpeakers.find((x) => x.lesson_id === lessonId && x.role === "lead")?.speaker_id ?? null;
+  return (week.sourceFiles ?? []).filter((f) => f.lesson_id === lessonId && !fromPreviousSpeaker(f, lead) && !isPresentation(f)).sort((a, b) => a.id - b.id);
+}
+
 /** «1.2MB», «340KB». */
 export function sizeText(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;

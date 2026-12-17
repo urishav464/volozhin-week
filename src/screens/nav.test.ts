@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { personaOf } from "../data/gate";
 import type { Me } from "../data/types";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
-import { afterRedirect, approvalsRedirect, dayRedirect, gridRedirect, homeRedirect, LOGISTICS_HOME, LOGISTICS_REQUESTS, mineRedirect, MORE_LABEL, moreLabel, myDayRedirect, navFor, PRESENTATIONS, splitNav } from "./nav";
+import { afterRedirect, approvalsRedirect, dayRedirect, gridRedirect, homeRedirect, LOGISTICS_HOME, LOGISTICS_REQUESTS, mineRedirect, MORE_LABEL, moreLabel, navBreak, navFor, PRESENTATIONS, splitNav } from "./nav";
 import { backLink } from "./ReadOnlyWeek";
 import { sectionActive } from "./Shell";
 
@@ -34,9 +34,9 @@ function waiting(kind: "real" | "demo" = "real") {
 const badgeOf = (m: Me, w: ReturnType<typeof emptyWeek>) => navFor(m, personaOf(m, w.edition.id), w).find((i) => i.label === "אישורים");
 
 describe("navFor (the reset, phases 2–3)", () => {
-  it("a trainee: «היום שלי», «מרצים», «השבוע», «עזרה» — nothing else before the reviews open", () => {
+  it("a trainee: «המרצים שלי» (the home), «מרצים», «השבוע», «עזרה» — nothing else before the reviews open, and no «היום שלי»", () => {
     expect(navFor(trainee, "trainee", null)).toEqual([
-      { to: "/", label: "היום שלי" },
+      { to: "/", label: "המרצים שלי" },
       { to: "/speakers", label: "מרצים" },
       { to: "/week", label: "השבוע" },
       { to: "/help", label: "עזרה" },
@@ -53,16 +53,22 @@ describe("navFor (the reset, phases 2–3)", () => {
     expect(paths(trainee, 1, w, "2030-01-01T10:00:00Z")).not.toContain("/after");
   });
 
-  it("a global admin: the grid, «ימים», «מרצים», «אישורים», then the sections they had — no «המרצים שלי», no «מצגות» (a page of «תוצרים» since the logistics areas)", () => {
-    expect(paths(globalAdmin)).toEqual(["/", "/day", "/speakers", "/approvals", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
+  it("a global admin: «תמונת מצב» first, the grid «השבוע» at `/`, «מרצים», «אישורים», then «ימים» and the sections they had — no `/mine`, no «מצגות» (a page of «תוצרים» since the logistics areas)", () => {
+    expect(paths(globalAdmin)).toEqual(["/overview", "/", "/speakers", "/approvals", "/day", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
     const items = navFor(globalAdmin, "staff", null);
-    expect(items[0]).toEqual({ to: "/", label: "השבוע" });
-    expect(items.map((i) => i.label)).toEqual(["השבוע", "ימים", "מרצים", "אישורים", "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"]);
+    expect(items[0]).toEqual({ to: "/overview", label: "תמונת מצב" });
+    expect(items[1]).toEqual({ to: "/", label: "השבוע" });
+    expect(items.map((i) => i.label)).toEqual(["תמונת מצב", "השבוע", "מרצים", "אישורים", "ימים", "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"]);
     expect(items.map((i) => i.to)).not.toContain("/mine");
+    // each lights on its own address alone: the overview is not the grid, nor the grid the overview
+    expect(items.filter((i) => sectionActive(i, "/overview")).map((i) => i.label)).toEqual(["תמונת מצב"]);
+    expect(items.filter((i) => sectionActive(i, "/")).map((i) => i.label)).toEqual(["השבוע"]);
+    // the overview is the staff's alone
+    for (const m of [trainee, logistics]) expect(paths(m)).not.toContain("/overview");
   });
 
   it("an edition's admin: the same staff sections; logistics: no «ימים», «מרצים» or «הגדרות», but «אישורים»", () => {
-    expect(paths(editionAdmin)).toEqual(["/", "/day", "/speakers", "/approvals", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
+    expect(paths(editionAdmin)).toEqual(["/overview", "/", "/speakers", "/approvals", "/day", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
     expect(paths(logistics)).toEqual(["/logistics", "/logistics/speakers/requests", "/week", "/tracking", "/knowledge", "/help"]);
     // «אחרי השבוע» is never logistics'
     expect(paths(logistics, 1, waiting(), "2030-01-01T10:00:00Z")).not.toContain("/after");
@@ -124,7 +130,7 @@ describe("navFor (the reset, phases 2–3)", () => {
   it("the persona follows the edition on screen: an admin elsewhere is a trainee here", () => {
     const two = me({ memberships: [{ edition_id: 1, role: "content", member_id: 2 }, { edition_id: 2, role: "admin", member_id: 6 }] });
     expect(paths(two, 1)).toEqual(["/", "/speakers", "/week", "/help"]);
-    expect(paths(two, 2).slice(0, 4)).toEqual(["/", "/day", "/speakers", "/approvals"]);
+    expect(paths(two, 2).slice(0, 4)).toEqual(["/overview", "/", "/speakers", "/approvals"]);
   });
 });
 
@@ -134,13 +140,21 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
     return { inline: inline.map((i) => i.label), more: more.map((i) => i.label) };
   };
 
-  it("staff: «השבוע · ימים · מרצים · אישורים» in the row; «עוד» holds the rest, in the header's order", () => {
+  it("staff: «תמונת מצב · השבוע · מרצים · אישורים» in the row; «עוד» holds the rest, «ימים» first, in the header's order", () => {
     for (const m of [globalAdmin, editionAdmin]) {
       expect(split(m)).toEqual({
-        inline: ["השבוע", "ימים", "מרצים", "אישורים"],
-        more: ["לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"],
+        inline: ["תמונת מצב", "השבוע", "מרצים", "אישורים"],
+        more: ["ימים", "לוגיסטיקה", "תוצרים", "זמני זיכרון", "מכריכה לכריכה", "ידע", "הגדרות", "עזרה"],
       });
     }
+  });
+
+  it("the review (L3): the staff's twelve take the row only from 1280px — «עוד» stays until then; logistics' six and a trainee's few from 1024px", () => {
+    expect(navBreak("staff")).toBe("xl");
+    expect(navBreak("logistics")).toBe("lg");
+    expect(navBreak("trainee")).toBe("lg");
+    expect(navBreak(null)).toBe("lg");
+    expect(navFor(globalAdmin, "staff", null)).toHaveLength(12);
   });
 
   it("logistics: «בית · אישורים · השבוע · תוצרים» in the row; «ידע» and «עזרה» behind «עוד»", () => {
@@ -149,7 +163,7 @@ describe("the header on a phone (the reset, phase 5): one row, the rest behind �
 
   it("a trainee: everything in the row, nothing behind «עוד» — «אחרי השבוע» included, and never «מצגות»", () => {
     const w = emptyWeek();
-    expect(split(trainee, 1, w)).toEqual({ inline: ["היום שלי", "מרצים", "השבוע", "אחרי השבוע", "עזרה"], more: [] });
+    expect(split(trainee, 1, w)).toEqual({ inline: ["המרצים שלי", "מרצים", "השבוע", "אחרי השבוע", "עזרה"], more: [] });
     expect(paths(trainee, 1, w, "2027-02-16T10:00:00Z")).not.toContain(PRESENTATIONS);
   });
 
@@ -201,13 +215,6 @@ describe("the addresses that are another persona's (App.tsx's routes)", () => {
     expect(homeRedirect(null)).toBeNull();
   });
 
-  it("/myday is a trainee's: staff go to «ימים», logistics home", () => {
-    expect(myDayRedirect("trainee")).toBeNull();
-    expect(myDayRedirect("staff")).toBe("/day");
-    expect(myDayRedirect("logistics")).toBe("/logistics");
-    expect(myDayRedirect(null)).toBeNull();
-  });
-
   it("the day pages (/day/:d) are staff's: logistics home (a trainee is sent by the page itself)", () => {
     expect(dayRedirect("logistics")).toBe("/logistics");
     expect(dayRedirect("staff")).toBeNull();
@@ -220,15 +227,15 @@ describe("the addresses that are another persona's (App.tsx's routes)", () => {
     expect(afterRedirect("logistics")).toBe("/logistics");
   });
 
-  it("«השבוע» (/week) links back: a trainee «להיום שלי», logistics «לבית» (their home), staff «לרשת השבוע»", () => {
-    expect(backLink("trainee")).toEqual({ to: "/", label: "להיום שלי" });
+  it("«השבוע» (/week) links back: a trainee «למרצים שלי», logistics «לבית» (their home), staff «לרשת השבוע»", () => {
+    expect(backLink("trainee")).toEqual({ to: "/", label: "למרצים שלי" });
     expect(backLink("logistics")).toEqual({ to: "/logistics", label: "לבית" });
     expect(backLink("staff")).toEqual({ to: "/", label: "לרשת השבוע" });
   });
 
   it("every redirect lands logistics on an address of their own header: `/logistics` itself, never `/`", () => {
     const ours = navFor(logistics, "logistics", null);
-    for (const to of [homeRedirect("logistics"), myDayRedirect("logistics"), dayRedirect("logistics"), afterRedirect("logistics")]) {
+    for (const to of [homeRedirect("logistics"), dayRedirect("logistics"), afterRedirect("logistics")]) {
       expect(to).toBe("/logistics");
       expect(ours.some((i) => sectionActive(i, to!))).toBe(true);
     }
@@ -241,7 +248,7 @@ describe("the addresses that are another persona's (App.tsx's routes)", () => {
     expect(gridRedirect(null)).toBe("/week");
   });
 
-  it("«המרצים שלי» is gone: /mine to «מרצים» at «שלי», /mine/team at «כל הצוות»", () => {
+  it("the old «המרצים שלי» (/mine, before the reset) only redirects: to «מרצים» at «שלי», /mine/team at «כל הצוות»", () => {
     expect(mineRedirect(undefined)).toBe("/speakers?s=mine");
     expect(mineRedirect("speakers")).toBe("/speakers?s=mine");
     expect(mineRedirect("team")).toBe("/speakers?view=team");

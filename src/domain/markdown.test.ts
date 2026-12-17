@@ -76,7 +76,7 @@ describe("markdown-lite", () => {
     expect(line).not.toContain("ולצוות הלוגיסטי אחרי האישור");
   });
 
-  it("«עזרה» after the reset's phase 3 (v22: «צוות לוגיסטיקה» approve; v25: payments only): one approval, the transport arranged on the board, no «המרצים שלי»", () => {
+  it("«עזרה» after the reset's phase 3 (v22: «צוות לוגיסטיקה» approve; v25: payments only): one approval, the transport arranged on the board; «הבית לפי מרצים»: no «היום שלי», no pair", () => {
     const guide = readFileSync(new URL("../../docs/GUIDE.he.md", import.meta.url), "utf8");
     const pay = guide.split("\n").find((l) => l.startsWith("- **תשלום:**"));
     expect(pay).toContain("צוות לוגיסטיקה מאשרים");
@@ -93,11 +93,16 @@ describe("markdown-lite", () => {
     expect(intro(guide, "אישורים").join("\n")).toContain("«את התשלומים מאשרים צוות לוגיסטיקה והמדריך/ה של כל המחזורים»");
     expect(guide).not.toContain("של צוות המחזור או של הצוות הלוגיסטי");
     // the header as each persona sees it (since phase 5 in each persona's own intro), and the pages that replaced the
-    // old sheet and «המרצים שלי»
+    // old sheet. «הבית לפי מרצים»: the staff's header opens with «תמונת מצב»; the trainee's home is «המרצים שלי» — the
+    // day's home, its pair, «חריג» and «ראיתי» are nowhere in the guide
     const header = intro(guide, "לצוות המחזור").find((l) => l.startsWith("- **בראש המסך:**"));
-    expect(header).toContain("השבוע · ימים · מרצים · אישורים · לוגיסטיקה");
-    expect(guide).not.toContain("המרצים שלי");
-    for (const h of ["## ימים", "## מרצים", "## אישורים", "## עמוד המרצה", "## אחרי השבוע"]) expect(guide).toContain(`\n${h}\n`);
+    expect(header).toContain("תמונת מצב · השבוע · מרצים · אישורים · ימים · לוגיסטיקה");
+    for (const gone of ["היום שלי", "בן/בת הזוג", "הזוג של היום", "זוג אחר", "«חריג»", "«ראיתי»", "הגדרות ← צוות ← ימים"]) expect(guide, gone).not.toContain(gone);
+    for (const h of ["## המרצים שלי", "## תמונת מצב", "## ימים", "## מרצים", "## אישורים", "## עמוד המרצה", "## אחרי השבוע"]) expect(guide).toContain(`\n${h}\n`);
+    // the order of the work, said to the trainees first
+    expect(intro(guide, "לחניכים").join("\n")).toContain("**סדר העבודה הוא לפי מרצים, לא לפי ימים:**");
+    const home = intro(guide, "המרצים שלי").join("\n");
+    for (const w of ["**«התור שלי»:**", "**«לעדכן זמינות»**", "**«מחכה לאחרים»:**", "**«הוצעו לך»**"]) expect(home, w).toContain(w);
     // the driver is the board's, and «סודרה» is what the escort's page shows
     expect(guide).toContain("כשההסעה סודרה, דף המלווה מציג את השם והטלפון של הנהג/ת.");
   });
@@ -174,15 +179,15 @@ describe("markdown-lite", () => {
     const guide = readFileSync(new URL("../../docs/GUIDE.he.md", import.meta.url), "utf8");
     const head = (who: string) => intro(guide, who).find((l) => l.startsWith("- **בראש המסך:**")) ?? "";
     // the whole header from 1024px, and the row below it — «עוד» for the staff and logistics, none for a trainee
-    expect(head("לצוות המחזור")).toContain("השבוע · ימים · מרצים · אישורים · לוגיסטיקה · תוצרים · זמני זיכרון · מכריכה לכריכה · ידע · הגדרות · עזרה.");
-    expect(head("לצוות המחזור")).toContain("בשורה רק «השבוע · ימים · מרצים · אישורים», וכל השאר מאחורי «עוד»");
+    expect(head("לצוות המחזור")).toContain("תמונת מצב · השבוע · מרצים · אישורים · ימים · לוגיסטיקה · תוצרים · זמני זיכרון · מכריכה לכריכה · ידע · הגדרות · עזרה.");
+    expect(head("לצוות המחזור")).toContain("בשורה רק «תמונת מצב · השבוע · מרצים · אישורים», וכל השאר — «ימים» בראשם — מאחורי «עוד»");
     expect(head("לצוות הלוגיסטי")).toContain("בשורה רק «בית · אישורים · השבוע · תוצרים», וכל השאר מאחורי «עוד»");
-    expect(head("לחניכים")).toContain("«היום שלי» · «מרצים» · «השבוע» · «עזרה»");
+    expect(head("לחניכים")).toContain("«המרצים שלי» · «מרצים» · «השבוע» · «עזרה»");
     expect(head("לחניכים")).not.toContain("«עוד»");
     // the old one-line list of every persona's header is gone from «כניסה»
     expect(guide).not.toContain("- בראש המסך יש את האזורים, וכל אחד/ת");
     // ≤ 8 bullets in each new intro
-    for (const who of ["לצוות המחזור", "לצוות הלוגיסטי"]) expect(intro(guide, who).filter((l) => l.startsWith("- ")).length).toBeLessThanOrEqual(8);
+    for (const who of ["לחניכים", "לצוות המחזור", "לצוות הלוגיסטי"]) expect(intro(guide, who).filter((l) => l.startsWith("- ")).length).toBeLessThanOrEqual(8);
     // the grid's panel is a summary: its stages are the lesson page's — nowhere a stage or «איך עבר» «בלוח»
     const grid = intro(guide, "הרשת").join("\n");
     expect(grid).toContain("**בשיעור סגור הלוח הוא סיכום:**");

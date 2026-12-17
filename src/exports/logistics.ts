@@ -28,7 +28,7 @@
 import type { LessonTransport } from "../data/commands";
 import type { KkData, KkGroup } from "../data/kk";
 import type { RotaData } from "../data/rota";
-import { fromPreviousSpeaker, isPresentation } from "../data/sourceRules";
+import { printFilesOf, toPrint } from "../data/sourceRules";
 import { groupName, LEADER_KIND_LABEL, leaderName, leadersOf } from "../domain/kk";
 import { teachMinutes } from "../domain/message";
 import { displayName } from "../domain/names";
@@ -444,12 +444,10 @@ export interface PrintRow extends When {
 /** The closed lessons whose sources are printed ahead or on the day — «להדפיס מראש» first, then by grid order. */
 export function printRows(week: Week): PrintRow[] {
   return week.lessons
-    .filter((l): l is Lesson & { print_when: PrintTime } => l.state === "closed" && l.kind === "lesson" && (l.print_when === "before" || l.print_when === "same_day"))
+    .filter(toPrint)
     .sort((a, b) => PRINT_TIMES.indexOf(a.print_when) - PRINT_TIMES.indexOf(b.print_when) || gridOrder(week)(a, b))
     .map((l) => {
-      const lead = week.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead")?.speaker_id ?? null;
-      // the current speaker's files to print — never a presentation (v19: shown in the room, not printed)
-      const files = (week.sourceFiles ?? []).filter((f) => f.lesson_id === l.id && !fromPreviousSpeaker(f, lead) && !isPresentation(f)).sort((a, b) => a.id - b.id);
+      const files = printFilesOf(week, l.id);
       const speaker = speakersOf(week, l.id) || "TBD";
       return {
         lesson: l,

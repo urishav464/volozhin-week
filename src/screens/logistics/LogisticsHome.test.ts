@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { EMPTY_ROTA } from "../../data/rota";
 import { addLesson, addSpeaker, closeWith, emptyWeek } from "../../testing/week";
-import { areaCards, dayView, homeStages, nextItems, nextNote } from "./dashboard";
+import { areaCards, dayView, homeStages, nextItems, nextNote, waitingItems } from "./dashboard";
 import { driveCohorts } from "./lanes";
 import { AllTasks, AreaCards, NextItems, PaymentsCard, TheWeek, Timeline } from "./LogisticsHome";
 import { homeTasks, type TasksInput } from "./tasks";
@@ -51,6 +51,22 @@ describe("the home's markup", () => {
     expect(hrefs(out, "data-home-link")).toEqual(["/logistics/trainees/escorts"]);
     expect(out).toContain('data-next="escorts"');
     expect(out).toContain("שיעור אחד בלי מלווה");
+  });
+
+  it("«מחכה לאחרים» under «הדבר הבא»: a task that waits for someone else, its page's link, saying for whom — none: no heading", () => {
+    const w = emptyWeek();
+    closeWith(w, addLesson(w, 0, 510, 600, { sources_kind: "sheet", print_when: "before" }), addSpeaker(w, "f"));
+    const stages = homeStages(homeTasks(input({ week: w }), NOW), "before");
+    const out = html(NextItems, { items: nextItems(stages), note: nextNote(stages), waiting: waitingItems(stages) });
+    expect(out).toContain("התור שלנו");
+    expect(out).toContain('data-next="escorts"');
+    expect(out).not.toContain('data-next="prints"');
+    expect(out).toContain("מחכה לאחרים");
+    expect(out).toContain('data-waiting="prints"');
+    expect(out).toContain("מחכה למי שמטפל/ת בשיעור ולמרצה");
+    expect(hrefs(out, "data-home-link")).toEqual(["/logistics/trainees/escorts", "/logistics/prints/day"]);
+    const none = html(NextItems, { items: nextItems(stages), note: nextNote(stages), waiting: [] });
+    expect(none).not.toContain("מחכה לאחרים");
   });
 
   it("the review (L2): «הדבר הבא» with only a payment request open says so — never «אין כרגע משימות פתוחות» — and links it", () => {

@@ -190,7 +190,7 @@ test.describe("demo build", () => {
     await page.goto(`${demoUrl()}/after?as=trainee`);
     await expect(page.locator("[data-after-closed]")).toHaveText("אפשר לכתוב «איך עבר» אחרי השבוע, כשהתאריך שלו ידוע.");
     await expect(page.locator("[data-after-row]")).toHaveCount(0);
-    await expect(nav(page).getByRole("link")).toHaveText(["היום שלי", "מרצים", "השבוע", "עזרה"]);
+    await expect(nav(page).getByRole("link")).toHaveText(["המרצים שלי", "מרצים", "השבוע", "עזרה"]);
     await noSidewaysScroll(page);
   });
 
@@ -362,7 +362,7 @@ test.describe("mock build", () => {
     const session = await signIn(page, "content@example.org");
     sb.token = session.access_token;
     await page.goto(mockUrl());
-    await expect(nav(page).getByRole("link")).toHaveText(["היום שלי", "מרצים", "השבוע", "אחרי השבוע", "עזרה"]);
+    await expect(nav(page).getByRole("link")).toHaveText(["המרצים שלי", "מרצים", "השבוע", "אחרי השבוע", "עזרה"]);
     await nav(page).getByRole("link", { name: "אחרי השבוע" }).click();
     await expect(page).toHaveURL(/\/after$/);
     // member 2's six closed lessons, by time; no toggle — that is an admin's
@@ -425,7 +425,7 @@ test.describe("mock build", () => {
     await page.goto(`${mockUrl()}/after`);
     await expect(page.locator("[data-after-closed]")).toHaveText(`אפשר לכתוב «איך עבר» מ-${dateText(addDays(today, 4))}, היום שאחרי השיעור הראשון.`);
     await expect(page.locator("[data-after-row]")).toHaveCount(0);
-    await expect(nav(page).getByRole("link")).toHaveText(["היום שלי", "מרצים", "השבוע", "עזרה"]);
+    await expect(nav(page).getByRole("link")).toHaveText(["המרצים שלי", "מרצים", "השבוע", "עזרה"]);
     expect(sb.rpc.get("load_reviews")).toBeUndefined();
   });
 

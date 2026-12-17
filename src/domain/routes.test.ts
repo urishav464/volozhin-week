@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   afterPath, dayPath, guestsPath, type GuestsQuery, lessonPath, newSpeakerPath, pageStepOf, parseAfterQuery, parseDay, parseGuestsQuery, parseLessonSection, parsePageStep,
-  parseSlot, parseSpeakerSection, parseSpeakersQuery, presentationsPath, speakerPath, speakersPath, type SpeakersQuery,
-} from "./routes";
+  parseSlot, parseSpeakerSection, parseSpeakersQuery, presentationsPath, speakerPath, speakersPath, type SpeakersQuery, OVERVIEW_PATH, teamAnchor, teamPath } from "./routes";
 
 describe("the trainee's pages' addresses", () => {
   it("a lesson, at a step or not", () => {
@@ -41,6 +40,8 @@ describe("the trainee's pages' addresses", () => {
       { q: "a&b=c#d", day: 2 },
       { view: "team" },
       { s: "mine", view: "team" },
+      { view: "team", stage: "send" },
+      { q: "מכון", view: "team", stage: "call" },
     ];
     for (const q of cases) expect(parseSpeakersQuery(speakersPath(q).replace(/^\/speakers/, ""))).toEqual(q);
   });
@@ -54,6 +55,22 @@ describe("the trainee's pages' addresses", () => {
     expect(parseSpeakersQuery("?lesson=34")).toEqual({});
     expect(parseSpeakersQuery("?slot=0:960-1050&lesson=0")).toEqual({ slot: { day: 0, start: 960, end: 1050 } });
     expect(parseSpeakersQuery("?slot=0:960-1050&lesson=3x")).toEqual({ slot: { day: 0, start: 960, end: 1050 } });
+  });
+
+  it("«כל הצוות» by stage (the homes' links): `stage=` is the team board's alone, a group or a coarse stage; a handler's block is the address's `#…`", () => {
+    expect(speakersPath({ view: "team", stage: "to_call" })).toBe("/speakers?view=team&stage=to_call");
+    expect(speakersPath({ stage: "to_call" })).toBe("/speakers"); // not the list's filter
+    expect(parseSpeakersQuery("?view=team&stage=after")).toEqual({ view: "team", stage: "after" });
+    expect(parseSpeakersQuery("?stage=after")).toEqual({});
+    expect(parseSpeakersQuery("?view=team&stage=offered")).toEqual({ view: "team" }); // «הוצעו לי» is nobody's row
+    expect(parseSpeakersQuery("?view=team&stage=everything")).toEqual({ view: "team" });
+    expect(teamPath()).toBe("/speakers?view=team");
+    expect(teamPath({ stage: "closed" })).toBe("/speakers?view=team&stage=closed");
+    expect(teamPath({ handler: 3 })).toBe("/speakers?view=team#team-3");
+    expect(teamPath({ stage: "call", handler: 3 })).toBe("/speakers?view=team&stage=call#team-3");
+    expect(teamPath({ handler: "none" })).toBe("/speakers?view=team#team-none");
+    expect([teamAnchor(3), teamAnchor("none")]).toEqual(["team-3", "team-none"]);
+    expect(OVERVIEW_PATH).toBe("/overview");
   });
 
   it("a slot is a day, then a start before its end inside the day's clock", () => {

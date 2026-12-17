@@ -1,9 +1,9 @@
 // «מרצים», «מרצה חדש/ה» and the speaker page — the trainee's wide pages for the pool (the reset, phase 2), in a real
-// browser. Demo build `?as=trainee` («חניך/ה א׳» owns Sunday with «חניך/ה ב׳» and Wednesday with «חניך/ה ג׳»; Monday
-// is the other two's), every width: the list as a table (a card each on a phone) with its filters in the address, a slot
+// browser. Demo build `?as=trainee` («חניך/ה א׳»; the week still carries v18's day owners, which no screen reads since
+// «הבית לפי מרצים»), every width: the list as a table (a card each on a phone) with its filters in the address, a slot
 // from «לבחור מרצה» and «להציע כאן»; a new speaker, search first, «פרט מבחין» only for a namesake, the contacts typed on
-// the spot; the speaker page — «יכול/ה רק ביומיים, 17:00–19:00» in one save with its preview, «איפה אפשר לשבץ» with my
-// day first and the Confirm before another pair's. Mock build: the ranges go out as ONE set_availability_ranges call, by
+// the spot; the speaker page — «יכול/ה רק ביומיים, 17:00–19:00» in one save with its preview, «איפה אפשר לשבץ» by day,
+// the days she can come open, «להציע כאן» at once on any day (no pair to ask about). Mock build: the ranges go out as ONE set_availability_ranges call, by
 // the contract's parameter names, with the member's token. Synthetic people only.
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
@@ -79,7 +79,7 @@ test.describe("demo build — a trainee", () => {
     await expect(page).toHaveURL(/\/speakers\/new$/);
   });
 
-  test("a slot from «היום שלי»: who fits it, and «להציע כאן» takes the speaker to their call", async ({ page }) => {
+  test("a slot («לבחור מרצה» on a day's or a lesson's page): who fits it, and «להציע כאן» takes the speaker to their call — at once, whoever owned the day", async ({ page }) => {
     await page.goto(`${demoUrl()}/speakers?slot=0:1050-1140&as=trainee`);
     await expect(page.getByText("מרצים למשבצת: יום ראשון")).toBeVisible();
     // speaker 09 said «לא» for Sunday mornings only: still offered for the evening; nobody who cannot is
@@ -90,9 +90,14 @@ test.describe("demo build — a trainee", () => {
     await expect(page.locator("#call")).toContainText("בטיפולך");
     await expect(page.locator("#lessons")).toContainText("ראשון");
     await noSidewaysScroll(page);
+    // Monday was «another pair's day»: proposed at once all the same — nothing asks about a pair
+    await page.goto(`${demoUrl()}/speakers?slot=1:1050-1140`);
+    await row(page, 14).getByRole("button", { name: "להציע כאן" }).click();
+    await expect(page).toHaveURL(/\/speakers\/14#call$/);
+    await expect(page.getByRole("group", { name: "אישור" })).toHaveCount(0);
   });
 
-  test("the speaker page: availability by ranges in one save, «איפה אפשר לשבץ», my day at once and another pair's after a Confirm", async ({ page }, info) => {
+  test("the speaker page: availability by ranges in one save, «איפה אפשר לשבץ» by day — the days she can come open, «להציע כאן» at once on each", async ({ page }, info) => {
     await page.goto(`${demoUrl()}/speakers/10?as=trainee`);
     const header = page.locator("header").filter({ has: page.getByRole("heading", { level: 2 }) });
     await expect(header.getByRole("heading", { level: 2 })).toHaveText("ד״ר מרצה 10");
@@ -120,10 +125,15 @@ test.describe("demo build — a trainee", () => {
     await expect(av.locator('[data-ranges-day="0"]').getByRole("radio", { name: "רק בשעות…" })).toBeChecked();
     await expect(av.locator('[data-ranges-day="2"]').getByRole("radio", { name: "לא ידוע" })).toBeChecked();
 
-    // where she fits: Sunday (my day) first, 17:30 «יכולה»; Monday folded — the other pair's
+    // where she fits: by day; Sunday and Monday, where she said «יכולה», open — the other days folded; no day is anyone's
     const pl = page.locator("#placement");
-    await expect(pl.locator("[data-place-day]").first()).toHaveAttribute("data-place-day", "0");
-    await expect(pl.locator('[data-place-day="0"]')).toContainText("היום שלך, עם חניך/ה ב׳");
+    expect(await pl.locator("[data-place-day]").evaluateAll((els) => els.map((e) => e.getAttribute("data-place-day")))).toEqual(["0", "1", "2", "3", "4"]);
+    await expect(pl.locator('[data-place-day="0"] summary')).toContainText("משבצת אחת · 1 יכולה");
+    for (const d of [0, 1]) await expect(pl.locator(`[data-place-day="${d}"] details`)).toHaveAttribute("open", "");
+    await expect(pl.locator('[data-place-day="2"] details')).not.toHaveAttribute("open", "");
+    await expect(pl).not.toContainText("היום שלך");
+    await expect(pl).not.toContainText("זוג");
+    await expect(pl).not.toContainText("חניך/ה ב׳");
     const sunday = pl.locator('[data-place-option="0:1050"]');
     await expect(sunday).toContainText("יכולה");
     await expect(pl.locator('[data-place-day="0"] [data-place-option]')).toHaveCount(1); // the rest of Sunday is «לא»
@@ -131,19 +141,12 @@ test.describe("demo build — a trainee", () => {
     await expect(toast(page, /מרצה 10 הוצעה למשבצת/)).toBeVisible();
     await expect(pl.locator('[data-place-day="0"]')).toHaveCount(0); // nothing left on Sunday
 
+    // Monday (v18: two other trainees' day): proposed at once — nothing asks first
     const monday = pl.locator('[data-place-day="1"]');
-    await expect(monday).toContainText("חניך/ה ב׳ ו-חניך/ה ג׳");
-    await monday.locator("summary").click();
     await monday.locator('[data-place-option="1:1050"]').getByRole("button", { name: "להציע כאן" }).click();
-    const ask = monday.getByText("היום הזה של חניך/ה ב׳ ו-חניך/ה ג׳. הם יראו שהשיבוץ אצלך. להמשיך?");
-    await expect(ask).toBeVisible();
-    // «ביטול» gives the focus back to the button that asked
-    await monday.getByRole("button", { name: "ביטול" }).click();
-    await expect(ask).toHaveCount(0);
-    await expect(monday.locator('[data-place-option="1:1050"]').getByRole("button", { name: "להציע כאן" })).toBeFocused();
-    await monday.locator('[data-place-option="1:1050"]').getByRole("button", { name: "להציע כאן" }).click();
-    await monday.getByRole("button", { name: "להציע כאן" }).last().click();
-    await expect(toast(page, /מרצה 10 הוצעה למשבצת/)).toBeVisible();
+    await expect(pl.getByRole("group", { name: "אישור" })).toHaveCount(0);
+    await expect(pl.locator('[data-place-day="1"]')).toHaveCount(0); // nothing left on Monday
+    await expect(page.locator("#lessons").getByRole("link", { name: "לשיעור" })).toHaveCount(2);
 
     // both in «שיעורים», each to its lesson page
     const lessons = page.locator("#lessons");
@@ -251,11 +254,12 @@ test.describe("demo build — a trainee, by the keyboard", () => {
       await av.getByRole("button", { name: "ביטול השינויים" }).click();
     }
 
-    // «להציע כאן» on my own day: the slot leaves the list — the focus to «איפה אפשר לשבץ»
+    // «להציע כאן» on a day she can come (Tuesday, open): the slot leaves the list — the focus to «איפה אפשר לשבץ»
     const pl = page.locator("#placement");
-    await press(pl.locator('[data-place-option="0:1050"]').getByRole("button", { name: "להציע כאן" }));
+    await expect(pl.locator('[data-place-day="2"] details')).toHaveAttribute("open", "");
+    await press(pl.locator('[data-place-option="2:690"]').getByRole("button", { name: "להציע כאן" }));
     await expect(toast(page, /מרצה 10 הוצעה למשבצת/)).toBeVisible();
-    await expect(pl.locator('[data-place-option="0:1050"]')).toHaveCount(0);
+    await expect(pl.locator('[data-place-option="2:690"]')).toHaveCount(0);
     await expect(pl).toBeFocused();
   });
 

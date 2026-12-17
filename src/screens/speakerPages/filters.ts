@@ -1,7 +1,8 @@
 // «מרצים» (/speakers): which speakers the list shows and in what order, from the filters its address holds
-// (src/domain/routes.ts SpeakersQuery). Pure, so «לבחור מרצה» on «היום שלי» and the list agree on who fits a slot.
+// (src/domain/routes.ts SpeakersQuery). Pure, so «לבחור מרצה» on a day's page and the list agree on who fits a slot.
 import { activeLessonRows, dayKind } from "../../domain/availability";
 import type { MineRow, TeamBlock } from "../../domain/mine";
+import { stageMatches, unownedInProcess } from "../../domain/pipeline";
 import type { SlotRef, SpeakersQuery } from "../../domain/routes";
 import type { Approach, Speaker } from "../../domain/types";
 import { type Fit, fitFor, type GridModel, type OpenSlot, openSlots, type PoolSection, poolSection, speakerMatches } from "../../grid/model";
@@ -31,7 +32,7 @@ const byName = (a: SpeakerRow, b: SpeakerRow) => a.speaker.name.localeCompare(b.
 /**
  * The list: never a retired speaker. `q` the search (name, topics, institution — the pool's), `cat` a topic of the week
  * (by its name among the speaker's topics), `g` the gender, `s` the section. `day`: «יכול/ה» on some slot of that day,
- * whatever the rest of it says («רק בשעות…» marks the rest «לא») — so whoever «היום שלי» lists for a free slot of the
+ * whatever the rest of it says («רק בשעות…» marks the rest «לא») — so whoever «ימים» lists for a free slot of the
  * day is here too. `slot`: they said «יכול/ה» or nothing of it and teach nothing else then — and not who
  * declined this edition — «יכול/ה» first. Then by section (the default, «לפי מצב») or by name.
  */
@@ -75,11 +76,19 @@ export function slotFor(model: GridModel, ref: SlotRef): OpenSlot | null {
 
 /**
  * «כל הצוות» (`?view=team`): the team's board (src/domain/mine.ts teamBoard) under the list's search, topic and gender —
+ * and `stage` (the overview's and the home's links: one group, or one coarse stage — pipeline.ts stageMatches) —
  * a handler's block stays (empty) when none of theirs matches; «בלי אחראי/ת» likewise. Never a retired speaker.
+ * «בלי אחראי/ת» is the speakers IN PROCESS whom nobody handles (the review, L2 — the number «תמונת מצב ← מחכה לי» says):
+ * one who declined and went back to the pool is listed there only when the board is asked for «סירבו» (`stage=declined`).
  */
-export function filterTeam(model: GridModel, board: TeamBoard, q: Pick<SpeakersQuery, "q" | "cat" | "g">): TeamBoard {
+export function filterTeam(model: GridModel, board: TeamBoard, q: Pick<SpeakersQuery, "q" | "cat" | "g" | "stage">): TeamBoard {
   const catName = q.cat != null ? model.categoryById.get(q.cat)?.name : undefined;
   const keep = (r: MineRow) =>
-    !r.speaker.retired && (!q.g || r.speaker.gender === q.g) && (q.cat == null || (!!catName && r.speaker.topics.includes(catName))) && (!q.q || speakerMatches(r.speaker, q.q));
-  return { owners: board.owners.map((o) => ({ ...o, rows: o.rows.filter(keep) })), unowned: board.unowned.filter(keep) };
+    !r.speaker.retired &&
+    (!q.g || r.speaker.gender === q.g) &&
+    (q.cat == null || (!!catName && r.speaker.topics.includes(catName))) &&
+    (!q.q || speakerMatches(r.speaker, q.q)) &&
+    (!q.stage || stageMatches(r.group, q.stage));
+  const unowned = q.stage === "declined" ? board.unowned : unownedInProcess(board.unowned);
+  return { owners: board.owners.map((o) => ({ ...o, rows: o.rows.filter(keep) })), unowned: unowned.filter(keep) };
 }

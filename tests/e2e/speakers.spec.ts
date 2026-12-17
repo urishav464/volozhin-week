@@ -31,7 +31,7 @@ const teamRow = (page: Page, who: string, name: string) => block(page, who).loca
 
 /** «מרצים» in the header, then «כל הצוות» from the list's header. */
 async function teamView(page: Page) {
-  await nav(page).getByRole("link", { name: "מרצים" }).click();
+  await nav(page).getByRole("link", { name: "מרצים", exact: true }).click();
   await page.getByRole("link", { name: "כל הצוות" }).click();
   await expect(page).toHaveURL(/[?&]view=team/);
   await expect(page.locator("[data-team-view]")).toBeVisible();
@@ -252,7 +252,7 @@ test.describe("demo build — the instructor", () => {
     await page.goto(`${demoUrl()}/speakers`);
     await page.getByRole("link", { name: "כל הצוות" }).click();
     await expect(page).toHaveURL(/\/speakers\?view=team$/);
-    await expect(nav(page).getByRole("link", { name: "מרצים" })).toHaveAttribute("aria-current", "page");
+    await expect(nav(page).getByRole("link", { name: "מרצים", exact: true })).toHaveAttribute("aria-current", "page");
     // the team's order; logistics handles no speaker (and what waits for the instructor is «אישורים»' — its badge)
     expect(await page.locator("[data-team-view] section[data-team-block]").evaluateAll((s) => s.map((x) => x.getAttribute("aria-label")))).toEqual([
       "מדריך/ה (הדגמה)",
@@ -308,7 +308,7 @@ test.describe("demo build — the instructor", () => {
     await expect(call(page).getByRole("group", { name: "העברה שמחכה לך" })).toHaveCount(0);
     await expect(call(page)).toContainText("בטיפולך");
     await expect(call(page)).toBeFocused();
-    await nav(page).getByRole("link", { name: "מרצים" }).click();
+    await nav(page).getByRole("link", { name: "מרצים", exact: true }).click();
     await expect(page.locator("[data-offers]")).toHaveCount(0);
 
     // one of mine to a teammate, with a note: an admin moves it at once
@@ -440,7 +440,7 @@ test.describe("mock build", () => {
     await expect.poll(() => sb.rpc.get("claim_speaker")).toEqual([{ p_edition: 7, p_speaker: 15 }]);
 
     // «הוצעו לך» on «מרצים»: the hand-over offered to me, taken on its page
-    await nav(page).getByRole("link", { name: "מרצים" }).click();
+    await nav(page).getByRole("link", { name: "מרצים", exact: true }).click();
     await page.locator('[data-offers] [data-offer="13"]').click();
     await call(page).getByRole("group", { name: "העברה שמחכה לך" }).getByRole("button", { name: "קבלת הטיפול" }).click();
     await expect.poll(() => sb.rpc.get("answer_handover")).toEqual([{ p_approach: mine(13).id, p_accept: true, p_note: null }]);
@@ -577,7 +577,7 @@ test.describe("mock build", () => {
     await expect(page.getByRole("group", { name: "אישור המדריך/ה" })).toHaveCount(0);
 
     // the team view is the loaded week: no call of its own
-    await nav(page).getByRole("link", { name: "מרצים" }).click();
+    await nav(page).getByRole("link", { name: "מרצים", exact: true }).click();
     const before = new Set(sb.rpc.keys());
     await page.getByRole("link", { name: "כל הצוות" }).click();
     await expect(block(page, "חניך/ה א׳")).toBeVisible();

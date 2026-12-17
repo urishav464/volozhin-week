@@ -46,8 +46,8 @@ const scheduleView: ScheduleView = {
 
 const offlineBanner = (page: Page) => page.getByRole("status").filter({ hasText: "אין חיבור לאינטרנט — מוצג המצב מ" });
 const lens = (page: Page) => page.getByRole("radiogroup", { name: "עדשה" });
-/** The signed-in member is content — a trainee, whose live home is «היום שלי» (the reset, phase 2); the demo's is the week. */
-const home = (page: Page) => page.getByRole("heading", { name: "היום שלי", level: 2 });
+/** The signed-in member is content — a trainee, whose live home is «המרצים שלי» (the reset, phase 2); the demo's is the week. */
+const home = (page: Page) => page.getByRole("heading", { name: "המרצים שלי", level: 2 });
 
 /**
  * A member signed in on the mock build, the week the demo's (edition 7). Which session the page starts with is chosen

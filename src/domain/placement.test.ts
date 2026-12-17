@@ -13,23 +13,19 @@ function mark(w: Week, speakerId: number, day: 0 | 1 | 2 | 3 | 4, start: number,
 }
 
 describe("where a speaker can be placed (placementFor)", () => {
-  it("nothing said: every open slot of the week, neutral, my days first and then by day", () => {
+  it("nothing said: every open slot of the week, neutral, by day — whoever owns a day (v18's owners are not read)", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     w.dayOwners = [
       { day: 0, member_id: 3, seen_at: null },
-      { day: 0, member_id: 4, seen_at: null },
-      { day: 2, member_id: 4, seen_at: null },
       { day: 2, member_id: ME, seen_at: null },
     ];
-    const days = placementFor(buildModel(w), s.id, ME);
-    expect(days.map((d) => d.day)).toEqual([2, 0, 1, 3, 4]);
-    expect(days[0]).toMatchObject({ day: 2, owners: [ME, 4], mine: true });
-    expect(days[1]).toMatchObject({ day: 0, owners: [3, 4], mine: false });
-    expect(days[2]).toMatchObject({ day: 1, owners: [], mine: false });
+    const days = placementFor(buildModel(w), s.id);
+    expect(days.map((d) => d.day)).toEqual([0, 1, 2, 3, 4]);
+    expect(Object.keys(days[2]).sort()).toEqual(["day", "options"]);
     // Sunday opens at 08:30 (first_day_from 510): its first slot is 08:30–10:00, by time
-    expect(days[1].options[0]).toMatchObject({ start: 510, end: 600, lessonId: null, candidates: 0, fit: "neutral" });
-    expect(days[1].options.map((o) => o.start)).toEqual([...days[1].options.map((o) => o.start)].sort((a, b) => a - b));
+    expect(days[0].options[0]).toMatchObject({ start: 510, end: 600, lessonId: null, candidates: 0, fit: "neutral" });
+    expect(days[0].options.map((o) => o.start)).toEqual([...days[0].options.map((o) => o.start)].sort((a, b) => a - b));
     expect(days.every((d) => d.options.every((o) => o.fit === "neutral"))).toBe(true);
   });
 
@@ -38,7 +34,7 @@ describe("where a speaker can be placed (placementFor)", () => {
     const s = addSpeaker(w, "m");
     mark(w, s.id, 1, 960, "can");
     mark(w, s.id, 1, 1050, "cannot");
-    const day1 = placementFor(buildModel(w), s.id, ME).find((d) => d.day === 1)!;
+    const day1 = placementFor(buildModel(w), s.id).find((d) => d.day === 1)!;
     expect(day1.options.find((o) => o.start === 960)?.fit).toBe("can");
     expect(day1.options.some((o) => o.start === 1050)).toBe(false);
     expect(day1.options.find((o) => o.start === 870)?.fit).toBe("neutral");
@@ -57,20 +53,20 @@ describe("where a speaker can be placed (placementFor)", () => {
     pitch(w, mine, a, "candidate");
     const theirs = addLesson(w, 3, 690, 780);
     pitch(w, theirs, b, "candidate");
-    const day3 = placementFor(buildModel(w), s.id, ME).find((d) => d.day === 3)!;
+    const day3 = placementFor(buildModel(w), s.id).find((d) => d.day === 3)!;
     expect(day3.options.some((o) => o.start === 510)).toBe(false);
     expect(day3.options.some((o) => o.lessonId === mine.id)).toBe(false);
     expect(day3.options.find((o) => o.lessonId === theirs.id)).toMatchObject({ start: 690, end: 780, candidates: 1, fit: "neutral" });
     // a withdrawn pitch is no longer a proposal: the draft is offered again
     w.pitches.find((p) => p.lesson_id === mine.id)!.state = "withdrawn";
-    expect(placementFor(buildModel(w), s.id, ME).find((d) => d.day === 3)!.options.some((o) => o.lessonId === mine.id)).toBe(true);
+    expect(placementFor(buildModel(w), s.id).find((d) => d.day === 3)!.options.some((o) => o.lessonId === mine.id)).toBe(true);
   });
 
   it("a memorial slot is never offered", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
     addLesson(w, 1, 780, 795, { kind: "memorial" });
-    const day1 = placementFor(buildModel(w), s.id, ME).find((d) => d.day === 1)!;
+    const day1 = placementFor(buildModel(w), s.id).find((d) => d.day === 1)!;
     expect(day1.options.some((o) => o.start === 780)).toBe(false);
   });
 
@@ -81,9 +77,9 @@ describe("where a speaker can be placed (placementFor)", () => {
     const declined = addSpeaker(w, "m");
     addApproach(w, declined, "declined");
     const m = buildModel(w);
-    expect(placementFor(m, retired.id, ME)).toEqual([]);
-    expect(placementFor(m, declined.id, ME)).toEqual([]);
-    expect(placementFor(m, 999_999, ME)).toEqual([]);
+    expect(placementFor(m, retired.id)).toEqual([]);
+    expect(placementFor(m, declined.id)).toEqual([]);
+    expect(placementFor(m, 999_999)).toEqual([]);
   });
 });
 

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildModel } from "../grid/model";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek, pitch } from "../testing/week";
-import { hasFresh, myDay, offeredTo, ownedDays, staffDay } from "./myDay";
+import { myDay, offeredTo, staffDay } from "./myDay";
 import type { Day } from "./time";
 import type { Approach, SlotAvailability, Week } from "./types";
 
-// The team: 1 the instructor, 2 and 3 Monday's pair, 4 another trainee. TEMPLATE_2026's lesson rows by id: 1 06:30,
+// The team: 1 the instructor, 2, 3 and 4 trainees («הבית לפי מרצים»: a day has no owners on screen — the week below still
+// carries v18's day owners, as a loaded Week does, and nothing reads them). TEMPLATE_2026's lesson rows by id: 1 06:30,
 // 4 08:30, 5 10:00, 6 11:30, 10 14:30, 11 16:00, 12 17:30, 14 20:00, 16 22:30, 18 00:30, 19 02:00, 20 03:30.
 const ME = 2;
 const PARTNER = 3;
@@ -32,32 +33,6 @@ const own = (a: Approach, owner: number | null) => Object.assign(a, { owner_memb
 function can(w: Week, speakerId: number, day: Day, row_id: number, kind: SlotAvailability["kind"] = "can") {
   w.slotAvailability.push({ id: w.slotAvailability.length + 1, speaker_id: speakerId, day, row_id, kind, note: null, updated_by: null });
 }
-
-describe("ownedDays", () => {
-  it("my days, in the week's order, each once", () => {
-    const w = week();
-    w.dayOwners.push({ day: 1, member_id: ME, seen_at: null }); // a duplicate row is still one day
-    expect(ownedDays(w, ME)).toEqual([1, 3]);
-    expect(ownedDays(w, OTHER)).toEqual([0]);
-    expect(ownedDays(w, 1)).toEqual([]);
-    expect(ownedDays({ dayOwners: [] }, ME)).toEqual([]);
-  });
-});
-
-describe("myDay: the owners", () => {
-  it("the day's owners, my partner, and when I looked", () => {
-    const w = week();
-    w.dayOwners[0].seen_at = "2026-11-10T10:00:00Z";
-    const d = myDay(buildModel(w), 1, ME);
-    expect(d).toMatchObject({ day: 1, owners: [2, 3], partners: [3], seenAt: "2026-11-10T10:00:00Z" });
-    expect(myDay(buildModel(w), 3, ME)).toMatchObject({ owners: [2], partners: [], seenAt: null });
-  });
-
-  it("a day I do not own (staff's preview): its owners, nothing seen", () => {
-    const d = myDay(buildModel(week()), 1, 1);
-    expect(d).toMatchObject({ owners: [2, 3], partners: [2, 3], seenAt: null });
-  });
-});
 
 describe("myDay: the slots and their one next step", () => {
   it("every slot of the day in time order: free, drafts, closed", () => {
@@ -123,7 +98,7 @@ describe("myDay: the slots and their one next step", () => {
     expect(at(c.id)).toMatchObject({ kind: "speaker", group: "declined", to: `/speakers/${again.id}` });
   });
 
-  it("a draft whose candidates are someone else's (a partner's included): theirs, to read", () => {
+  it("a draft whose candidates are all someone else's: its first live one leads the step", () => {
     const w = week();
     const l = addLesson(w, 1, 870, 960);
     pitch(w, l, own(addApproach(w, addSpeaker(w, "f"), "positive"), PARTNER), "candidate");
@@ -131,7 +106,8 @@ describe("myDay: the slots and their one next step", () => {
     pitch(w, l, own(addApproach(w, addSpeaker(w, "m"), "claimed"), PARTNER), "candidate");
     const card = myDay(buildModel(w), 1, ME).slots.find((s) => s.lessonId === l.id)!;
     expect(card.handlers).toEqual([PARTNER, OTHER]);
-    expect(card.step).toEqual({ kind: "theirs", handlers: [PARTNER, OTHER], to: `/lesson/${l.id}` });
+    // the most advanced candidate agreed and is approved: the lesson can close
+    expect(card.step).toEqual({ kind: "lesson", lessonId: l.id, step: "close", to: `/lesson/${l.id}?step=close` });
   });
 
   it("with candidates of mine and of others: my most advanced one leads the step", () => {
@@ -179,15 +155,15 @@ describe("myDay: the slots and their one next step", () => {
     expect(myDay(buildModel(w), 1, ME).slots[1].step).toMatchObject({ kind: "lesson", step: null });
   });
 
-  it("a closed lesson someone else handles, or nobody: theirs", () => {
+  it("a closed lesson opens at its step, whoever handles it — or nobody", () => {
     const w = week();
     const s = addSpeaker(w, "m");
     own(addApproach(w, s, "positive"), OTHER);
     const l = closeWith(w, addLesson(w, 1, 510, 600), s);
     const nobody = closeWith(w, addLesson(w, 1, 600, 690), addSpeaker(w, "f"));
     const d = myDay(buildModel(w), 1, ME);
-    expect(d.slots.find((x) => x.lessonId === l.id)!.step).toEqual({ kind: "theirs", handlers: [OTHER], to: `/lesson/${l.id}` });
-    expect(d.slots.find((x) => x.lessonId === nobody.id)).toMatchObject({ handlers: [], step: { kind: "theirs", handlers: [] } });
+    expect(d.slots.find((x) => x.lessonId === l.id)).toMatchObject({ handlers: [OTHER], step: { kind: "lesson", lessonId: l.id, step: "msg", to: `/lesson/${l.id}?step=msg` } });
+    expect(d.slots.find((x) => x.lessonId === nobody.id)).toMatchObject({ handlers: [], step: { kind: "lesson", lessonId: nobody.id } });
   });
 
   it("memorial slots, cancelled lessons and other days are not the day's slots", () => {
@@ -198,55 +174,6 @@ describe("myDay: the slots and their one next step", () => {
     const d = myDay(buildModel(w), 1, ME);
     expect(d.slots.every((s) => s.state === "free")).toBe(true);
     expect(d.slots.find((s) => s.start === 510)?.state).toBe("free");
-  });
-});
-
-describe("myDay: the lessons others handle (the notification)", () => {
-  it("lists my day's lessons handled outside its owners; «חדש» while I never looked", () => {
-    const w = week();
-    const theirs = addSpeaker(w, "m");
-    own(addApproach(w, theirs, "positive"), OTHER);
-    const closed = closeWith(w, addLesson(w, 1, 510, 600), theirs);
-    const draft = addLesson(w, 1, 870, 960);
-    pitch(w, draft, own(addApproach(w, addSpeaker(w, "f"), "claimed"), 1), "candidate");
-    // my partner's and mine are not «others»
-    const partners = addLesson(w, 1, 960, 1050);
-    pitch(w, partners, own(addApproach(w, addSpeaker(w, "f"), "claimed"), PARTNER), "candidate");
-    const d = myDay(buildModel(w), 1, ME);
-    expect(d.others).toEqual([
-      { lessonId: closed.id, start: 510, end: 600, handlers: [OTHER], fresh: true },
-      { lessonId: draft.id, start: 870, end: 960, handlers: [1], fresh: true },
-    ]);
-    expect(hasFresh(d)).toBe(true);
-  });
-
-  it("once seen, «חדש» only where someone was proposed since", () => {
-    const w = week();
-    w.dayOwners[0].seen_at = "2026-11-05T12:00:00Z";
-    const s = addSpeaker(w, "m");
-    const a = own(addApproach(w, s, "positive"), OTHER);
-    const closed = closeWith(w, addLesson(w, 1, 510, 600), s);
-    w.pitches.push({ id: 9001, lesson_id: closed.id, approach_id: a.id, state: "accepted", proposed_by: OTHER, at: "2026-11-01T10:00:00Z" });
-    const later = addLesson(w, 1, 870, 960);
-    const p = pitch(w, later, own(addApproach(w, addSpeaker(w, "f"), "claimed"), OTHER), "candidate");
-    p.at = "2026-11-06T09:00:00.000+00:00"; // the database's own spelling of a time
-    const d = myDay(buildModel(w), 1, ME);
-    expect(d.others.map((o) => [o.lessonId, o.fresh])).toEqual([
-      [closed.id, false],
-      [later.id, true],
-    ]);
-    // my partner never looked: everything is new to them
-    expect(myDay(buildModel(w), 1, PARTNER).others.every((o) => o.fresh)).toBe(true);
-    p.at = "2026-11-04T09:00:00Z";
-    expect(hasFresh(myDay(buildModel(w), 1, ME))).toBe(false);
-  });
-
-  it("a draft with my candidate and someone else's is theirs too; only the outsiders are named", () => {
-    const w = week();
-    const l = addLesson(w, 1, 870, 960);
-    pitch(w, l, own(addApproach(w, addSpeaker(w, "f"), "claimed"), ME), "candidate");
-    pitch(w, l, own(addApproach(w, addSpeaker(w, "m"), "claimed"), OTHER), "candidate");
-    expect(myDay(buildModel(w), 1, ME).others).toEqual([{ lessonId: l.id, start: 870, end: 960, handlers: [OTHER], fresh: true }]);
   });
 });
 
@@ -304,57 +231,30 @@ describe("myDay: the speakers who can come", () => {
   });
 });
 
-describe("myDay: a day with no owners", () => {
-  it("has no «חריגים» — never every handled lesson", () => {
-    const w = week();
-    const s = addSpeaker(w, "m");
-    own(addApproach(w, s, "positive"), OTHER);
-    closeWith(w, addLesson(w, 2, 510, 600), s);
-    const draft = addLesson(w, 2, 870, 960);
-    pitch(w, draft, own(addApproach(w, addSpeaker(w, "f"), "claimed"), ME), "candidate");
-    const d = myDay(buildModel(w), 2, 1, { staff: true });
-    expect(d.owners).toEqual([]);
-    expect(d.others).toEqual([]);
-    expect(hasFresh(d)).toBe(false);
-  });
-});
-
-describe("myDay: staff mode («ימים»)", () => {
-  it("every closed lesson opens at its step, whoever handles it", () => {
-    const w = week();
-    const s = addSpeaker(w, "m");
-    own(addApproach(w, s, "positive"), OTHER);
-    const l = closeWith(w, addLesson(w, 1, 510, 600), s);
-    const nobody = closeWith(w, addLesson(w, 1, 600, 690), addSpeaker(w, "f"));
-    const d = myDay(buildModel(w), 1, 1, { staff: true });
-    expect(d.slots.find((x) => x.lessonId === l.id)!.step).toEqual({ kind: "lesson", lessonId: l.id, step: "msg", to: `/lesson/${l.id}?step=msg` });
-    expect(d.slots.find((x) => x.lessonId === nobody.id)!.step).toMatchObject({ kind: "lesson", lessonId: nobody.id });
-    // the same lessons without staff mode are someone else's
-    expect(myDay(buildModel(w), 1, 1).slots.find((x) => x.lessonId === l.id)!.step).toMatchObject({ kind: "theirs" });
-    // and the exceptions are still named: the day's pair does not handle them
-    expect(d.others.map((o) => o.lessonId)).toEqual([l.id]);
-  });
-
-  it("a draft follows my candidate, else its first live one", () => {
+describe("myDay: a draft's step", () => {
+  it("follows my candidate, else its first live one", () => {
     const w = week();
     const l = addLesson(w, 1, 870, 960);
     const theirs = addSpeaker(w, "f");
     const later = addSpeaker(w, "m");
     pitch(w, l, own(addApproach(w, theirs, "approached"), PARTNER), "candidate");
     pitch(w, l, own(addApproach(w, later, "claimed"), OTHER), "candidate");
-    const step = (viewer: number) => myDay(buildModel(w), 1, viewer, { staff: true }).slots.find((x) => x.lessonId === l.id)!.step;
+    const step = (viewer: number) => myDay(buildModel(w), 1, viewer).slots.find((x) => x.lessonId === l.id)!.step;
     expect(step(1)).toEqual({ kind: "speaker", speakerId: theirs.id, group: "awaiting", to: `/speakers/${theirs.id}#call` });
     const mine = addSpeaker(w, "f");
     pitch(w, l, own(addApproach(w, mine, "positive"), 1), "candidate");
     expect(step(1)).toEqual({ kind: "lesson", lessonId: l.id, step: "close", to: `/lesson/${l.id}?step=close` });
     // a draft nobody is pitched in: choose a speaker, as everywhere
     const bare = addLesson(w, 1, 960, 1050);
-    expect(myDay(buildModel(w), 1, 1, { staff: true }).slots.find((x) => x.lessonId === bare.id)!.step).toMatchObject({ kind: "choose" });
+    expect(myDay(buildModel(w), 1, 1).slots.find((x) => x.lessonId === bare.id)!.step).toMatchObject({ kind: "choose" });
   });
 
-  it("I am not an owner: no «seen», the owners are all partners", () => {
-    const d = myDay(buildModel(week()), 1, 1, { staff: true });
-    expect(d).toMatchObject({ owners: [2, 3], partners: [2, 3], seenAt: null });
+  it("the day says nothing of its owners: the same day for whoever looks, but whose candidate leads", () => {
+    const w = week();
+    closeWith(w, addLesson(w, 1, 510, 600), addSpeaker(w, "f"));
+    const keys = (viewer: number) => Object.keys(myDay(buildModel(w), 1, viewer)).sort();
+    expect(keys(ME)).toEqual(["day", "slots", "speakers"]);
+    expect(myDay(buildModel(w), 1, ME).slots).toEqual(myDay(buildModel(w), 1, 1).slots);
   });
 });
 
@@ -376,15 +276,13 @@ describe("offeredTo", () => {
 });
 
 describe("staffDay", () => {
-  it("today's column during the week, else my first day, else Sunday", () => {
+  it("today's column during the week, else Sunday — whoever owns a day", () => {
     const w = week(); // the week starts on 2027-02-14
-    expect(staffDay(w, ME, "2027-02-16T10:00:00Z")).toBe(2);
+    expect(staffDay(w, "2027-02-16T10:00:00Z")).toBe(2);
     // 05:00 in Israel is still the night of the day before
-    expect(staffDay(w, ME, "2027-02-16T03:00:00Z")).toBe(1);
-    expect(staffDay(w, ME, "2026-11-19T10:00:00Z")).toBe(1);
-    expect(staffDay(w, OTHER, "2026-11-19T10:00:00Z")).toBe(0);
-    expect(staffDay(w, 1, "2026-11-19T10:00:00Z")).toBe(0);
+    expect(staffDay(w, "2027-02-16T03:00:00Z")).toBe(1);
+    expect(staffDay(w, "2026-11-19T10:00:00Z")).toBe(0);
     w.edition.start_date = null;
-    expect(staffDay(w, PARTNER, "2027-02-16T10:00:00Z")).toBe(1);
+    expect(staffDay(w, "2027-02-16T10:00:00Z")).toBe(0);
   });
 });

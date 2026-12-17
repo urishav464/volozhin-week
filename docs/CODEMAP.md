@@ -43,7 +43,7 @@ the heading the paragraph names.
   message from the instructor's template (`editions.settings.confirm_template` — never seeded;
   every TBD blocks); `src/domain/escorts.ts` the escorts' load and duty notes.
   `src/domain/stages.ts` derives the five stage dots and a closed lesson's next step — the card,
-  the lesson panel, the lesson page and «היום שלי» / «ימים» all read it. Screens: `src/screens/stages/`
+  the lesson panel, the lesson page and «המרצים שלי» / «ימים» all read it. Screens: `src/screens/stages/`
   (the stage sections the lesson page's steps are built of; since phase 5 of the reset the grid's panel shows a closed lesson's summary only), «תבניות» (`src/screens/settings/TemplatesTab.tsx`: the template with
   a live preview, the duty phrases), and the approvals queue's payment section. The escort
   picker warns through `escortClashes` (`src/rules/warnings.ts`), the same rule as `escort_gap`.
@@ -306,17 +306,18 @@ the heading the paragraph names.
   more definer functions for `authenticated` (Advisor 80). CONTRACT «v18 — day owners, availability by ranges, transport in two
   parts»; tests `tests/sql/reset.test.ts`, parity's v18 scenarios (a parity step can pin its answer with `is`, so a twin that
   agrees with the other on a WRONG answer still fails).
-- **The reset, phase 2 — the trainee's screens (no schema change):** a content member who is not an admin is a trainee
+- **The reset, phase 2 — the trainee's screens (no schema change):** (since «הבית לפי מרצים», below: a trainee's home is
+  «המרצים שלי», and «היום שלי», the days' owners in settings and the question before proposing on another pair's day are
+  gone from the screens.) A content member who is not an admin is a trainee
   (`personaOf(me, editionId)` in `src/data/gate.ts`: a global admin is staff, else the role of `actorIn`'s membership);
-  the header is `navFor` (`src/screens/nav.ts`) — a trainee's four sections «היום שלי» `/` · «מרצים» `/speakers` · «השבוע»
+  the header is `navFor` (`src/screens/nav.ts`) — a trainee's four sections «המרצים שלי» `/` · «מרצים» `/speakers` · «השבוע»
   `/week` · «עזרה» (and «אחרי השבוע» from phase 3); the staff's header is phase 3's, logistics' home phase 4's. The writing
   grid's old address `/grid` redirects since phase 5 (`gridRedirect`). Addresses are built and parsed in ONE place,
   `src/domain/routes.ts` (`lessonPath(id, step)`, `speakerPath(id, section)`, `speakersPath(query)` — filters live in the
   query; a slot is `?slot=d:start-end&lesson=<id>`, so a parallel draft's link names its own draft — `slotFor`).
-  **«היום שלי»** (`src/screens/myday/`, pure `myDay(model, day, me)` in `src/domain/myDay.ts`): the days `week.dayOwners`
-  gives me (a tab each), each slot one next step; «משבצות ביום שלכם שמטופלות על ידי אחרים» is the pair's in-site notice —
-  «חדש» from `pitches.at` after my `seen_at` (a lesson has no updated-at), «ראיתי» = `markDaySeen`; staff are sent to
-  `/day` (phase 3). **«מרצים»** (`src/screens/speakerPages/`): the list (`filters.ts` `filterSpeakers`; a table
+  **The home** was «היום שלי», a day's page for the pair that owned it; it is «המרצים שלי» now (`src/screens/home/`, the
+  paragraph «The homes by speakers» below), and `src/screens/myday/` with the pure `myDay(model, day, me)`
+  (`src/domain/myDay.ts`: a day's slots, each one next step) serves the staff's «ימים» alone. **«מרצים»** (`src/screens/speakerPages/`): the list (`filters.ts` `filterSpeakers`; a table
   from a tablet up — the institution under the name below 1024px — cards on a phone; a whole row or card opens the speaker), «מרצה חדש/ה» (`/speakers/new`: «פרט מבחין» only when the
   name check or the server asks; «דרך תקשורת» = `CONTACT_WAY_LABEL` everywhere the field shows), the speaker page: the
   vetting chip, «הפנייה», «זמינות» — `RangesEditor` on `src/domain/rangesForm.ts` (per day «לא ידוע / כל היום / רק בשעות… /
@@ -330,24 +331,27 @@ the heading the paragraph names.
   panel's pieces, never «איך עבר»; the trainee's transport is `TransportRequest.tsx` (`set_payment` only when the amount or
   kind changed or a request was refused, then `set_transport_request` with `pickup_min`; a send stopped half-way keeps the form
   and sends the pickup alone); the decide box follows `decide_payments`' rule. **«השבוע»** is `src/screens/ReadOnlyWeek.tsx`
-  (no drag, no placing, no warning counts; my days ringed; a card opens `/lesson/:id`). **Gender, for everyone:** a day's need
+  (no drag, no placing, no warning counts; a card opens `/lesson/:id`). **Gender, for everyone:** a day's need
   counts CLOSED lessons only (`src/rules/balance.ts`), said once in the day header — no free-cell tint, no per-cell «דרושה
-  מרצה». **Settings:** «ימים» in «צוות» (`DayOwnersPanel.tsx` → `setDayOwners`; an inactive owner is dropped, not resent);
+  מרצה». **Settings:**
   «הנוסח המוצע» in «תבניות» (labelled «הצעה», never seeded) with two new switches `[[הסעה:…|…]]` and `[[מקורות:…|…]]`
   (`src/domain/message.ts`; `callPoints.ts` lists them as the summary message's). Focus never falls to the page:
   `useFocusRescue` (`kit.tsx`) moves it only when it reached `<body>`. Markdown-lite wraps every «HH:MM–HH:MM» in its own
   `<bdi dir="ltr">` (`timeRuns`). **The demo's `?as=trainee`** (`src/lib/config.ts` `demoAs`, sticky per tab): «חניך/ה א׳»
-  (member 2) owns Sunday and Wednesday with partners, the demo edition becomes `real`, plus a few synthetic availability rows
-  (`src/data/demoWeek.ts`). e2e: `myday.spec.ts`, `speakers-page.spec.ts`, `lesson-page.spec.ts`; old-screen specs that sign
+  (member 2), the demo edition becomes `real`, plus a few synthetic availability rows and a speaker in every part of the
+  home (`src/data/demoWeek.ts` `seedDemoTrainee`). e2e: `home.spec.ts`, `speakers-page.spec.ts`, `lesson-page.spec.ts`; old-screen specs that sign
   in a content member open `/grid`. DECISIONS «הריסט, שלב 2 — המסכים של החניך/ה».
-- **The reset, phase 3 — approvals, the transport board, the staff's screens (no schema change):** the screens hide only
+- **The reset, phase 3 — approvals, the transport board, the staff's screens (no schema change):** (since «הבית לפי
+  מרצים», below: the staff's header opens with «תמונת מצב», «ימים» is a day with no owners, and `outsidePair` / «חריג» /
+  «ראיתי» are gone.) The screens hide only
   what the rules refuse; the commands decide. **Header** (`navFor`): staff «השבוע» `/` (the writing grid) · «ימים» `/day/:d` ·
   «מרצים» · «אישורים» (badge) · «לוגיסטיקה» · «תוצרים» · «זמני זיכרון» · «מכריכה לכריכה» · «ידע» · «הגדרות» · «עזרה»;
   logistics adds «אישורים»; a trainee gets «אחרי השבוע» once `reviewsOpen` (`src/domain/reviews.ts`: a date, and Israel's
   today past the week's first day). `dayPath` / `afterPath` in `routes.ts`; the redirects are pure helpers in `nav.ts`
-  (`myDayRedirect`, `afterRedirect`, `mineRedirect`: `/mine` → `/speakers?s=mine`, `/mine/team` → `/speakers?view=team`).
+  (`afterRedirect`, `mineRedirect`: `/mine` → `/speakers?s=mine`, `/mine/team` → `/speakers?view=team`; `/myday` is a plain
+  redirect to `/`).
   `WeekVisit` is gone — no screen sends staff to the old panel; a lesson link is `lessonPath(id, step)`. **ONE handler rule:**
-  `lessonHandler` (`src/domain/handler.ts`, the lead's approach owner) — the lesson page, the panel, «היום שלי», «אחרי השבוע»,
+  `lessonHandler` (`src/domain/handler.ts`, the lead's approach owner) — the lesson page, the panel, «המרצים שלי», «אחרי השבוע»,
   the board, approvals, tracking and the «אחריות» lens. **ONE decide rule:** `mayDecide` (`src/domain/approvals.ts`, the rule
   of `decide_payments`); `approvalsBadge` counts what waits for THIS viewer (vetting only for a global admin). **«אישורים»**
   (`src/screens/approvals/`, `/approvals` for `handlesLogistics`): request rows from ONE `transports()` read (`requestRows`;
@@ -365,18 +369,17 @@ the heading the paragraph names.
   the driver on the escort's page — said on screen). The lesson page's pay step gives staff and logistics `StaffTransport`
   (`src/screens/lesson/`: the pickup read-only, the driver only after approval, `mayArrangeDriver`); the old
   `set_transport_details` form went in phase 5 (an archive's lesson reads its transport, `TransportReadOnly`). **«ימים»** (`/day/:d`,
-  `src/screens/myday/DayScreen.tsx`): `myDay(…, { staff: true })` per day — the pair, the balance, every slot's next step,
-  «חריגים», who can come; no day in the address = `staffDay`; «ראיתי» only for an owner. **ONE «חריג» rule:** `outsidePair`
-  (`src/grid/owners.ts`: a closed lesson's handler, or any live candidate's on a draft, outside the day's pair; none on a
-  day without a pair; a member who left never counts) — the grid card, «ימים» and «היום שלי». **The grid:** «התקדמות» is a
+  `src/screens/myday/DayScreen.tsx`): `myDay(model, day, me)` per day — the balance, every slot's next step (a lesson's
+  handler named when it is not the viewer), who can come; no day in the address = `staffDay` (today's column, else
+  Sunday). No pair and no «חריג» since «הבית לפי מרצים». **The grid:** «התקדמות» is a
   table (`src/screens/progress/`, `progressRows`: a row per closed lesson and per draft with a candidate, a column per
   `pageSteps` step, each cell a link to its step; filters day / «רק מה שחסר» / handler; cards on a phone) — last year's
-  colours stay only in tracking (`src/domain/progress.ts`); «אחריות» keeps the handler's colour and names the day's pair.
+  colours stay only in tracking (`src/domain/progress.ts`); «אחריות» keeps the handler's colour.
   The pool is gone (no column, drawer or «שבץ»; propose from a cell's chooser or the speaker page); the only drag left
   moves a lesson; the panel stays (shape, move, grid rules) with «לדף השיעור» — a closed lesson's summary only since phase 5. **Deleted:** `SpeakerSheet`,
   `CreateSpeaker`, `MineScreen`, `TeamBoard.tsx`, the old approvals queue, `src/grid/Pool.tsx`, `mySpeakers`,
   `waitingForApproval`, `handlesSpeakers`, placing mode. «כל הצוות» → `/speakers?view=team` (`TeamView.tsx`); «הוצעו לך»
-  (`offeredTo`, `myDay.ts`) → a line atop «מרצים» and «היום שלי». **«אחרי השבוע»** (`/after`, `src/screens/after/`,
+  (`offeredTo`, `myDay.ts`) → a line atop «מרצים» and «המרצים שלי». **«אחרי השבוע»** (`/after`, `src/screens/after/`,
   `afterRows` in `src/domain/after.ts`): my closed lessons by `lessonHandler`, each with `reviewWindow`; the panel's form
   shared (`ReviewForm` / `reviewFormProps`, `ReviewStage.tsx`); ONE `reviews.ofEdition` read per page (none while a
   trainee's window is closed); staff «כל השיעורים» `?all=1` (ignored for a non-admin); never logistics. **The demo's
@@ -672,7 +675,7 @@ the heading the paragraph names.
   arranged transport moved to another day or start (log `via: "move"`); `set_transport_driver` takes `pickup_address` and
   the kind too (the board's `ArrangeForm` offers both; `arrangePatch` sends what changed); `reopen_lesson` logs the
   arranged transport it removes (`via: "reopen"`); the migration never arranges a rejected request; `nextLessonStep`
-  waits for the payment alone (`TRANSPORT_WAIT` on «היום שלי»); the escort page's `ESCORT_ARRANGED`. CONTRACT «v25»,
+  waits for the payment alone (`TRANSPORT_WAIT` on «המרצים שלי» and «ימים»); the escort page's `ESCORT_ARRANGED`. CONTRACT «v25»,
   DECISIONS «גרסה 25» and «גרסה 25 ← ביקורת».
 - **The logistics home as a dashboard (שלב ו, no schema change; 16.12):** `/logistics` (`LogisticsHome.tsx`) answers where
   are we, what is next, what happens today, and edits nothing — every number and line a link. The pure model
@@ -697,6 +700,24 @@ the heading the paragraph names.
   `tasks.test.ts`, `LogisticsHome.test.ts`, e2e `logistics-home.spec.ts` (every link lands; the payments card by role;
   the week mode by the switch, by `?mode=week&day=` and by Playwright's clock — a day, Thursday, the day before).
   DECISIONS «שלב ו — הבית של הלוגיסטיקה» and «שלב ו ← ביקורת».
+- **The homes by speakers (שלב א, no schema change; 16.12):** the work follows the speakers, not a day's pair. The pure
+  model `src/domain/pipeline.ts` only sorts `teamBoard`'s rows (`mine.ts`): `pipeRow` (a row's side — mine and which step
+  of `QUEUE`, waiting and on whom (`WAIT_ON`), closed, declined —, its one button's address by `nextStep`'s targets, its
+  five-stage strip, `detail`), the derived steps (`needsAvailability` «לעדכן זמינות», `paymentUnasked` «לקבוע תשלום
+  והסעה», «מקראה» — the sources group once received —, `printFileMissing` «חסר קובץ להדפסה»: `toPrint` / `printFilesOf`
+  in `src/data/sourceRules.ts`, the prints page's own rule),
+  `traineeHome`, `funnel`, `dayCoverage` / `weekCoverage` (the grid's `openSlots` and `unbalanced`), `handlerCounts` over
+  `COARSE`, `waitingForMe` (vetting: a global admin; payments: `mayDecide`). Screens in `src/screens/home/`:
+  `TraineeHome.tsx` («המרצים שלי», a trainee's `/`), `StaffOverview.tsx` («תמונת מצב», `/overview`, staff only — the
+  header's first; «ימים» behind «עוד», which the staff keep up to 1280px — `navBreak`, the header's one row),
+  `parts.tsx` (`StageStrip`). Both read the loaded Week alone.
+  «כל הצוות» takes `&stage=` (`STAGE_FILTERS`, `teamPath`, `teamAnchor` in `routes.ts`; `filterTeam` → `stageMatches`; the
+  chip in `SpeakersScreen`; a block's `#team-<id>` in `TeamView`). The pairs left the screens — `week.dayOwners` still
+  loads and nothing reads it (phase B drops it from the database): `myDay.ts` is «ימים»'s day alone (no owners, no
+  «חריג»), `/myday` redirects to `/`. Logistics: each task's `waitingOn` (`WAITING_ON`, `ourTurn`, `waitingText` in
+  `tasks.ts`; `waitingItems` in `dashboard.ts`) — «הדבר הבא» lists logistics' own, «מחכה לאחרים» the rest. The demo's
+  `?as=trainee` has a speaker in every part (`seedDemoTrainee`). Tests: `pipeline.test.ts`, e2e `home.spec.ts`.
+  DECISIONS «הבית לפי מרצים — שלב א».
 - **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties
