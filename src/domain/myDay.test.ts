@@ -20,12 +20,6 @@ function week(): Week {
     { id: 3, display_name: "חניך/ה ב׳", gender: null, role: "content" },
     { id: 4, display_name: "חניך/ה ג׳", gender: null, role: "content" },
   ];
-  w.dayOwners = [
-    { day: 1, member_id: ME, seen_at: null },
-    { day: 1, member_id: PARTNER, seen_at: null },
-    { day: 3, member_id: ME, seen_at: null },
-    { day: 0, member_id: OTHER, seen_at: null },
-  ];
   return w;
 }
 

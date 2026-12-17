@@ -22,8 +22,8 @@
 // the purge after the week (CONTRACT.md «After the week», milestone 6): the
 // reviews are kept in `shared`, never in a Week, as the database keeps them apart.
 // And v18 (CONTRACT.md «v18 — day owners, availability by ranges, transport in two
-// parts»): each day's owners are in the Week (`dayOwners`); availability typed as
-// ranges becomes the same slots (rangesToSlots); a transport's request and driver are
+// parts»): availability typed as ranges becomes the same slots (rangesToSlots — the
+// days' owners left with v26); a transport's request and driver are
 // two commands on the one row in `shared.transport`, whose `pickup_min` only the
 // transports read shows; and a request is decided by the staff of both teams.
 // v25 (CONTRACT.md «v25»): the transport is logistics' own — its state on the lesson
@@ -65,8 +65,8 @@ import {
 } from "./commands";
 import { cleanFallen, cleanFallenContacts, cleanPlanPatch, cleanPolicy, EMPTY_FALLEN_CONTACTS, type Fallen, type FallenContacts, type FallenFields, type PlanPatch } from "./memorial";
 import {
-  cleanAvailabilityRanges, cleanBlock, cleanContactEmail, cleanLine, cleanPhone, cleanPublicBio, cleanTopics, LIMITS, pickContactPref, pickGender, pickTitle, SIMILAR_THRESHOLD,
-  titlesOf,
+  cleanAvailabilityRanges, cleanBlock, cleanContactEmail, cleanFollowUp, cleanLine, cleanPhone, cleanPublicBio, cleanTopics, LIMITS, pickContactPref, pickGender, pickTitle,
+  SIMILAR_THRESHOLD, titlesOf,
 } from "./speakerRules";
 import { type BookOrder, type CleanGroup, cleanGroupFields, type CleanLeader, type KkData, type KkGroup, type KkGroupFields, type KkLeader, type KkSignup } from "./kk";
 import { type IssuedLink, LINK_SCOPES, linkClient, linkExpiry, linkRate, type LinkScope, randomToken, RATE_WINDOW_MS, type ShareLink, tokenShape } from "./links";
@@ -295,7 +295,7 @@ export class Engine {
 
       // v14: placing a speaker is not calling them — a new approach is «לפני שיחה» (claimed); the call's result is set_approach_status
       if (!approach) {
-        approach = { id: this.nextId(this.week.approaches), speaker_id: speakerId, owner_member_id: this.actor.memberId, status: "claimed", avail_note: null, offered_to: null, version: 1 };
+        approach = { id: this.nextId(this.week.approaches), speaker_id: speakerId, owner_member_id: this.actor.memberId, status: "claimed", avail_note: null, offered_to: null, version: 1, follow_up_on: null, touched_at: this.now() };
         this.week.approaches.push(approach);
         this.logApproach(approach, "insert", null);
       } else if (approach.owner_member_id == null) {
@@ -312,6 +312,7 @@ export class Engine {
         pitch = { id: this.nextId(this.week.pitches), lesson_id: lesson.id, approach_id: approach.id, state: "candidate", proposed_by: this.actor.memberId, at: this.now() };
         this.week.pitches.push(pitch);
       }
+      this.touch(speakerId); // v26
       return { lesson_id: lesson.id, pitch_id: pitch.id };
     });
   }
@@ -324,6 +325,7 @@ export class Engine {
       if (!(this.isAdmin() || a.owner_member_id === this.actor.memberId || p.proposed_by === this.actor.memberId)) fail("forbidden");
       if (!LIVE_PITCH.has(p.state)) return;
       p.state = "withdrawn";
+      this.touch(a.speaker_id); // v26
       const l = this.lesson(p.lesson_id);
       if (l.state === "draft" && this.isPlain(l)) this.deleteLesson(l.id);
     });
@@ -344,6 +346,7 @@ export class Engine {
         this.logApproach(a, "update", null);
       }
       p.state = state;
+      this.touch(a.speaker_id); // v26
     });
   }
 
@@ -371,6 +374,7 @@ export class Engine {
         else if (q.approach_id === a.id) q.state = "withdrawn";
       }
       this.bumpApproach(a, "positive");
+      this.touch(a.speaker_id); // v26
     });
   }
 
@@ -385,6 +389,7 @@ export class Engine {
       if (l.approval === "approved" && !this.isAdmin()) fail("approved_locked");
       if (l.transport_arranged && !this.isAdmin()) fail("transport_arranged"); // v25: logistics arranged it
       if (l.paid_at != null) fail("paid_locked"); // money that went out is not erased with the speaker
+      this.touchLesson(l); // v26: before its lead leaves the lesson
       this.week.lessonSpeakers = this.week.lessonSpeakers.filter((x) => x.lesson_id !== l.id);
       for (const p of this.week.pitches) if (p.lesson_id === l.id && p.state === "accepted") p.state = "approached";
       // The stages were the speaker's: whoever closes the lesson next starts them over (CONTRACT reopen_lesson).
@@ -572,7 +577,7 @@ export class Engine {
       this.log(this.week.edition.id, "speakers", s.id, "insert", { vetted: s.vetted });
       let approach_id: number | null = null;
       if (opts.claim) {
-        const a: Approach = { id: this.nextId(this.week.approaches), speaker_id: s.id, owner_member_id: this.actor.memberId, status: "claimed", avail_note: null, offered_to: null, version: 1 };
+        const a: Approach = { id: this.nextId(this.week.approaches), speaker_id: s.id, owner_member_id: this.actor.memberId, status: "claimed", avail_note: null, offered_to: null, version: 1, follow_up_on: null, touched_at: this.now() };
         this.week.approaches.push(a);
         this.logApproach(a, "insert", null);
         approach_id = a.id;
@@ -678,18 +683,24 @@ export class Engine {
       if (!s || s.retired) fail("speaker_retired");
       let a = this.week.approaches.find((x) => x.speaker_id === speakerId);
       if (!a) {
-        a = { id: this.nextId(this.week.approaches), speaker_id: speakerId, owner_member_id: this.actor.memberId, status: "claimed", avail_note: null, offered_to: null, version: 1 };
+        a = { id: this.nextId(this.week.approaches), speaker_id: speakerId, owner_member_id: this.actor.memberId, status: "claimed", avail_note: null, offered_to: null, version: 1, follow_up_on: null, touched_at: this.now() };
         this.week.approaches.push(a);
         this.logApproach(a, "insert", null);
       } else if (a.owner_member_id == null) {
         Object.assign(a, { owner_member_id: this.actor.memberId, offered_to: null, version: a.version + 1 });
         this.logApproach(a, "update", null);
+        this.touch(speakerId); // v26 (a new approach starts touched)
       } else if (a.owner_member_id !== this.actor.memberId) fail("approach_owned");
       return a.id;
     });
   }
 
-  setApproachStatus(approachId: number, version: number, status: ApproachStatus, note: string | null = null): void {
+  /**
+   * public.set_approach_status: the call's result — and (v26) «לחזור ב-»: `followUp` a date (YYYY-MM-DD) or null writes it
+   * (null clears), undefined leaves it as it is (p_set_follow_up false). The same status, no note and the same date:
+   * nothing. A change raises the version once, is logged (`follow_up_on` when the date changed) and touches the approach.
+   */
+  setApproachStatus(approachId: number, version: number, status: ApproachStatus, note: string | null = null, followUp?: string | null): void {
     this.tx(() => {
       const a = this.week.approaches.find((x) => x.id === approachId) ?? fail("stale");
       this.requireEditor();
@@ -697,15 +708,19 @@ export class Engine {
       if (a.version !== version) fail("stale");
       if (!STATUSES.includes(status)) fail("bad_value");
       const n = cleanLine(note, LIMITS.note);
+      const before = a.follow_up_on ?? null;
+      const fu = followUp === undefined ? before : cleanFollowUp(followUp);
       const s = this.speakerOf(a);
       // v14: the call's result is recorded whoever the speaker is — the instructor's approval is close_lesson's
       if (status !== "positive" && this.closedHere(s.id)) fail("lesson_closed");
-      if (status === a.status && n == null) return;
+      if (status === a.status && n == null && fu === before) return;
       // «סירב/ה»: every cell they are still pitched in says so too
       if (status === "declined") for (const p of this.week.pitches) if (p.approach_id === a.id && LIVE_PITCH.has(p.state)) p.state = "declined";
       a.status = status;
+      a.follow_up_on = fu;
       a.version++;
-      this.logApproach(a, "update", n);
+      this.logApproach(a, "update", n, fu !== before ? { follow_up_on: fu } : {});
+      this.touch(a.speaker_id);
     });
   }
 
@@ -820,6 +835,7 @@ export class Engine {
       } else {
         this.week.slotAvailability.push({ id: this.nextId(this.week.slotAvailability), speaker_id: speakerId, day: day as Day, row_id: rowId, kind, note: n, updated_by: this.actor.memberId });
       }
+      this.touch(speakerId); // v26
       // logged under the approach when there is one, so the speaker's «מה קרה» finds it as before (detail.speaker)
       const a = this.week.approaches.find((x) => x.speaker_id === speakerId);
       this.log(this.week.edition.id, "approaches", a?.id ?? null, "availability", {
@@ -848,6 +864,7 @@ export class Engine {
           id: this.nextId(this.week.slotAvailability), speaker_id: speakerId, day: m.day, row_id: m.row_id, kind: m.kind, note: null, updated_by: this.actor.memberId,
         });
       }
+      this.touch(speakerId); // v26
       const a = this.week.approaches.find((x) => x.speaker_id === speakerId);
       this.log(this.week.edition.id, "approaches", a?.id ?? null, "availability", {
         speaker: speakerId, days: c.days, ranges: c.ranges.length, marked: marked.length, rest: c.rest,
@@ -875,7 +892,10 @@ export class Engine {
       Object.assign(l, {
         pay_amount: pay, approval: pay == null ? "none" : "pending",
         approval_note: null, approved_by: null, approved_at: null, version: l.version + 1, updated_by: this.actor.memberId,
+        // v26: an amount set or changed (or asked again) — the logistics home's «חדש»; withdrawn, the time stays
+        pay_asked_at: pay == null ? (l.pay_asked_at ?? null) : this.now(),
       });
+      this.touchLesson(l);
     });
   }
 
@@ -900,6 +920,7 @@ export class Engine {
         Object.assign(l!, {
           approval: decision, approval_note: n, approved_by: this.actor.memberId, approved_at: now, version: l!.version + 1, updated_by: this.actor.memberId,
         });
+        this.touchLesson(l!); // v26
       }
     });
   }
@@ -914,6 +935,7 @@ export class Engine {
       if (l.approval === "pending") fail("approval_pending");
       if (l.approval === "rejected") fail("approval_rejected");
       Object.assign(l, { confirm_sent_at: this.now(), confirm_sent_by: this.actor.memberId, needs_reconfirm: false, version: l.version + 1, updated_by: this.actor.memberId });
+      this.touchLesson(l); // v26
     });
   }
 
@@ -936,6 +958,7 @@ export class Engine {
       const note = cleanBlock(e.escort_note, STAGE_LIMITS.escort_note);
       if (e.roster_id === l.escort_roster_id && e.self_intro === l.self_intro && note === l.escort_note) return;
       Object.assign(l, { escort_roster_id: e.roster_id, self_intro: e.self_intro, escort_note: note, version: l.version + 1, updated_by: this.actor.memberId });
+      this.touchLesson(l); // v26 (a memorial slot has no lead: nothing)
     });
   }
 
@@ -956,6 +979,7 @@ export class Engine {
       Object.assign(l, {
         sources_kind: kind, print_when: print, sources_note: note, presentation_url: url, in_reader: inReader, version: l.version + 1, updated_by: this.actor.memberId,
       });
+      this.touchLesson(l); // v26
     });
   }
 
@@ -968,6 +992,7 @@ export class Engine {
       if (typeof paid !== "boolean") fail("bad_value");
       if ((l.paid_at != null) === paid) return;
       Object.assign(l, { paid_at: paid ? this.now() : null, version: l.version + 1, updated_by: this.actor.memberId });
+      this.touchLesson(l); // v26
     });
   }
 
@@ -1022,6 +1047,7 @@ export class Engine {
         if (l.transport === "none") return;
         delete this.shared.transport[this.transportKey(l.id)]; // withdrawn: its pickup goes too
         Object.assign(l, { transport: "none", version: l.version + 1, updated_by: this.actor.memberId });
+        this.touchLesson(l); // v26
         this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields: ["transport"] });
         return;
       }
@@ -1031,6 +1057,8 @@ export class Engine {
       if (kind !== l.transport) fields.unshift("transport");
       if (fields.length === 0) return;
       if (kind !== l.transport) Object.assign(l, { transport: kind, version: l.version + 1, updated_by: this.actor.memberId });
+      l.transport_asked_at = this.now(); // v26: asked or changed (no version for the time alone)
+      this.touchLesson(l);
       if (fields.some((f) => f !== "transport")) this.writeTransport(lessonId, rest); // the kind alone makes no row
       this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
     });
@@ -1057,6 +1085,7 @@ export class Engine {
       if (p.cancel) {
         delete this.shared.transport[this.transportKey(l.id)];
         Object.assign(l, { transport: "none", transport_arranged: false, version: l.version + 1, updated_by: this.actor.memberId });
+        this.touchLesson(l); // v26
         this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields: ["transport"] });
         return;
       }
@@ -1088,6 +1117,7 @@ export class Engine {
       if (arranged !== l.transport_arranged || kind !== l.transport) {
         Object.assign(l, { transport_arranged: arranged, transport: kind, version: l.version + 1, updated_by: this.actor.memberId });
       }
+      this.touchLesson(l); // v26
       this.log(this.week.edition.id, "lessons", lessonId, "transport", { fields });
     });
   }
@@ -1512,18 +1542,24 @@ export class Engine {
     });
   }
 
-  /** public.set_grid_rules (v13): an admin of the edition; a rule given null is removed — its «הצעה» default returns. */
+  /**
+   * public.set_grid_rules (v13): an admin of the edition; a rule given null is removed — its «הצעה» default returns. v26:
+   * and «תקוע»'s days (1–60).
+   */
   setGridRules(rules: GridRules): void {
     this.tx(() => {
       this.requireEditionAdmin();
       const { gender_tolerance: t, max_category_per_day: m } = rules;
+      const d = rules.stale_days ?? null;
       const within = (x: number | null, lo: number, hi: number) => x == null || (Number.isInteger(x) && x >= lo && x <= hi);
-      if (!within(t, 0, 5) || !within(m, 1, 10)) fail("bad_value");
+      if (!within(t, 0, 5) || !within(m, 1, 10) || !within(d, 1, 60)) fail("bad_value");
       const settings = { ...this.week.edition.settings };
       delete settings.gender_tolerance;
       delete settings.max_category_per_day;
+      delete settings.stale_days;
       if (t != null) settings.gender_tolerance = t;
       if (m != null) settings.max_category_per_day = m;
+      if (d != null) settings.stale_days = d;
       this.week.edition.settings = settings;
     });
   }
@@ -1540,41 +1576,6 @@ export class Engine {
         const t: StoredTransport = this.shared.transport[this.transportKey(l.id)] ?? EMPTY_ROW;
         return { lesson_id: l.id, ...fiveOf(t, l.transport_arranged), state: l.transport_arranged ? ("arranged" as const) : ("requested" as const), pickup_min: t.pickup_min ?? null };
       });
-  }
-
-  // ---------------------------------------------------------------- day owners (CONTRACT.md «v18»)
-
-  /**
-   * public.set_day_owners (v18): an admin of the edition (archived or not, as set_grid_rules); a day 0–4 and at most
-   * two different members who handle speakers here (`bad_value`). Replaces the day's owners — a member already there
-   * keeps their seen_at, a new one has none; the same set again is nothing. Logged once, the ids ascending.
-   */
-  setDayOwners(day: number, memberIds: number[] | null): void {
-    this.tx(() => {
-      this.requireEditionAdmin();
-      if (!Number.isInteger(day) || day < 0 || day > 4) fail("bad_value");
-      const ids = memberIds ?? [];
-      if (!Array.isArray(ids) || ids.length > 2 || ids.some((m) => typeof m !== "number" || !Number.isInteger(m))) fail("bad_value");
-      if (new Set(ids).size !== ids.length || ids.some((m) => !this.canHandle(m))) fail("bad_value");
-      const all = this.week.dayOwners ?? [];
-      const old = all.filter((o) => o.day === day);
-      const members = [...ids].sort((a, b) => a - b);
-      if (old.length === members.length && members.every((m) => old.some((o) => o.member_id === m))) return;
-      this.week.dayOwners = [
-        ...all.filter((o) => o.day !== day || members.includes(o.member_id)),
-        ...members.filter((m) => !old.some((o) => o.member_id === m)).map((m) => ({ day: day as Day, member_id: m, seen_at: null })),
-      ].sort((a, b) => a.day - b.day || a.member_id - b.member_id);
-      this.log(this.week.edition.id, "editions", this.week.edition.id, "day_owners", { day, members });
-    });
-  }
-
-  /** public.mark_day_seen (v18): a day 0–4 (`bad_value`); one of its owners (`forbidden`) — their own seen_at is now. Not logged. */
-  markDaySeen(day: number): void {
-    this.tx(() => {
-      if (!Number.isInteger(day) || day < 0 || day > 4) fail("bad_value");
-      const mine = (this.week.dayOwners ?? []).find((o) => o.day === day && o.member_id === this.actor.memberId) ?? fail("forbidden");
-      mine.seen_at = this.now();
-    });
   }
 
   /** The Week's names of the fallen: those its plans are for (load_week's `fallen`). */
@@ -2277,7 +2278,7 @@ export class Engine {
               edition: { id: host.nextEditionId(), label, kind: "archive", start_date: start, first_day_from: null, last_day_until: ARCHIVE_LAST_DAY_UNTIL, status: "archived", settings: {} },
               rows: structuredClone(TEMPLATE_2026), rooms: [{ id: host.nextRoomId(), name: ARCHIVE_ROOM, sort: 1, is_default: true }], categories: structuredClone(this.week.categories),
               speakers: this.week.speakers, approaches: [], slotAvailability: [], lessons: [], lessonSpeakers: [], pitches: [], team: [], roster: [], escortTicks: [], sourceFiles: [],
-              memorialPlans: [], fallen: [], dayOwners: [],
+              memorialPlans: [], fallen: [], recommendations: [], areaOwners: [],
             };
         if (existing?.week) {
           replaced = existing.week.lessons.length;
@@ -2554,6 +2555,21 @@ export class Engine {
       ...(note != null ? { note } : {}),
       ...extra,
     });
+  }
+
+  /**
+   * app.touch_approach (v26): something happened to the speaker in this edition — their approach here (none: nothing) is
+   * touched now. No version, no line of the log.
+   */
+  private touch(speakerId: number) {
+    const a = this.week.approaches.find((x) => x.speaker_id === speakerId);
+    if (a) a.touched_at = this.now();
+  }
+
+  /** app.touch_lesson (v26): the lesson's lead speaker's approach. */
+  private touchLesson(l: Lesson) {
+    const lead = this.week.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead");
+    if (lead) this.touch(lead.speaker_id);
   }
 
   private isAdmin() {

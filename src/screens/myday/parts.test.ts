@@ -34,7 +34,6 @@ describe("SlotRow on «ימים»", () => {
       { id: 1, display_name: "מדריך/ה", gender: null, role: "admin" },
       { id: 4, display_name: "חניך/ה ג׳", gender: null, role: "content" },
     ];
-    w.dayOwners = [{ day: 1, member_id: 1, seen_at: null }];
     const s = addSpeaker(w, "f", "מרצה לדוגמה");
     Object.assign(addApproach(w, s, "positive"), { owner_member_id: 4 });
     const l = closeWith(w, addLesson(w, 1, 510, 600), s);

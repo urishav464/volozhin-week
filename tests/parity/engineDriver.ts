@@ -14,8 +14,8 @@ import { linkClient, type LinkScope } from "../../src/data/links";
 import {
   answers, APPROACHES, type At, CATEGORIES, CONTACTS, contactsLine, contactsRead, type Driver, EDITION, editionLines, fallenContactsLine, fallenLine, fileLine, filePath,
   archiveLessonLine, archivePayloadOf, FOREIGN_EDITION, FOREIGN_ROOM, FOREIGN_TRAINEE, importRead, lookupRead, planLine, purgeRead, reviewLine, speakerRows,
-  kkGroupLine, type KkStepFields, engineActor, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, ownerLine, photoLine, photoTag, poolLine,
-  publicRead, ROOMS, ROSTER, SPEAKERS, speakerLabel, prefsRow, slotLine, SLOTS, type Step, transportRead, transportRowLine, transportsLine,
+  kkGroupLine, type KkStepFields, engineActor, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, approachLine, photoLine, photoTag, poolLine,
+  publicRead, ROOMS, ROSTER, SPEAKERS, speakerLabel, prefsRow, slotLine, SLOTS, type Step, TOUCH_SENTINEL, transportRead, transportRowLine, transportsLine,
 } from "./fixture";
 
 export function engineDriver(): Driver {
@@ -40,7 +40,8 @@ export function engineDriver(): Driver {
     sourceFiles: [],
     memorialPlans: [],
     fallen: [],
-    dayOwners: [],
+    recommendations: [],
+    areaOwners: [],
   };
   const speakerId = (label: string) => week.speakers.find((s) => speakerLabel(s) === label)?.id ?? -1;
   for (const [i, a] of APPROACHES.entries()) {
@@ -126,6 +127,8 @@ export function engineDriver(): Driver {
 
   return {
     async run(step: Step): Promise<string> {
+      // v26: every approach back to the sentinel, so the state says what THIS step touched (as the SQL driver does)
+      for (const a of week.approaches) a.touched_at = TOUCH_SENTINEL;
       if ("archive" in step) {
         week.edition.status = "archived";
         return "ok";
@@ -261,7 +264,7 @@ export function engineDriver(): Driver {
         } else if ("claim" in step) e.claim(speakerId(step.claim));
         else if ("setStatus" in step) {
           const a = approachOf(step.setStatus);
-          e.setApproachStatus(a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.status as ApproachStatus, step.note ?? null);
+          e.setApproachStatus(a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.status as ApproachStatus, step.note ?? null, step.followUp);
         } else if ("handOver" in step) e.handOver(approachOf(step.handOver)?.id ?? -1, step.to == null ? null : memberId(step.to), step.note ?? null);
         else if ("answerHandOver" in step) e.answerHandOver(approachOf(step.answerHandOver)?.id ?? -1, step.accept, step.note ?? null);
         else if ("slot" in step) e.setSlotAvailability(speakerId(step.slot), step.day, rowAt(step.row), step.kind as "can" | "cannot" | null, step.note ?? null);
@@ -369,12 +372,9 @@ export function engineDriver(): Driver {
         else if ("policy" in step) {
           const p = step.policy;
           e.setMemorialPolicy({ placement: p.placement ?? undefined, max_minutes: p.max_minutes ?? undefined, warn_adjacent_meal: p.warn_adjacent_meal ?? undefined });
-        } else if ("gridRules" in step) e.setGridRules(step.gridRules);
+        } else if ("gridRules" in step) e.setGridRules({ ...step.gridRules, stale_days: step.gridRules.stale_days ?? null });
         else if ("readTransports" in step) return e.transportsOf().map((t) => transportsLine(names.lesson(t.lesson_id), t)).sort().join(" ; ") || "none";
-        // ---- v18: day owners, availability by ranges, transport in two parts
-        else if ("owners" in step) e.setDayOwners(step.owners, step.members == null ? null : step.members.map((k) => (k === "nobody" ? 999 : memberId(k))));
-        else if ("seen" in step) e.markDaySeen(step.seen);
-        else if ("readOwners" in step) return week.dayOwners.map((o) => ownerLine(o, memberKey(o.member_id))).join(" ; ") || "none";
+        // ---- v18: availability by ranges, transport in two parts (the day owners left with v26)
         else if ("ranges" in step) return `marked=${e.setAvailabilityRanges(speakerId(step.ranges), step.days as number[], step.list, (step.rest ?? null) as never)}`;
         else if ("transportRequest" in step) e.setTransportRequest(at(step.transportRequest).id, step.fields as never);
         else if ("transportDriver" in step) e.setTransportDriver(at(step.transportDriver).id, step.fields as never);
@@ -428,9 +428,7 @@ export function engineDriver(): Driver {
           .map((l) => lessonLine(key(l.id), l, cat(l.category_id), memberOf, trainee(l.escort_roster_id)))
           .sort(),
         pitches: week.pitches.map((p) => `${key(p.lesson_id)}|${approachSpeaker(p.approach_id)}|${p.state}|by=${member(p.proposed_by)}`).sort(),
-        approaches: week.approaches
-          .map((a) => `${sp(a.speaker_id)}|owner=${member(a.owner_member_id)}|${a.status}|offer=${member(a.offered_to)}|pub=${a.public_ok === true}|v=${a.version}`)
-          .sort(),
+        approaches: week.approaches.map((a) => approachLine(sp(a.speaker_id), a, member(a.owner_member_id), member(a.offered_to), a.touched_at !== TOUCH_SENTINEL)).sort(),
         speakers: week.lessonSpeakers.map((x) => `${key(x.lesson_id)}|${sp(x.speaker_id)}|${x.role}`).sort(),
         pool: week.speakers.map((s) => poolLine(s, member(s.vetted_by))).sort(),
         contacts: Object.entries(shared.contacts).map(([id, c]) => contactsLine(sp(Number(id)), c)).sort(),
@@ -492,7 +490,6 @@ export function engineDriver(): Driver {
           .filter((r) => r.edition_id === week.edition.id)
           .map((r) => reviewLine(key(r.lesson_id), { ...r, speaker: r.speaker_id == null ? "-" : sp(r.speaker_id), by: member(r.written_by) }))
           .sort(),
-        owners: week.dayOwners.map((o) => ownerLine(o, member(o.member_id))).sort(),
         photos: Object.entries(shared.photos).map(([id, p]) => photoLine(sp(Number(id)), p.image, member(p.uploaded_by))).sort(),
       };
     },

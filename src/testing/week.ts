@@ -27,7 +27,8 @@ export function emptyWeek(): Week {
     sourceFiles: [],
     memorialPlans: [],
     fallen: [],
-    dayOwners: [],
+    recommendations: [],
+    areaOwners: [],
   };
 }
 

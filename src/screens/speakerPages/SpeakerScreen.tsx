@@ -5,6 +5,8 @@
 // the day-by-day ranges editor, the slot grid folded under it; «איפה אפשר לשבץ» (#placement); «שיעורים»
 // (#lessons) — the pitches and closed lessons, each to its lesson page; «לאתר האורחים» (#guest, the reset, phase 5 —
 // GuestSpeaker.tsx: the approval to appear, the photo, the description for guests); «לימד/ה אצלנו»; and «מה קרה», curated.
+// v26: the staff's recommendation — a chip in the header, «המלצה» (#recommend) for the staff who write it — and «לחזור
+// ב-» in «הפנייה», saved with the call's result or on its own (RecommendSection.tsx).
 // Every change is a port command (docs/CONTRACT.md «The speaker pool»): the page hides only what cannot be done.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
@@ -48,6 +50,7 @@ import { GuestSpeaker } from "./GuestSpeaker";
 import { BACK_LINK, PageSection, useHandedNotice, weekProblem } from "./page";
 import { PlacementSection } from "./PlacementSection";
 import { RangesEditor } from "./RangesEditor";
+import { FollowUpForm, RecommendChip, RecommendSection } from "./RecommendSection";
 import { VettingChip } from "./VettingChip";
 
 export function SpeakerScreen({ port, me }: { port: DataPort; me: Me }) {
@@ -109,6 +112,10 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
     rescue(() => document.getElementById("call"));
     return done;
   };
+  // v26 «לחזור ב-»: the date typed — saved on its own, or with the call's result when it differs from the saved one
+  const [followUp, setFollowUp] = useState(a?.follow_up_on ?? "");
+  useEffect(() => setFollowUp(a?.follow_up_on ?? ""), [a?.follow_up_on]);
+  const followUpChanged = !!a && (followUp || null) !== (a.follow_up_on ?? null);
   const header = useRef<HTMLElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const edit = (on: boolean) => {
@@ -157,6 +164,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
           <h2 className="font-display text-2xl font-extrabold leading-tight text-navy sm:text-3xl">{displayName(s)}</h2>
           <VettingChip s={s} actor={actor} nameOf={nameOf} busy={busy} onVet={(st, note) => act(`vet:${st}`, () => port.speakers.vet([s.id], st, note), vetText(st, s))} />
           {s.retired && <Chip>{byGender(s.gender, "לא פעיל", "לא פעילה")}</Chip>}
+          <RecommendChip week={week} speaker={s} />
           {mayEdit && !editing && (
             <Button ref={editButton} kind="quiet" className="ms-auto" onClick={() => edit(true)}>
               עריכה
@@ -242,9 +250,22 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
                 status={a.status}
                 gender={s.gender}
                 busy={busy === "call"}
-                onResult={(st, note) => inCall("call", () => port.speakers.setStatus(edition.id, a.id, a.version, st, note), `עודכן: ${statusLabel(st, s.gender)}`)}
+                onResult={(st, note) =>
+                  inCall("call", () => port.speakers.setStatus(edition.id, a.id, a.version, st, note, followUpChanged ? followUp || null : undefined), `עודכן: ${statusLabel(st, s.gender)}`)
+                }
               />
             </CallResultFrame>
+          )}
+          {mayManage && a && (
+            <FollowUpForm
+              a={a}
+              value={followUp}
+              setValue={setFollowUp}
+              busy={busy}
+              onSave={(date) =>
+                inCall(date == null ? "follow-up-clear" : "follow-up", () => port.speakers.setStatus(edition.id, a.id, a.version, a.status, null, date), date == null ? "התאריך נוקה" : "התאריך נשמר")
+              }
+            />
           )}
           {mayManage && closedHere.length > 0 && <p className="text-xs text-ink-soft">יש שיעור סגור במחזור. כדי לשנות את המצב, קודם פותחים אותו מחדש.</p>}
           {mayManage && a && <HandOver key={`${a.id}:${a.owner_member_id}`} team={week.team} a={a} actor={actor} busy={busy} onGo={(to, note) => inCall("handover", () => port.speakers.handOver(edition.id, a.id, to, note), handOverText(s, to, actor, nameOf))} />}
@@ -268,6 +289,8 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
           </div>
         </div>
       </PageSection>
+
+      <RecommendSection port={port} week={week} speaker={s} actor={actor} busy={busy} act={act} />
 
       <PageSection id="availability" title="זמינות">
         <div className="space-y-3">

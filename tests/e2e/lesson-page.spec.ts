@@ -17,7 +17,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
-import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
+import { demoWeek } from "../../src/data/demoWeek";
 import { ERRORS } from "../../src/errors";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
 import { noSidewaysScroll } from "./helpers";
@@ -298,12 +298,11 @@ test.describe("demo build — a trainee, on a day that was another pair's (v18)"
   });
 });
 
-/** The demo's week as edition 7, real, with its day owners — what the mock's trainee (member 2) loads. */
+/** The demo's week as edition 7, real — what the mock's trainee (member 2) loads. */
 function trainees() {
   const week = demoWeek();
   week.edition.id = 7;
   week.edition.kind = "real";
-  week.dayOwners = demoDayOwners();
   return week;
 }
 
@@ -439,7 +438,6 @@ test.describe("mock build — logistics on the lesson page (v25)", () => {
     const week = demoWeek();
     week.edition.id = 7;
     week.edition.kind = "real";
-    week.dayOwners = demoDayOwners();
     // Wednesday 10:00: a transport asked, not arranged
     const lesson = week.lessons.find((l) => l.day === 3 && l.start_min === 600 && l.kind === "lesson" && l.state === "closed")!;
     expect(lesson.transport_arranged).toBe(false);

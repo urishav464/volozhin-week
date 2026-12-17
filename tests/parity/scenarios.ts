@@ -8,6 +8,7 @@ import { V20 } from "./scenariosV20";
 import { V21 } from "./scenariosV21";
 import { V22 } from "./scenariosV22";
 import { V25 } from "./scenariosV25";
+import { V26 } from "./scenariosV26";
 
 // Dates and instants relative to now, fixed once for both drivers: the links' rules count from today.
 const NOW = Date.now();
@@ -24,8 +25,6 @@ const slotLog = (by: string, speaker: string, day: number, start: number, end: n
   `availability|approaches|approach=${approach ? "y" : "-"}|by=${by}|${JSON.stringify({ day, end, kind, speaker, start })}`;
 /** A lesson's transport details: the changed field NAMES, never a value. */
 const transportLog = (by: string, fields: string[], lesson = "1|510-600|בית מדרש") => `transport|lessons|${lesson}|by=${by}|${JSON.stringify({ fields })}`;
-/** A day's owners, by key, ascending by member id (admin, A, B, L, E). */
-const ownersLog = (by: string, day: number, members: string[]) => `day_owners|editions|here|by=${by}|${JSON.stringify({ day, members })}`;
 
 /** A small seeded generator (mulberry32): the same numbers on every run, so both drivers get the same steps. */
 function seeded(seed: number): () => number {
@@ -1508,70 +1507,6 @@ export const SCENARIOS: Record<string, Step[]> = {
   // (CONTRACT.md «v18 — day owners, availability by ranges, transport in two parts».) These scenarios pin their
   // answers (`is`): the two sides agreeing is not enough — each pin is the contract's clause, on both.
 
-  "v18 day owners: an edition admin names the pair, an owner marks «ראיתי», a replacement keeps who stays": [
-    { as: "A", readOwners: true, is: "none" },
-    // who: an admin of the edition — the role before the values
-    { as: "A", owners: 1, members: ["A", "B"], is: "forbidden" },
-    { as: "L", owners: 9, members: ["nobody"], is: "forbidden" },
-    // the values: a day 0–4; at most two, different, each able to handle speakers here
-    { as: "E", owners: 5, members: ["A"], is: "bad_value" },
-    { as: "E", owners: -1, members: ["A"], is: "bad_value" },
-    { as: "E", owners: 1, members: ["A", "B", "E"], is: "bad_value" },
-    { as: "E", owners: 1, members: ["A", "A"], is: "bad_value" },
-    { as: "E", owners: 1, members: ["A", "L"], is: "bad_value" }, // logistics handles no speaker
-    { as: "E", owners: 1, members: ["nobody"], is: "bad_value" },
-    { as: "A", readOwners: true, is: "none" }, // a refusal writes nothing
-    { log: ["day_owners"], is: "none" },
-    { as: "E", owners: 1, members: ["B", "A"], is: "ok" },
-    { as: "L", readOwners: true, is: "1|A|seen=- ; 1|B|seen=-" }, // the whole team reads — by day, then member
-    { as: "E", owners: 1, members: ["A", "B"], is: "ok" }, // the same pair, whatever its order: nothing written, nothing logged
-    { log: ["day_owners"], is: ownersLog("E", 1, ["A", "B"]) },
-    // «ראיתי»: one of the day's owners, their own row
-    { as: "A", seen: 1, is: "ok" },
-    { as: "A", seen: 2, is: "forbidden" }, // not A's day
-    { as: "E", seen: 1, is: "forbidden" }, // the admin who named them is no owner
-    { as: "L", seen: 1, is: "forbidden" },
-    { as: "A", seen: 5, is: "bad_value" },
-    { as: "L", seen: 5, is: "bad_value" }, // the day before the owner
-    { as: "B", readOwners: true, is: "1|A|seen=y ; 1|B|seen=-" },
-    // replaced: A stays and keeps «ראיתי», B goes, E comes in new
-    { as: "admin", owners: 1, members: ["E", "A"], is: "ok" },
-    { as: "B", readOwners: true, is: "1|A|seen=y ; 1|E|seen=-" },
-    { as: "B", seen: 1, is: "forbidden" }, // no longer B's day
-    { as: "E", seen: 1, is: "ok" },
-    // B comes back: as new — «ראיתי» is not remembered across a removal
-    { as: "E", owners: 1, members: ["B"], is: "ok" },
-    { as: "A", readOwners: true, is: "1|B|seen=-" },
-    { as: "A", seen: 1, is: "forbidden" },
-    // a member may own several days; a global admin may be an owner
-    { as: "E", owners: 0, members: ["B"], is: "ok" },
-    { as: "E", owners: 4, members: ["B", "admin"], is: "ok" },
-    { as: "admin", seen: 4, is: "ok" },
-    { as: "B", seen: 0, is: "ok" },
-    { as: "B", seen: 0, is: "ok" }, // again: seen still
-    { as: "A", readOwners: true, is: "0|B|seen=y ; 1|B|seen=- ; 4|admin|seen=y ; 4|B|seen=-" }, // B's «ראיתי» is per day
-    // none: null, or an empty list
-    { as: "E", owners: 0, members: null, is: "ok" },
-    { as: "E", owners: 0, members: [], is: "ok" }, // none already: nothing
-    { as: "E", owners: 2, members: null, is: "ok" }, // a day that had none: nothing
-    { as: "A", readOwners: true, is: "1|B|seen=- ; 4|admin|seen=y ; 4|B|seen=-" },
-    // logged once per change, the members ascending — never for a call that changed nothing, never for «ראיתי»
-    {
-      log: ["day_owners"],
-      is: logs(ownersLog("E", 1, ["A", "B"]), ownersLog("admin", 1, ["A", "E"]), ownersLog("E", 1, ["B"]), ownersLog("E", 0, ["B"]), ownersLog("E", 4, ["admin", "B"]), ownersLog("E", 0, [])),
-    },
-    // an archived edition: its admin still names them (as the grid's rules), an owner still marks
-    { archive: true },
-    { as: "A", owners: 2, members: ["A"], is: "forbidden" },
-    { as: "E", owners: 2, members: ["A"], is: "ok" },
-    { as: "A", seen: 2, is: "ok" },
-    { as: "B", seen: 1, is: "ok" },
-    { as: "L", readOwners: true, is: "1|B|seen=y ; 2|A|seen=y ; 4|admin|seen=y ; 4|B|seen=-" },
-  ],
-
-  // The template's lesson rows: 06:30–07:15, 08:30, 10:00, 11:30 (to 13:00), 14:30, 16:00, 17:30 (to 19:00), 20:00–21:30,
-  // 22:30–00:00, 00:30, 02:00, 03:30 (to 05:00) — twelve a day; Sunday from its opening (08:30): eleven; Thursday to
-  // its close (19:00): seven.
   "v18 availability as time ranges: any cannot-range that touches, one can-range that covers, else the rest; the day replaced; one log line": [
     // «יכול/ה 17:00–19:00»: 17:30–19:00 alone — 16:00–17:30 is only partly covered
     { as: "A", ranges: "בטא", days: [1], list: [{ day: 1, start: 1020, end: 1140, kind: "can" }], is: "marked=1" },
@@ -1854,9 +1789,7 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "admin", transportDriver: [1, 510], fields: { driver_name: "נהג/ת לדוגמה", arranged: true }, is: "ok" },
     { as: "L", readTransports: true, is: "none" },
     { as: "admin", readTransports: true, is: "1|510-600|בית מדרש|addr=כתובת לדוגמה|time=-|drv=נהג/ת לדוגמה|ph=-|arr=true|st=arranged|min=420" },
-    // day owners and availability know no kind of edition
-    { as: "E", owners: 1, members: ["A"], is: "ok" },
-    { as: "A", seen: 1, is: "ok" },
+    // availability knows no kind of edition (v18's day owners: gone in v26)
     { as: "A", ranges: "בטא", days: [1], list: [{ day: 1, start: 510, end: 600, kind: "can" }], is: "marked=1" },
   ],
 
@@ -1865,4 +1798,5 @@ export const SCENARIOS: Record<string, Step[]> = {
   ...V21,
   ...V22,
   ...V25,
+  ...V26,
 };

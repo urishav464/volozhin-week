@@ -6,7 +6,7 @@
 // the days she can come open, «להציע כאן» at once on any day (no pair to ask about). Mock build: the ranges go out as ONE set_availability_ranges call, by
 // the contract's parameter names, with the member's token. Synthetic people only.
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
-import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
+import { demoWeek } from "../../src/data/demoWeek";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
 import { noSidewaysScroll } from "./helpers";
 import { FakeSupabase, signIn } from "./mock";
@@ -297,7 +297,6 @@ test.describe("mock build", () => {
     const week = demoWeek();
     week.edition.id = 7;
     week.edition.kind = "real";
-    week.dayOwners = demoDayOwners();
     const sb = new FakeSupabase({
       status: 200,
       body: { status: "ok", schema_version: EXPECTED_SCHEMA_VERSION, email: "trainee@example.org", display_name: "חניך/ה א׳", global_admin: false, memberships: [{ edition_id: 7, role: "content", member_id: 2 }] },

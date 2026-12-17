@@ -7,7 +7,7 @@ import { transportRows } from "../exports/logistics";
 import { warningsFor } from "../rules/warnings";
 import { boardCounts, pickupText, transportLanes } from "../screens/logistics/lanes";
 import { CommandError } from "./commands";
-import { DEMO_LOGISTICS, DemoPort } from "./demoPort";
+import { DEMO_LOGISTICS, DEMO_TRAINEE, DemoPort } from "./demoPort";
 import { demoTransport, demoWeek, seedDemoLogistics } from "./demoWeek";
 import { emptyRota } from "./engine";
 
@@ -68,32 +68,27 @@ describe("the demo's stages", () => {
   });
 });
 
-describe("the demo and schema v18", () => {
-  it("starts with no day owners; an admin gives a day its pair, an owner says «ראיתי» — on the engine, through the port", async () => {
+describe("the demo and schemas v18–v26", () => {
+  it("v26: no day owners; the logistics areas' owners are set by the rota's writers, through the port — a logistics member only; the visits are mine alone", async () => {
     const port = new DemoPort();
-    const c = port.commands(1);
-    expect((await port.loadWeek(1)).dayOwners).toEqual([]);
-    await c.setDayOwners(2, [3, 1]);
-    await c.setDayOwners(0, [2]);
-    expect((await port.loadWeek(1)).dayOwners).toEqual([
-      { day: 0, member_id: 2, seen_at: null },
-      { day: 2, member_id: 1, seen_at: null },
-      { day: 2, member_id: 3, seen_at: null },
-    ]);
-    await c.markDaySeen(2); // the demo user is member 1
-    const owners = (await port.loadWeek(1)).dayOwners;
-    expect(owners.map((o) => o.seen_at != null)).toEqual([false, true, false]);
-    expect(Number.isNaN(Date.parse(owners[1].seen_at!))).toBe(false);
-    expect(await code(c.markDaySeen(0))).toBe("forbidden"); // not theirs
-    expect(await code(c.setDayOwners(2, [5]))).toBe("bad_value"); // the demo's logistics member does not handle speakers
-    expect(await code(c.setDayOwners(2, [2, 3, 4]))).toBe("bad_value");
-    // a trainee does not give days out, and marks only a day of their own
-    const trainee = new DemoPort({ memberId: 2, role: "content" });
-    expect(await code(trainee.commands(1).setDayOwners(1, [2]))).toBe("forbidden");
-    expect(await code(trainee.commands(1).markDaySeen(1))).toBe("forbidden");
+    const week = await port.loadWeek(1);
+    expect(Object.keys(week)).not.toContain("dayOwners");
+    await port.logisticsHome.setAreaOwner(1, "prints", 5, week.team);
+    expect((await port.loadWeek(1)).areaOwners).toEqual([{ area: "prints", member_id: 5 }]);
+    expect(await code(port.logisticsHome.setAreaOwner(1, "rota", 2, week.team))).toBe("bad_area_owner"); // a trainee
+    expect(await code(port.logisticsHome.setAreaOwner(1, "kitchen" as never, 5, week.team))).toBe("bad_value");
+    await port.logisticsHome.setAreaOwner(1, "prints", null, week.team);
+    expect((await port.loadWeek(1)).areaOwners).toEqual([]);
+    // a trainee writes no owner
+    const trainee = new DemoPort(DEMO_TRAINEE, { trainee: true });
+    expect(await code(trainee.logisticsHome.setAreaOwner(1, "prints", 5, week.team))).toBe("forbidden");
+    // my visits: none at first, then the time of this one
+    expect(await port.logisticsHome.lastVisit(1)).toBeNull();
+    await port.logisticsHome.markVisit(1);
+    expect(Number.isNaN(Date.parse((await port.logisticsHome.lastVisit(1))!))).toBe(false);
     // the load hands out a copy: a screen cannot change the engine's rows
-    (await port.loadWeek(1)).dayOwners.length = 0;
-    expect((await port.loadWeek(1)).dayOwners).toHaveLength(3);
+    (await port.loadWeek(1)).recommendations.length = 0;
+    expect((await port.loadWeek(1)).recommendations.length).toBeGreaterThan(0);
   });
 
   it("the transports read lists every transport asked, each with its state (v25 — no approval); «לוגיסטיקה ← הסעות» lists them all", async () => {

@@ -42,11 +42,26 @@ export interface SpeakersQuery {
   day?: Day;
   slot?: SlotRef;
   sort?: "name" | "status";
-  /** «כל הצוות» (the reset, phase 3): the team's board instead of the list — a block per handler. */
-  view?: "team";
+  /** v26: the list's «מומלצים» — only the speakers the staff recommended this edition (`rec=1`). */
+  rec?: boolean;
+  /**
+   * «כל הצוות» (the reset, phase 3): the team's board instead of the list — a block per handler. v26 «המלצות»: the
+   * staff's recommendations (src/domain/recommend.ts).
+   */
+  view?: "team" | "recommended";
   /** «כל הצוות» only: the rows in one stage — a group of src/domain/mine.ts, or a coarse stage of src/domain/pipeline.ts. */
   stage?: StageFilter;
+  /** v26, «כל הצוות» only: the rows whose «לחזור ב-» passed (`late`), or «תקוע» (`stale`). */
+  flag?: TeamFlag;
+  /** v26, «המלצות» only: suggested to that member (`none`: to nobody). */
+  to?: number | "none";
+  /** v26, «המלצות» only: only those nobody took yet (`open=1`). */
+  open?: boolean;
 }
+
+/** v26: what `flag=` may say on «כל הצוות». */
+export type TeamFlag = "late" | "stale";
+export const TEAM_FLAG_LABEL: Record<TeamFlag, string> = { late: "«לחזור ב-» באיחור", stale: "תקועים" };
 
 /**
  * What `stage=` may say: the three coarse stages before «נסגר» (pipeline.ts COARSE — «נסגר» is the group's own word),
@@ -88,9 +103,18 @@ export function speakersPath(q: SpeakersQuery = {}): string {
   if (q.g) parts.push(`g=${q.g}`);
   if (q.s) parts.push(`s=${q.s}`);
   if (q.sort) parts.push(`sort=${q.sort}`);
+  if (q.rec && !q.view) parts.push("rec=1");
   if (q.view) parts.push(`view=${q.view}`);
-  if (q.view && q.stage) parts.push(`stage=${q.stage}`);
+  if (q.view === "team" && q.stage) parts.push(`stage=${q.stage}`);
+  if (q.view === "team" && q.flag) parts.push(`flag=${q.flag}`);
+  if (q.view === "recommended" && q.to != null) parts.push(`to=${q.to}`);
+  if (q.view === "recommended" && q.open) parts.push("open=1");
   return parts.length ? `/speakers?${parts.join("&")}` : "/speakers";
+}
+
+/** v26 «מרצים ← המלצות»: `/speakers?view=recommended`, `&to=3` suggested to a member (`none`: to nobody), `&open=1` not taken yet. */
+export function recommendedPath(q: { to?: number | "none"; open?: boolean } = {}): string {
+  return speakersPath({ view: "recommended", to: q.to, open: q.open });
 }
 
 /** A handler's block on «כל הצוות» as the address names it (`#team-3`; «בלי אחראי/ת»: `#team-none`). */
@@ -99,8 +123,8 @@ export function teamAnchor(handler: number | "none"): string {
 }
 
 /** «מרצים ← כל הצוות»: `/speakers?view=team`, `&stage=send` for one stage, `#team-3` at a handler's block. */
-export function teamPath(q: { stage?: StageFilter; handler?: number | "none" } = {}): string {
-  return `${speakersPath({ view: "team", stage: q.stage })}${q.handler != null ? `#${teamAnchor(q.handler)}` : ""}`;
+export function teamPath(q: { stage?: StageFilter; handler?: number | "none"; flag?: TeamFlag } = {}): string {
+  return `${speakersPath({ view: "team", stage: q.stage, flag: q.flag })}${q.handler != null ? `#${teamAnchor(q.handler)}` : ""}`;
 }
 
 const isDay = (n: number): n is Day => (DAYS as readonly number[]).includes(n);
@@ -139,10 +163,18 @@ export function parseSpeakersQuery(search: string): SpeakersQuery {
   }
   const sort = p.get("sort");
   if (sort === "name" || sort === "status") out.sort = sort;
-  if (p.get("view") === "team") out.view = "team";
-  // a stage is the team board's alone
+  const view = p.get("view");
+  if (view === "team" || view === "recommended") out.view = view;
+  // a stage and a flag are the team board's alone; who a recommendation is suggested to, and «not taken», its table's
   const stage = p.get("stage");
-  if (out.view && stage && (STAGE_FILTERS as readonly string[]).includes(stage)) out.stage = stage as StageFilter;
+  if (out.view === "team" && stage && (STAGE_FILTERS as readonly string[]).includes(stage)) out.stage = stage as StageFilter;
+  const flag = p.get("flag");
+  if (out.view === "team" && (flag === "late" || flag === "stale")) out.flag = flag;
+  const to = p.get("to");
+  if (out.view === "recommended" && to === "none") out.to = "none";
+  else if (out.view === "recommended" && wholeNumber(to) != null && Number(to) > 0) out.to = Number(to);
+  if (out.view === "recommended" && p.get("open") === "1") out.open = true;
+  if (!out.view && p.get("rec") === "1") out.rec = true;
   return out;
 }
 

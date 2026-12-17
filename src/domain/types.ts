@@ -89,6 +89,16 @@ export interface Approach {
    * schedule (`set_public_ok`); absent = false. Never copied to the next edition.
    */
   public_ok?: boolean;
+  /**
+   * v26: «לחזור ב-» — the date (YYYY-MM-DD) the handler means to come back to the speaker; null/absent = none. Written
+   * through set_approach_status (the handler or an edition admin).
+   */
+  follow_up_on?: string | null;
+  /**
+   * v26: when anything last happened to the speaker in the edition (ISO UTC) — the database's clock, on every action
+   * (app.touch_approach / the engine's `touch`); «תקוע» after settings.stale_days of none. Absent: unknown (never stale).
+   */
+  touched_at?: string;
 }
 
 /**
@@ -179,6 +189,13 @@ export interface Lesson {
    * keeps it, like the title.
    */
   public_note?: string | null;
+  /**
+   * v26: when the handler last asked or changed the transport (set_transport_request — never logistics' own arranging),
+   * and when an amount was last set or changed (set_payment) — ISO UTC, the database's clock; null/absent: never. The
+   * logistics home's «חדש מאז הביקור הקודם». A reopen clears both.
+   */
+  transport_asked_at?: string | null;
+  pay_asked_at?: string | null;
 }
 
 /** A new lesson's stage fields — nothing asked, nothing sent, no escort, sources pending (the database's defaults). */
@@ -202,6 +219,8 @@ export const LESSON_STAGE_DEFAULTS = {
   sources_note: null,
   presentation_url: null,
   in_reader: false,
+  transport_asked_at: null,
+  pay_asked_at: null,
 } as const satisfies Partial<Lesson>;
 
 /**
@@ -287,6 +306,8 @@ export interface EditionSettings {
   rota_shifts?: RotaShiftsSetting;
   /** v19: logistics (or an admin) marked the reader sent to print — when (ISO UTC) and by whom (members.id); absent = not sent. */
   reader_sent?: { at: string; by: number | null };
+  /** v26: «תקוע» after this many days with nothing done (1–60, set_grid_rules); absent = 7, «הצעה» (STALE_DAYS, src/domain/pipeline.ts). */
+  stale_days?: number;
 }
 
 /** settings.rota_shifts: cuts [morning→afternoon, afternoon→night] in the day's minutes (390 < a < b < 1830, ×5), three names. */
@@ -347,14 +368,28 @@ export interface Edition {
   purged_at?: string | null;
 }
 
+/** v26: «בעדיפות» (high) or «מומלץ/ת» (normal). */
+export type RecommendationPriority = "high" | "normal";
+
 /**
- * v18: one of a day's owners — the pair of trainees (at most two members who handle speakers) an edition admin gave the
- * day to — and when this owner last looked at the day's notices (null: never). No contact detail.
+ * v26: the staff recommend a speaker for this edition (speaker_recommendations) — a priority, a short note (≤ 300, no
+ * phone or e-mail) and, optionally, «מוצע ל-» one content member. Not exclusive: «נלקח/ה» is derived — an approach for that
+ * speaker in the edition. The edition's admins write it (src/data/recommendations.ts); the team reads it. No contact detail.
  */
-export interface DayOwner {
-  day: Day;
+export interface Recommendation {
+  id: number;
+  speaker_id: number;
+  priority: RecommendationPriority;
+  note: string | null;
+  suggested_to: number | null;
+  created_by: number | null;
+  created_at: string;
+}
+
+/** v26: who in the logistics team answers for one of the five areas (src/screens/logistics/areas.ts). */
+export interface AreaOwner {
+  area: "speakers" | "rota" | "staff" | "trainees" | "prints";
   member_id: number;
-  seen_at: string | null;
 }
 
 /** Everything the grid screen needs for one edition, loaded at once (~150 lessons: small). */
@@ -381,8 +416,10 @@ export interface Week {
   memorialPlans: MemorialPlan[];
   /** The names of the fallen those plans are for (v11). */
   fallen: FallenName[];
-  /** v18: each day's owners, by day and member (public.day_owners) — written through set_day_owners / mark_day_seen. */
-  dayOwners: DayOwner[];
+  /** v26: the staff's recommendations for this edition (speaker_recommendations), by id. (v18's dayOwners: gone in v26.) */
+  recommendations: Recommendation[];
+  /** v26: the logistics areas' owners (logistics_area_owners), by area. */
+  areaOwners: AreaOwner[];
 }
 
 /** The five types the sources bucket takes (v19: a pptx, only as a presentation). */

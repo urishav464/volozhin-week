@@ -8,6 +8,7 @@ import type { AvailabilityRange, SlotKind } from "../domain/availability";
 import type { Day } from "../domain/time";
 import type { ApproachStatus, SpeakerContacts, Vetting } from "../domain/types";
 import { CommandError } from "./commands";
+import { cleanFollowUp } from "./speakerRules";
 import type { ActivityEntry, CreateOptions, HistoryLesson, NewSpeaker, SpeakerMatch, SpeakerPatch, SpeakerPhoto, SpeakerPort } from "./speakers";
 import { PortError } from "./types";
 
@@ -80,8 +81,10 @@ export class SupabaseSpeakers implements SpeakerPort {
   }
 
   // The approach knows its edition in the database; the parameter is the demo's.
-  async setStatus(_editionId: number, approachId: number, version: number, status: ApproachStatus, note: string | null = null): Promise<void> {
-    await this.rpc("set_approach_status", { p_approach: approachId, p_version: version, p_status: status, p_note: note });
+  async setStatus(_editionId: number, approachId: number, version: number, status: ApproachStatus, note: string | null = null, followUp?: string | null): Promise<void> {
+    // v26: «לחזור ב-» — cleaned here (a date the database's type takes, or null), sent only when given
+    const fu = followUp === undefined ? null : cleanFollowUp(followUp);
+    await this.rpc("set_approach_status", { p_approach: approachId, p_version: version, p_status: status, p_note: note, p_follow_up: fu, p_set_follow_up: followUp !== undefined });
   }
 
   async handOver(_editionId: number, approachId: number, to: number | null, note: string | null = null): Promise<void> {

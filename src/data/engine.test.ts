@@ -714,104 +714,86 @@ describe("from placement to arrival (CONTRACT.md, milestone 3)", () => {
   });
 });
 
-describe("day owners (v18)", () => {
-  const GLOBAL: Actor = { memberId: 7, role: "admin", global: true };
-  const AT = "2026-11-18T10:00:00.000Z";
-  beforeEach(() => {
-    w.team = [
-      { id: 1, display_name: "חניך/ה א׳", gender: null, role: "content" },
-      { id: 2, display_name: "חניך/ה ב׳", gender: null, role: "content" },
-      { id: 5, display_name: "לוגיסטיקה לדוגמה", gender: null, role: "logistics" },
-      { id: 9, display_name: "מדריך/ה לדוגמה", gender: null, role: "admin" },
-    ];
+describe("v26 — «לחזור ב-», «תקוע», stale_days (CONTRACT.md «v26»)", () => {
+  /** A clock that moves a minute every call — so each touch is later than the one before. */
+  function clock() {
+    let t = Date.parse("2026-12-01T08:00:00.000Z");
+    return () => new Date((t += 60_000)).toISOString();
+  }
+
+  it("the follow-up date: with the call's result, on its own, cleared — each one version and one log line; undefined keeps it; the same date is nothing", () => {
+    const s = addSpeaker(w, "f");
+    const e = new Engine(w, ME, clock());
+    e.claim(s.id);
+    const a = () => e.week.approaches[0];
+    e.setApproachStatus(a().id, a().version, "no_answer", null, "2027-01-10");
+    expect(a()).toMatchObject({ status: "no_answer", follow_up_on: "2027-01-10", version: 2 });
+    e.setApproachStatus(a().id, a().version, "no_answer", null, "2027-01-12"); // on its own
+    expect(a()).toMatchObject({ follow_up_on: "2027-01-12", version: 3 });
+    e.setApproachStatus(a().id, a().version, "no_answer", null, "2027-01-12"); // the same: nothing
+    expect(a().version).toBe(3);
+    e.setApproachStatus(a().id, a().version, "approached"); // undefined: kept
+    expect(a()).toMatchObject({ status: "approached", follow_up_on: "2027-01-12", version: 4 });
+    e.setApproachStatus(a().id, a().version, "approached", null, null); // cleared
+    expect(a()).toMatchObject({ follow_up_on: null, version: 5 });
+    expect(e.shared.log.filter((x) => "follow_up_on" in x.detail).map((x) => x.detail.follow_up_on)).toEqual(["2027-01-10", "2027-01-12", null]);
+    expect(code(() => e.setApproachStatus(a().id, a().version, "approached", null, "2027-02-30"))).toBe("bad_value");
+    expect(code(() => e.setApproachStatus(a().id, a().version, "approached", null, "10.1.2027"))).toBe("bad_value");
+    expect(code(() => new Engine(w, OTHER).setApproachStatus(a().id, a().version, "approached", null, "2027-01-01"))).toBe("not_handler");
+    expect(code(() => new Engine(w, LOGISTICS).setApproachStatus(a().id, a().version, "approached", null, "2027-01-01"))).toBe("forbidden");
+    expect(code(() => new Engine(w, ADMIN).setApproachStatus(a().id, a().version, "approached", null, "2027-01-01"))).toBe("ok");
   });
 
-  it("an admin of the edition gives a day its pair: by day and member, never seen yet — logged once, the ids ascending", () => {
+  it("touched_at: a new approach starts touched; the call's result, availability, a proposal, a pitch, closing, the stage writes and the reopen touch the lead's approach — never logged on its own", () => {
+    w.edition.kind = "real";
+    const s = addSpeaker(w, "f");
+    const now = clock();
+    const e = new Engine(w, ME, now);
+    const r = e.propose(s.id, cell(1, 510, 600));
+    const a = () => e.week.approaches[0];
+    const l = () => e.week.lessons.find((x) => x.id === r.lesson_id)!;
+    let last = a().touched_at!;
+    expect(last).toBeDefined();
+    const moved = (act: () => void) => {
+      const logged = e.shared.log.length;
+      act();
+      const t = a().touched_at!;
+      const ok = t > last;
+      last = t;
+      return { ok, logged: e.shared.log.length - logged };
+    };
+    expect(moved(() => e.setApproachStatus(a().id, a().version, "positive")).ok).toBe(true);
+    expect(moved(() => e.setSlotAvailability(s.id, 1, w.rows.find((x) => x.start_min === 600 && x.kind === "lesson")!.id, "can")).ok).toBe(true);
+    expect(moved(() => e.setAvailabilityRanges(s.id, [2], [], "can")).ok).toBe(true);
+    expect(moved(() => e.setPitch(r.pitch_id, "approached")).ok).toBe(true);
+    expect(moved(() => e.closeLesson(r.pitch_id)).ok).toBe(true);
+    expect(moved(() => e.setPayment(r.lesson_id, l().version, 200)).ok).toBe(true);
+    expect(l().pay_asked_at).toBeTruthy();
+    expect(moved(() => e.setSources(r.lesson_id, l().version, { sources_kind: "sheet", print_when: "before", sources_note: null, presentation_url: null, in_reader: true })).ok).toBe(true);
+    expect(moved(() => e.setEscort(r.lesson_id, l().version, { roster_id: null, self_intro: true, escort_note: null })).ok).toBe(true);
+    const ask = moved(() => e.setTransportRequest(r.lesson_id, { transport: "one_way" }));
+    expect(ask.ok).toBe(true);
+    expect(l().transport_asked_at).toBeTruthy();
+    // nothing changed: no touch
+    expect(moved(() => e.setEscort(r.lesson_id, l().version, { roster_id: null, self_intro: true, escort_note: null })).ok).toBe(false);
+    // logistics' arranging touches the speaker, never «asks»: transport_asked_at stays
+    const asked = l().transport_asked_at;
+    expect(moved(() => new Engine(e.week, LOGISTICS, now, e.shared).setTransportDriver(r.lesson_id, { driver_name: "נהג/ת לדוגמה", pickup_min: 430, arranged: true })).ok).toBe(true);
+    expect(l().transport_asked_at).toBe(asked);
+    // the reopen clears the asked-at times with the other stages (an admin: the transport is arranged)
+    expect(moved(() => new Engine(e.week, ADMIN, now, e.shared).reopenLesson(r.lesson_id)).ok).toBe(true);
+    expect(l()).toMatchObject({ transport_asked_at: null, pay_asked_at: null, state: "draft" });
+  });
+
+  it("stale_days through setGridRules: 1–60, null removes it; an edition admin only; the three are written together", () => {
     const e = new Engine(w, ADMIN);
-    e.setDayOwners(2, [2, 1]);
-    e.setDayOwners(0, [9]); // an admin handles speakers too; a member may own more than one day
-    e.setDayOwners(4, [1]);
-    expect(e.week.dayOwners).toEqual([
-      { day: 0, member_id: 9, seen_at: null },
-      { day: 2, member_id: 1, seen_at: null },
-      { day: 2, member_id: 2, seen_at: null },
-      { day: 4, member_id: 1, seen_at: null },
-    ]);
-    expect(e.shared.log).toMatchObject([
-      { actor: ADMIN.memberId, edition_id: 1, entity: "editions", entity_id: 1, kind: "day_owners", detail: { day: 2, members: [1, 2] } },
-      { detail: { day: 0, members: [9] } },
-      { detail: { day: 4, members: [1] } },
-    ]);
-    new Engine(e.week, GLOBAL, undefined, e.shared).setDayOwners(3, [2]); // a global admin is an admin of the edition
-    expect(e.week.dayOwners.filter((o) => o.day === 3)).toEqual([{ day: 3, member_id: 2, seen_at: null }]);
-  });
-
-  it("replaces the day's owners: whoever stays keeps their seen_at, a new one has none; the same pair again is nothing; none empties the day", () => {
-    const e = new Engine(w, ADMIN, () => AT);
-    e.setDayOwners(1, [1, 2]);
-    new Engine(e.week, OTHER, () => AT, e.shared).markDaySeen(1);
-    e.setDayOwners(1, [2, 1]); // the same pair, the other way round
-    expect(e.shared.log).toHaveLength(1);
-    e.setDayOwners(1, [9, 2]);
-    expect(e.week.dayOwners).toEqual([
-      { day: 1, member_id: 2, seen_at: AT }, // stayed
-      { day: 1, member_id: 9, seen_at: null }, // new
-    ]);
-    expect(e.shared.log.at(-1)!.detail).toEqual({ day: 1, members: [2, 9] });
-    e.setDayOwners(1, null);
-    expect(e.week.dayOwners).toEqual([]);
-    expect(e.shared.log.at(-1)!.detail).toEqual({ day: 1, members: [] });
-    e.setDayOwners(1, []);
-    expect(e.shared.log).toHaveLength(3); // already empty: nothing
-  });
-
-  it("refuses: not an admin (first); a day off the week; more than two, a repeat, or a member who cannot handle speakers here", () => {
-    const e = new Engine(w, ADMIN);
-    for (const actor of [ME, LOGISTICS]) expect(code(() => new Engine(w, actor).setDayOwners(9, [1, 1, 1]))).toBe("forbidden");
-    expect(code(() => e.setDayOwners(5, [1]))).toBe("bad_value");
-    expect(code(() => e.setDayOwners(-1, [1]))).toBe("bad_value");
-    expect(code(() => e.setDayOwners(1.5, [1]))).toBe("bad_value");
-    expect(code(() => e.setDayOwners(1, [1, 2, 9]))).toBe("bad_value");
-    expect(code(() => e.setDayOwners(1, [1, 1]))).toBe("bad_value");
-    expect(code(() => e.setDayOwners(1, [5]))).toBe("bad_value"); // logistics does not handle speakers
-    expect(code(() => e.setDayOwners(1, [1, 404]))).toBe("bad_value"); // not on this edition's team
-    expect(code(() => e.setDayOwners(1, [null as never]))).toBe("bad_value");
-    expect(e.week.dayOwners).toEqual([]);
-    expect(e.shared.log).toEqual([]);
-    w.edition.status = "archived"; // as set_grid_rules: an archived edition's admin still may
-    expect(code(() => new Engine(w, ADMIN).setDayOwners(1, [1]))).toBe("ok");
-    expect(code(() => new Engine(w, ME).setDayOwners(1, [1]))).toBe("forbidden");
-  });
-
-  it("«ראיתי»: an owner marks their own row, now — nobody else's, and nobody who is not an owner; not logged", () => {
-    const e = new Engine(w, ADMIN);
-    e.setDayOwners(1, [1, 2]);
-    e.setDayOwners(2, [2]);
-    const logged = e.shared.log.length;
-    new Engine(e.week, ME, () => AT, e.shared).markDaySeen(1);
-    expect(e.week.dayOwners).toEqual([
-      { day: 1, member_id: 1, seen_at: AT },
-      { day: 1, member_id: 2, seen_at: null },
-      { day: 2, member_id: 2, seen_at: null },
-    ]);
-    const later = "2026-11-19T08:00:00.000Z";
-    new Engine(e.week, ME, () => later, e.shared).markDaySeen(1);
-    expect(e.week.dayOwners[0].seen_at).toBe(later);
-    expect(code(() => new Engine(e.week, ME, undefined, e.shared).markDaySeen(2))).toBe("forbidden"); // not this day's owner
-    for (const actor of [ADMIN, GLOBAL, LOGISTICS]) expect(code(() => new Engine(e.week, actor, undefined, e.shared).markDaySeen(1))).toBe("forbidden");
-    expect(code(() => new Engine(e.week, ME, undefined, e.shared).markDaySeen(7))).toBe("bad_value");
-    expect(code(() => new Engine(e.week, LOGISTICS, undefined, e.shared).markDaySeen(7))).toBe("bad_value"); // the day before who
-    expect(e.shared.log).toHaveLength(logged);
-    e.week.edition.status = "archived"; // no archived refusal: an owner still may
-    expect(code(() => new Engine(e.week, OTHER, () => AT, e.shared).markDaySeen(2))).toBe("ok");
-  });
-
-  it("a Week built before v18 (no dayOwners) reads as none", () => {
-    delete (w as Partial<Week>).dayOwners;
-    const e = new Engine(w, ADMIN);
-    expect(code(() => new Engine(w, ME).markDaySeen(1))).toBe("forbidden");
-    e.setDayOwners(1, [1]);
-    expect(e.week.dayOwners).toEqual([{ day: 1, member_id: 1, seen_at: null }]);
+    e.setGridRules({ gender_tolerance: 2, max_category_per_day: null, stale_days: 10 });
+    expect(e.week.edition.settings).toMatchObject({ gender_tolerance: 2, stale_days: 10 });
+    expect(code(() => e.setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 0 }))).toBe("bad_value");
+    expect(code(() => e.setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 61 }))).toBe("bad_value");
+    expect(code(() => new Engine(w, ME).setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 5 }))).toBe("forbidden");
+    e.setGridRules({ gender_tolerance: 2, max_category_per_day: null, stale_days: null });
+    expect(e.week.edition.settings.stale_days).toBeUndefined();
   });
 });
 

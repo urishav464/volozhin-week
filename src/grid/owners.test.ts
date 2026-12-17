@@ -14,12 +14,6 @@ function week(): Week {
     { id: 4, display_name: "חניך/ה ג׳", gender: null, role: "content" },
     { id: 9, display_name: "לוגיסטיקה", gender: null, role: "logistics" },
   ];
-  w.dayOwners = [
-    { day: 1, member_id: 3, seen_at: null },
-    { day: 1, member_id: 2, seen_at: null },
-    { day: 1, member_id: 2, seen_at: null }, // a duplicate row is one owner
-    { day: 3, member_id: 4, seen_at: null },
-  ];
   return w;
 }
 const own = (a: Approach, owner: number | null) => Object.assign(a, { owner_member_id: owner });

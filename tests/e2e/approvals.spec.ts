@@ -25,7 +25,7 @@
 // and numbers only («נהג/ת לדוגמה», «כתובת לדוגמה», «123 456 789»).
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import type { LessonTransport } from "../../src/data/commands";
-import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
+import { demoWeek } from "../../src/data/demoWeek";
 import type { RotaData } from "../../src/data/rota";
 import { toXlsx } from "../../src/exports/xlsx";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
@@ -565,7 +565,6 @@ function realWeek() {
   const week = demoWeek();
   week.edition.id = 7;
   week.edition.kind = "real";
-  week.dayOwners = demoDayOwners();
   Object.assign(week.lessons.find((l) => l.id === lessonAt(0, 870))!, { pay_amount: 150, approval: "pending" });
   return week;
 }

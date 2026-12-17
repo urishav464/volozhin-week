@@ -110,6 +110,31 @@ describe("a speaker's timeline", () => {
   });
 });
 
+describe("v26: «לחזור ב-» in the timeline", () => {
+  it("a date alone, a date with the call's result, a date cleared — never «הערה»", () => {
+    const log = [
+      row("approaches", "insert", { status: "claimed", owner: 2, speaker: 4 }),
+      row("approaches", "update", { status: "claimed", owner: 2, speaker: 4, follow_up_on: "2026-12-20" }), // the date alone
+      row("approaches", "update", { status: "approached", owner: 2, speaker: 4, follow_up_on: "2027-01-03", note: "ביקשה לחזור אחרי החג" }), // with the result
+      row("approaches", "update", { status: "approached", owner: 2, speaker: 4, follow_up_on: null }), // cleared
+      row("approaches", "update", { status: "positive", owner: 2, speaker: 4 }), // no date in the detail: as before v26
+    ].reverse();
+    const lines = timeline(log, ctx("f")).reverse();
+    expect(lines.map((l) => l.text)).toEqual([
+      "בטיפול חניך/ה א׳ · לפני שיחה",
+      "לחזור ב-20.12",
+      "שוחחנו, מחכים לתשובה · לחזור ב-3.1",
+      "התאריך לחזור נוקה",
+      "הסכימה",
+    ]);
+    expect(lines[2].note).toBe("ביקשה לחזור אחרי החג");
+    // with nothing older in the list: where it stands, and the date
+    expect(timeline([row("approaches", "update", { status: "approached", owner: 2, speaker: 4, follow_up_on: "2026-12-20" })], ctx("f")).map((l) => l.text)).toEqual([
+      "בטיפול חניך/ה א׳ · שוחחנו, מחכים לתשובה · לחזור ב-20.12",
+    ]);
+  });
+});
+
 describe("«מה קרה» curated (curate)", () => {
   const at = (iso: string, e: ActivityEntry): ActivityEntry => ({ ...e, at: iso });
 

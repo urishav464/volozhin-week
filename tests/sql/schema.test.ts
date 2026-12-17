@@ -86,16 +86,22 @@ const PEER_ADMIN = "peer.admin@example.org";
 // function no screen called, and a way around «only logistics arranges» — and replaced set_payment's signature (the
 // amount alone; still one function, the old one dropped with its grant); app.require_transport_logistics runs inside
 // set_transport_driver only. One definer function fewer for the signed-in roles (tests/sql/v25.test.ts).
+// v26 (the week built speaker-first) DROPPED v18's set_day_owners and mark_day_seen (the day pairs left the
+// database) and replaced the signatures of set_approach_status («לחזור ב-») and set_grid_rules (stale_days) — each
+// still one function, the old one dropped with its grant. Three tables are written directly under RLS
+// (speaker_recommendations, logistics_area_owners, logistics_visits — their grants below); app.touch_approach and
+// app.touch_lesson run inside definer functions only, and the guards' functions are no API role's. Two definer
+// functions fewer for the signed-in roles (tests/sql/v26.test.ts).
 const ANON_FUNCTIONS = ["escort_pickup", "escort_tick", "escort_view", "kk_form", "kk_signup", "ping", "schedule_view"];
 const AUTH_PUBLIC_FUNCTIONS = [
   "add_memorial_plan", "add_memorial_slot", "answer_handover", "claim_speaker", "close_lesson", "create_speaker", "decide_payments", "delete_fallen",
   "delete_memorial_plan", "edition_returning", "get_contacts_for", "get_fallen_contacts", "get_import_note", "get_rota_contacts", "get_speaker_contacts", "get_speaker_photo", "get_transport_details", "get_transports_for", "hand_over",
   "import_commit", "import_lookup", "issue_link", "kk_add_group", "kk_delete_group", "kk_place", "kk_set_window", "kk_unplace",
-  "kk_update_group", "load_kk", "load_reviews", "load_rota", "load_week", "mark_confirm_sent", "mark_day_seen", "move_lesson", "ping", "place_memorial_plan", "propose", "purge_edition_private",
+  "kk_update_group", "load_kk", "load_reviews", "load_rota", "load_week", "mark_confirm_sent", "move_lesson", "ping", "place_memorial_plan", "propose", "purge_edition_private",
   "register_source_file",
   "remove_memorial_slot", "remove_source_file", "reopen_lesson", "reshape", "revoke_link", "rota_split_cohort", "save_fallen", "save_lesson_review", "schema_version", "set_approach_status",
   "set_availability_ranges",
-  "set_book_order", "set_call_template", "set_confirm_template", "set_day_owners", "set_default_room", "set_duty_phrases", "set_escort", "set_fallen_contacts",
+  "set_book_order", "set_call_template", "set_confirm_template", "set_default_room", "set_duty_phrases", "set_escort", "set_fallen_contacts",
   "set_grid_rules", "set_memorial_policy", "set_my_profile", "set_paid", "set_payment", "set_pitch", "set_public_ok", "set_reader_cover", "set_reader_headers", "set_reader_sent",
   "set_rota_contact", "set_rota_shifts", "set_slot_availability", "set_sources", "set_speaker_contacts", "set_speaker_photo", "set_transport_driver", "set_transport_request",
   "speaker_activity", "speaker_history",
@@ -184,10 +190,11 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
           "public.fallen, public.fallen_contacts, public.memorial_plans, public.lesson_reviews, public.lesson_import_notes, " +
           // v16: every table of «תורנויות» — the group heads' phones among them
           "public.rota_cohorts, public.rota_presence, public.rota_groups, public.rota_group_contacts, public.rota_duties, public.rota_assignments, " +
-          // v18: the days' owners; v19: the speakers' photos; v20: the cohorts' duties and their contacts' phones
-          "public.rota_staff_shifts, public.rota_prep_tasks, public.day_owners, public.speaker_photos, public.rota_cohort_duties, public.rota_cohort_contacts, " +
-          // v24: the food's four
-          "public.rota_meal_settings, public.rota_meal_items, public.rota_shop_runs, public.rota_shop_extras",
+          // v19: the speakers' photos; v20: the cohorts' duties and their contacts' phones (v18's days' owners: dropped in v26)
+          "public.rota_staff_shifts, public.rota_prep_tasks, public.speaker_photos, public.rota_cohort_duties, public.rota_cohort_contacts, " +
+          // v24: the food's four; v26: the recommendations, the areas' owners, the visits
+          "public.rota_meal_settings, public.rota_meal_items, public.rota_shop_runs, public.rota_shop_extras, " +
+          "public.speaker_recommendations, public.logistics_area_owners, public.logistics_visits",
       );
       await db.query(SCHEMA);
       const rows = (
@@ -233,7 +240,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       expect((await fn("app.rota_cohort_duties_guard()")).prosecdef).toBe(false);
     });
 
-    it("v18: the five new functions are definer, each one signature; the transports' read stays the caller's; day_owners has one policy — SELECT, for the edition's team", async () => {
+    it("v18: its three remaining functions are definer, each one signature; the transports' read stays the caller's (v26 dropped the two of the day owners, and their table)", async () => {
       const fns = (
         await db.query(
           `select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as f, p.prosecdef
@@ -243,26 +250,39 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         )
       ).rows;
       expect(fns).toEqual([
-        { f: "mark_day_seen(p_edition bigint, p_day integer)", prosecdef: true },
         { f: "set_availability_ranges(p_edition bigint, p_speaker bigint, p_days integer[], p_ranges jsonb, p_rest text)", prosecdef: true },
-        { f: "set_day_owners(p_edition bigint, p_day integer, p_members bigint[])", prosecdef: true },
         { f: "set_transport_driver(p_lesson bigint, p_fields jsonb)", prosecdef: true },
         { f: "set_transport_request(p_lesson bigint, p_fields jsonb)", prosecdef: true },
       ]);
       const read = (await db.query("select prosecdef, provolatile from pg_proc where oid = 'public.get_transports_for(bigint)'::regprocedure")).rows[0];
       expect(read).toEqual({ prosecdef: false, provolatile: "s" });
-      expect((await db.query("select policyname, permissive, roles::text[] as roles, cmd, qual from pg_policies where schemaname = 'public' and tablename = 'day_owners'")).rows).toEqual([
-        { policyname: "day_owners_read", permissive: "PERMISSIVE", roles: ["authenticated"], cmd: "SELECT", qual: "app.can_see_edition(edition_id)" },
-      ]);
-      // no browser role writes the table, and anon has nothing on it
-      for (const role of ["anon", "authenticated"]) {
-        expect((await db.query("select has_table_privilege($1, 'public.day_owners', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as p", [role])).rows[0].p, role).toBe(false);
-      }
-      expect((await db.query("select has_table_privilege('authenticated', 'public.day_owners', 'SELECT') as a, has_table_privilege('anon', 'public.day_owners', 'SELECT') as n")).rows[0]).toEqual({ a: true, n: false });
+      expect((await db.query("select to_regclass('public.day_owners') as t")).rows[0].t).toBeNull();
       // the pickup time in minutes: one nullable column, inside the grid's day
       expect((await db.query("select pg_get_constraintdef(oid) as c from pg_constraint where conname = 'transport_details_pickup_min_check'")).rows).toEqual([
         { c: "CHECK (((pickup_min >= 0) AND (pickup_min <= 1830)))" },
       ]);
+    });
+
+    it("v26: the replaced signatures are one each; the three new tables' policies — the team reads recommendations and owners, a visit is its member's alone; the guards and touch helpers are no API role's", async () => {
+      const sig = async (name: string) =>
+        (await db.query("select pg_get_function_identity_arguments(p.oid) as a, p.prosecdef from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [name])).rows;
+      expect(await sig("set_approach_status")).toEqual([{ a: "p_approach bigint, p_version integer, p_status text, p_note text, p_follow_up date, p_set_follow_up boolean", prosecdef: true }]);
+      expect(await sig("set_grid_rules")).toEqual([{ a: "p_edition bigint, p_gender_tolerance integer, p_max_category_per_day integer, p_stale_days integer", prosecdef: true }]);
+      const pols = (await db.query(
+        "select tablename, policyname, cmd from pg_policies where schemaname = 'public' and tablename in ('speaker_recommendations', 'logistics_area_owners', 'logistics_visits') order by 1, 2",
+      )).rows.map((r) => `${r.tablename}.${r.policyname}:${r.cmd}`);
+      expect(pols).toEqual([
+        "logistics_area_owners.logistics_area_owners_delete:DELETE", "logistics_area_owners.logistics_area_owners_insert:INSERT",
+        "logistics_area_owners.logistics_area_owners_read:SELECT", "logistics_area_owners.logistics_area_owners_update:UPDATE",
+        "logistics_visits.logistics_visits_insert:INSERT", "logistics_visits.logistics_visits_read:SELECT", "logistics_visits.logistics_visits_update:UPDATE",
+        "speaker_recommendations.speaker_recommendations_delete:DELETE", "speaker_recommendations.speaker_recommendations_insert:INSERT",
+        "speaker_recommendations.speaker_recommendations_read:SELECT", "speaker_recommendations.speaker_recommendations_update:UPDATE",
+      ]);
+      for (const f of ["app.touch_approach(bigint, bigint)", "app.touch_lesson(bigint)", "app.speaker_recommendations_guard()", "app.logistics_area_owners_guard()", "app.logistics_visits_guard()"]) {
+        for (const role of ["anon", "authenticated"]) {
+          expect((await db.query("select has_function_privilege($1, $2::regprocedure, 'EXECUTE') as x", [role, f])).rows[0].x, `${role} ${f}`).toBe(false);
+        }
+      }
     });
   });
 
@@ -278,7 +298,8 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
                          "rota_cohorts", "rota_presence", "rota_groups", "rota_group_contacts", "rota_duties", "rota_assignments", "rota_staff_shifts", "rota_prep_tasks",
                          "rota_cohort_duties", "rota_cohort_contacts",
                          "rota_meal_settings", "rota_meal_items", "rota_shop_runs", "rota_shop_extras", // v24
-                         "day_owners", "transport_details", "speaker_photos"]) {
+                         "transport_details", "speaker_photos",
+                         "speaker_recommendations", "logistics_area_owners", "logistics_visits"]) { // v26
           expect(await sqlstate(q(`select * from public.${t}`)), t).toBe("42501");
         }
         expect(await sqlstate(q("select public.issue_link(1, 'schedule')"))).toBe("42501");
@@ -292,8 +313,8 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
                          // v20: nothing of a cohort's split or its contact
                          "public.rota_split_cohort(1, 1, array[8])", "app.may_see_cohort_contacts(1)",
                          "app.may_write_rota(1)", "app.may_see_rota_contacts(1)", "app.rota_shift_active(1, 0, 0)",
-                         // v18: nothing of the days' owners, the ranges or the transport's two parts
-                         "public.set_day_owners(1, 0, null)", "public.mark_day_seen(1, 0)", "public.set_availability_ranges(1, 1, array[0], null)",
+                         // v18: nothing of the ranges or the transport's two parts (the days' owners: dropped in v26)
+                         "public.set_availability_ranges(1, 1, array[0], null)",
                          "public.set_transport_request(1, '{}')", "public.set_transport_driver(1, '{}')", "public.get_transports_for(1)", "app.may_see_transport(1)",
                          // v19: nothing of a photo, the approval to appear or «נשלח לדפוס» — the guests read schedule_view alone
                          "public.get_speaker_photo(1)", "public.set_speaker_photo(1, 1, null)", "public.set_public_ok(1, 1, true)", "public.set_reader_sent(1, true)",
@@ -333,7 +354,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(25);
+        expect(w.schema_version).toBe(26);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );
@@ -441,10 +462,16 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       rota_meal_items: "DELETE,SELECT",
       rota_shop_runs: "DELETE,SELECT",
       rota_shop_extras: "DELETE,SELECT",
+      // v26: the recommendations and the areas' owners; a visit is never deleted
+      speaker_recommendations: "DELETE,SELECT",
+      logistics_area_owners: "DELETE,SELECT",
     };
     const COLUMN_WRITES = [
       "categories.active:INSERT,UPDATE", "categories.color:INSERT,UPDATE", "categories.name:INSERT,UPDATE", "categories.sort:INSERT,UPDATE",
       "export_snapshots.edition_id:INSERT", "export_snapshots.kind:INSERT", "export_snapshots.payload:INSERT",
+      // v26: an area's owner (the row's edition and area fixed), a visit (the member and the time the guard's)
+      "logistics_area_owners.area:INSERT", "logistics_area_owners.edition_id:INSERT", "logistics_area_owners.member_id:INSERT,UPDATE",
+      "logistics_visits.edition_id:INSERT", "logistics_visits.visited_at:UPDATE",
       "members.active:INSERT,UPDATE", "members.display_name:INSERT,UPDATE", "members.edition_id:INSERT", "members.email:INSERT",
       "members.gender:INSERT,UPDATE", "members.role:INSERT,UPDATE",
       "milestones.days_before:INSERT,UPDATE", "milestones.done_at:UPDATE", "milestones.edition_id:INSERT", "milestones.title:INSERT,UPDATE",
@@ -479,6 +506,9 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       "rota_staff_shifts.cohort_id:INSERT,UPDATE", "rota_staff_shifts.day:INSERT,UPDATE", "rota_staff_shifts.edition_id:INSERT",
       "rota_staff_shifts.end_min:INSERT,UPDATE", "rota_staff_shifts.member_id:INSERT,UPDATE",
       "rota_staff_shifts.name:INSERT,UPDATE", "rota_staff_shifts.note:INSERT,UPDATE", "rota_staff_shifts.start_min:INSERT,UPDATE",
+      // v26: a recommendation — never its id, edition, speaker, who or when once written
+      "speaker_recommendations.edition_id:INSERT", "speaker_recommendations.note:INSERT,UPDATE", "speaker_recommendations.priority:INSERT,UPDATE",
+      "speaker_recommendations.speaker_id:INSERT", "speaker_recommendations.suggested_to:INSERT,UPDATE",
     ];
 
     it("are SELECT everywhere it reads, row writes only on editions, column writes on the settings, knowledge and snapshot tables, never TRUNCATE/REFERENCES/TRIGGER", async () => {
@@ -490,8 +520,8 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
            group by table_name order by table_name`)
       ).rows;
       for (const g of grants) expect(g.p, g.table_name).toBe(TABLE_WRITES[g.table_name] ?? "SELECT");
-      // v18: day_owners is read (the edition's team) and written by its two functions only
-      expect(grants.map((g) => g.table_name)).toEqual(expect.arrayContaining(["lessons", "day_owners", ...Object.keys(TABLE_WRITES)]));
+      // v26: a visit is read (its own member) and written by column only
+      expect(grants.map((g) => g.table_name)).toEqual(expect.arrayContaining(["lessons", "logistics_visits", ...Object.keys(TABLE_WRITES)]));
 
       // Column grants beyond what the table grant already gives (editions has whole-row grants).
       const cols = (

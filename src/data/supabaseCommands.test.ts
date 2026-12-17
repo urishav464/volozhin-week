@@ -80,24 +80,20 @@ describe("the stage commands on the wire", () => {
     expect(errorMessage("approval_pending")).toMatch(/^התשלום עוד ממתין/); // v25: a payment's alone
   });
 
-  it("v18: the two transport halves, the day's owners and «ראיתי» by their parameter names — a patch goes as the JSON object it is", async () => {
-    const { sb, sent } = client([[204, null], [204, null], [204, null], [204, null], [204, null], [204, null], [204, null]]);
+  it("v18: the two transport halves by their parameter names — a patch goes as the JSON object it is; v26: the grid rules with stale_days", async () => {
+    const { sb, sent } = client([[204, null], [204, null], [204, null], [204, null], [204, null]]);
     const c = supabaseCommands(sb, 7);
     await c.setTransportRequest(41, { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_min: 435 });
     await c.setTransportRequest(41, { pickup_time: null, pickup_address: undefined }); // undefined is not sent: that field stays as it is
     await c.setTransportDriver(41, { driver_name: "נהג/ת לדוגמה", driver_phone: null, pickup_min: 435, arranged: true });
     await c.setTransportDriver(41, { cancel: true });
-    await c.setDayOwners(2, [5, 3]);
-    await c.setDayOwners(2, []);
-    await c.markDaySeen(2);
+    await c.setGridRules({ gender_tolerance: 1, max_category_per_day: null, stale_days: 9 });
     expect(sent.map((r) => [r.path.replace("/rest/v1/rpc/", ""), r.body])).toEqual([
       ["set_transport_request", { p_lesson: 41, p_fields: { transport: "round_trip", pickup_address: "כתובת לדוגמה", pickup_min: 435 } }],
       ["set_transport_request", { p_lesson: 41, p_fields: { pickup_time: null } }],
       ["set_transport_driver", { p_lesson: 41, p_fields: { driver_name: "נהג/ת לדוגמה", driver_phone: null, pickup_min: 435, arranged: true } }],
       ["set_transport_driver", { p_lesson: 41, p_fields: { cancel: true } }],
-      ["set_day_owners", { p_edition: 7, p_day: 2, p_members: [5, 3] }],
-      ["set_day_owners", { p_edition: 7, p_day: 2, p_members: [] }],
-      ["mark_day_seen", { p_edition: 7, p_day: 2 }],
+      ["set_grid_rules", { p_edition: 7, p_gender_tolerance: 1, p_max_category_per_day: null, p_stale_days: 9 }],
     ]);
     expect(sent.every((r) => r.method === "POST")).toBe(true);
   });
@@ -121,15 +117,14 @@ describe("the stage commands on the wire", () => {
 
   it("v18: the new functions' refusals come back as their codes — and (v25) who sees a pickup, and an arranged transport's lock, in Hebrew", async () => {
     const p0001 = (message: string): [number, unknown] => [400, { code: "P0001", message, details: null, hint: null }];
-    const { sb } = client([p0001("not_handler"), p0001("no_transport"), p0001("transport_hidden"), p0001("bad_phone"), p0001("bad_value"), p0001("forbidden"), [403, { code: "42501", message: "permission denied for function set_day_owners" }], p0001("forbidden")]);
+    const { sb } = client([p0001("not_handler"), p0001("no_transport"), p0001("transport_hidden"), p0001("bad_phone"), p0001("bad_value"), [403, { code: "42501", message: "permission denied for function set_grid_rules" }], p0001("forbidden")]);
     const c = supabaseCommands(sb, 7);
     expect(await code(c.setTransportRequest(41, { pickup_time: "07:15" }))).toBe("not_handler");
     expect(await code(c.setTransportRequest(41, { pickup_min: 435 }))).toBe("no_transport");
     expect(await code(c.setTransportDriver(41, { arranged: true }))).toBe("transport_hidden");
     expect(await code(c.setTransportDriver(41, { driver_phone: "12-34" }))).toBe("bad_phone");
-    expect(await code(c.setDayOwners(2, [1, 2, 3]))).toBe("bad_value");
-    expect(await code(c.markDaySeen(2))).toBe("forbidden");
-    expect(await code(c.setDayOwners(2, [1]))).toBe("forbidden");
+    expect(await code(c.setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 99 }))).toBe("bad_value");
+    expect(await code(c.setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 5 }))).toBe("forbidden");
     expect(await code(c.decidePayments([{ lesson_id: 41, version: 1 }], "approved"))).toBe("forbidden"); // a trainee, or staff of another edition
     expect(errorMessage("transport_hidden")).toBe("פרטי ההסעה גלויים רק למי שמטפל/ת במרצה, למדריך/ה, ולצוות הלוגיסטיקה מרגע שהתבקשה הסעה.");
     expect(errorMessage("transport_arranged")).toMatch(/^ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה/);

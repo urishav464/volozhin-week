@@ -5,6 +5,8 @@
 // phone) opens the speaker's page; its name is the link. The reset, phase 3: «כל הצוות» (`?view=team`, TeamView.tsx) —
 // a block per handler under the same search — and, on top, the hand-overs offered to me («הוצעו לך», each to its page).
 // «הבית לפי מרצים»: «כל הצוות» takes a stage from its address (`&stage=`, the homes' links) — a chip names it, «ניקוי» drops it.
+// v26: «המלצות» (`?view=recommended`, RecommendationsView.tsx) — the staff's recommendations; the list's «מומלצים»
+// (`rec=1`) and a mark on a recommended speaker's row; «כל הצוות» takes `&flag=late|stale` (the overview's links).
 import { type FormEvent, type MouseEvent, useEffect, useId, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { DataPort } from "../../data/port";
@@ -15,9 +17,10 @@ import { offeredTo } from "../../domain/myDay";
 import { stageLabel } from "../../domain/pipeline";
 import { byGender, displayName } from "../../domain/names";
 import { proposeMode, targetOf } from "../../domain/placement";
-import { newSpeakerPath, parseSpeakersQuery, speakerPath, speakersPath, type SpeakersQuery } from "../../domain/routes";
+import { newSpeakerPath, parseSpeakersQuery, recommendedPath, speakerPath, speakersPath, type SpeakersQuery, TEAM_FLAG_LABEL } from "../../domain/routes";
+import { PRIORITY_LABEL } from "../../data/recommendations";
 import { DAYS, DAY_NAMES, type Day, fmtRange } from "../../domain/time";
-import { type Gender, LIVE_PITCH, type Week } from "../../domain/types";
+import { type Gender, LIVE_PITCH, type Recommendation, type Week } from "../../domain/types";
 import { AvailabilityStrip } from "../../grid/AvailabilityStrip";
 import { Chip, GenderDot, TopicChip, topicsOf } from "../../grid/bits";
 import { buildModel, type GridModel, type OpenSlot, POOL_SECTION_LABEL, type PoolSection } from "../../grid/model";
@@ -29,6 +32,7 @@ import { type Actor, actorIn, useWeekStore } from "../weekStore";
 import { OffersLine } from "../myday/parts";
 import { filterSpeakers, filterTeam, SECTION_ORDER, slotFor, type SpeakerRow } from "./filters";
 import { type PageNotice, weekProblem } from "./page";
+import { RecommendationsView } from "./RecommendationsView";
 import { TeamView } from "./TeamView";
 
 export function SpeakersScreen({ port, me }: { port: DataPort; me: Me }) {
@@ -52,8 +56,9 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
   const model = useMemo(() => buildModel(week), [week]);
   const actor = actorIn(me, week.edition);
   const rows = useMemo(() => filterSpeakers(model, actor.memberId, q), [model, actor.memberId, q]);
-  // «כל הצוות»: the team's board under the search, the topic and the gender (the rest is the list's)
+  // «כל הצוות»: the team's board under the search, the topic and the gender (the rest is the list's); v26 «המלצות»
   const team = q.view === "team";
+  const recView = q.view === "recommended";
   const board = useMemo(() => (team ? filterTeam(model, teamBoard(week), q) : null), [team, model, week, q]);
   const teamCount = board ? new Set([...board.owners.flatMap((o) => o.rows), ...board.unowned].map((r) => r.speaker.id)).size : 0;
   // from the address as it is NOW (a filter chosen right after typing must not bring back the search before it, which
@@ -72,7 +77,7 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
   const playDays = DAYS.filter((d) => activeLessonRows(week.rows, week.edition, d).length > 0);
 
   // the five filters: in a row on a wide screen; on a phone folded under the search (open while one is on)
-  const active = (team ? [q.cat, q.g] : [q.cat, q.g, q.s, q.day, q.sort]).filter((v) => v != null).length;
+  const active = (team ? [q.cat, q.g] : [q.cat, q.g, q.s, q.day, q.sort, q.rec]).filter((v) => v != null).length;
   // open at first when the address came with a filter; after that it is the reader's (never shut under their hand)
   const [filtersOpen] = useState(active > 0);
   const filters = (
@@ -122,6 +127,11 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
               <option value="name">לפי שם</option>
             </select>
           </Field>
+          {/* v26 «מומלצים»: only the speakers the staff recommended this edition */}
+          <label className="inline-flex min-h-11 items-center gap-2 self-end font-bold text-ink md:col-span-5">
+            <input type="checkbox" data-rec-filter checked={!!q.rec} onChange={(e) => set({ rec: e.target.checked || undefined })} className="size-5" />
+            מומלצים בלבד
+          </label>
         </>
       )}
     </div>
@@ -133,11 +143,19 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
         <h2 className="font-display text-2xl font-extrabold text-navy">מרצים</h2>
         <EditionSelect />
         <Link
-          to={team ? speakersPath({ ...q, view: undefined, stage: undefined }) : speakersPath({ q: q.q, cat: q.cat, g: q.g, view: "team" })}
+          to={recView ? recommendedPath() : team ? speakersPath({ ...q, view: undefined, stage: undefined, flag: undefined }) : speakersPath({ q: q.q, cat: q.cat, g: q.g, view: "team" })}
           data-team-toggle
-          className={`ms-auto inline-flex min-h-11 items-center rounded-full border border-navy bg-card px-4 font-bold text-navy transition-colors hover:bg-accent-soft`}
+          className={`ms-auto inline-flex min-h-11 items-center rounded-full border border-navy bg-card px-4 font-bold text-navy transition-colors hover:bg-accent-soft ${recView ? "hidden" : ""}`}
         >
           {team ? "לרשימה" : "כל הצוות"}
+        </Link>
+        <Link
+          to={recView ? speakersPath() : recommendedPath()}
+          data-rec-toggle
+          aria-current={recView ? "page" : undefined}
+          className={`${recView ? "ms-auto" : ""} inline-flex min-h-11 items-center rounded-full border border-navy bg-card px-4 font-bold text-navy transition-colors hover:bg-accent-soft`}
+        >
+          {recView ? "לרשימה" : `המלצות${week.recommendations.length ? ` (${week.recommendations.length})` : ""}`}
         </Link>
         {actor.canEdit && (
           <Link to={newSpeakerPath(text)} className="inline-flex min-h-11 items-center rounded-full bg-navy px-4 font-bold text-white transition-colors hover:bg-navy-800">
@@ -171,6 +189,23 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
         </div>
       )}
 
+      {team && q.flag && (
+        <div role="status" data-flag-chip={q.flag} className="flex flex-wrap items-center gap-2 rounded-xl border border-navy/30 bg-accent-soft px-4 py-2.5">
+          <span className="font-bold text-navy">סינון: {TEAM_FLAG_LABEL[q.flag]}</span>
+          <Button
+            kind="quiet"
+            className="ms-auto"
+            aria-label={`ניקוי הסינון: ${TEAM_FLAG_LABEL[q.flag]}`}
+            onClick={() => {
+              document.getElementById(`${id}-q`)?.focus();
+              set({ flag: undefined });
+            }}
+          >
+            ניקוי
+          </Button>
+        </div>
+      )}
+
       {team && q.stage && (
         <div role="status" data-stage-chip={q.stage} className="flex flex-wrap items-center gap-2 rounded-xl border border-navy/30 bg-accent-soft px-4 py-2.5">
           <span className="font-bold text-navy">שלב: {stageLabel(q.stage)}</span>
@@ -189,7 +224,9 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
         </div>
       )}
 
-      <form role="search" aria-label="סינון המרצים" onSubmit={(e: FormEvent) => e.preventDefault()} className="space-y-3 rounded-xl border border-line bg-card p-3 shadow-sm sm:p-4">
+      {recView && <RecommendationsView port={port} week={week} actor={actor} q={q} wide={wide} notify={notify} clear={clear} reload={reload} />}
+
+      <form role="search" aria-label="סינון המרצים" onSubmit={(e: FormEvent) => e.preventDefault()} hidden={recView} className="space-y-3 rounded-xl border border-line bg-card p-3 shadow-sm sm:p-4">
         <Field id={`${id}-q`} label="חיפוש">
           <input
             id={`${id}-q`}
@@ -213,7 +250,7 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
         )}
       </form>
 
-      {board ? (
+      {recView ? null : board ? (
         <>
           <p role="status" className="text-sm text-ink-soft">
             {teamCount === 0 ? "אין מרצים בטיפול שמתאימים לסינון." : teamCount === 1 ? "מרצה אחד/ת בטיפול" : `${teamCount} מרצים בטיפול`}
@@ -226,7 +263,7 @@ function Body({ port, me, week, reload, notify, clear }: { port: DataPort; me: M
         </p>
       )}
 
-      {!board && rows.length > 0 && (
+      {!recView && !board && rows.length > 0 && (
         <SpeakerList port={port} week={week} model={model} actor={actor} rows={rows} slot={slot} wide={wide} notify={notify} clear={clear} reload={reload} />
       )}
     </>
@@ -266,6 +303,8 @@ function SpeakerList({
     return new Set(week.pitches.filter((p) => p.lesson_id === slot.lessonId && LIVE_PITCH.has(p.state)).map((p) => model.approachById.get(p.approach_id)?.speaker_id));
   }, [slot, week.pitches, model]);
   const mayPropose = !!slot && actor.canEdit;
+  // v26: a recommended speaker's mark
+  const recBy = useMemo(() => new Map(week.recommendations.map((r) => [r.speaker_id, r])), [week.recommendations]);
 
   const propose = async (r: SpeakerRow) => {
     if (!slot) return;
@@ -305,7 +344,7 @@ function SpeakerList({
         {rows.map((r) => (
           // the whole card opens the speaker (the name link's ::after covers it); its own controls sit above it
           <li key={r.speaker.id} data-speaker-row={r.speaker.id} className="relative space-y-1.5 rounded-xl border border-line bg-card p-3 shadow-sm transition duration-150 ease-out hover:border-navy/40 hover:shadow-md">
-            <NameCell r={r} cover />
+            <NameCell r={r} rec={recBy.get(r.speaker.id)} cover />
             <Topics week={week} r={r} />
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
               <span className="min-w-0 break-words">
@@ -357,7 +396,7 @@ function SpeakerList({
           {rows.map((r) => (
             <tr key={r.speaker.id} data-speaker-row={r.speaker.id} onClick={(e) => openRow(e, r.speaker.id)} className={`${TABLE_ROW} cursor-pointer align-top`}>
               <td className="px-2 py-2 lg:px-3">
-                <NameCell r={r} />
+                <NameCell r={r} rec={recBy.get(r.speaker.id)} />
                 {/* a tablet: the institution under the name (its column from 1024px) */}
                 {r.speaker.affiliation && <span className="mt-0.5 block break-words text-xs text-ink-soft lg:hidden">{r.speaker.affiliation}</span>}
               </td>
@@ -389,7 +428,7 @@ function SpeakerList({
  * hover), 44px tall to a finger; the approval said only when it is not given. `cover`: a card's — its ::after takes the
  * whole card (the card is `relative`).
  */
-function NameCell({ r, cover = false }: { r: SpeakerRow; cover?: boolean }) {
+function NameCell({ r, rec, cover = false }: { r: SpeakerRow; rec?: Recommendation; cover?: boolean }) {
   const s = r.speaker;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
@@ -406,6 +445,13 @@ function NameCell({ r, cover = false }: { r: SpeakerRow; cover?: boolean }) {
       {s.disambiguator && <span className="text-xs text-ink-soft">({s.disambiguator})</span>}
       {s.vetted !== "approved" && <Chip tone={s.vetted === "rejected" ? "bad" : "warn"}>{vettingLabel(s.vetted, s.gender)}</Chip>}
       {r.fit === "can" && <Chip tone="ok">{byGender(s.gender, "יכול", "יכולה")}</Chip>}
+      {rec && (
+        <span data-rec-mark={rec.priority}>
+          <Chip tone={rec.priority === "high" ? "warn" : "info"} title={rec.note ?? undefined}>
+            {PRIORITY_LABEL[rec.priority]}
+          </Chip>
+        </span>
+      )}
     </span>
   );
 }

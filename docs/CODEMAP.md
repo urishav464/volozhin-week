@@ -283,7 +283,7 @@ the heading the paragraph names.
   edition admin every approved row's details — plus a few sentences of wording (the hints, «עזרה») (DECISIONS «הריסט — מסכים לפי תפקיד ושלב»: five phases, the screens rebuilt per role — trainees,
   staff, logistics; the database, the SQL rules, the engine, parity and the exports stay). No new role (trainees = `content`, the
   two content staff = admins, logistics = `logistics`) and no new refusal code. **Day owners:** `day_owners` (edition, day,
-  member, `seen_at`) — the team reads it in `load_week` as `dayOwners` (`WEEK_KEYS`), never in Realtime; `set_day_owners` (an
+  member, `seen_at`; dropped in v26 with its two functions) — the team read it in `load_week` as `dayOwners` (`WEEK_KEYS`), never in Realtime; `set_day_owners` (an
   edition admin: at most two members who `app.can_handle`, replaced as a set) and `mark_day_seen` (an owner, their own row);
   `start_edition` copies none. **Availability as time ranges is an INPUT method** — `slot_availability` stays the one store:
   `set_availability_ranges` (`port.speakers.setAvailabilityRanges`) replaces whole days by the v6→v14 conversion's rule («לא»
@@ -712,13 +712,36 @@ the heading the paragraph names.
   header's first; «ימים» behind «עוד», which the staff keep up to 1280px — `navBreak`, the header's one row),
   `parts.tsx` (`StageStrip`). Both read the loaded Week alone.
   «כל הצוות» takes `&stage=` (`STAGE_FILTERS`, `teamPath`, `teamAnchor` in `routes.ts`; `filterTeam` → `stageMatches`; the
-  chip in `SpeakersScreen`; a block's `#team-<id>` in `TeamView`). The pairs left the screens — `week.dayOwners` still
-  loads and nothing reads it (phase B drops it from the database): `myDay.ts` is «ימים»'s day alone (no owners, no
+  chip in `SpeakersScreen`; a block's `#team-<id>` in `TeamView`). The pairs left the screens (and, v26, the database): `myDay.ts` is «ימים»'s day alone (no owners, no
   «חריג»), `/myday` redirects to `/`. Logistics: each task's `waitingOn` (`WAITING_ON`, `ourTurn`, `waitingText` in
   `tasks.ts`; `waitingItems` in `dashboard.ts`) — «הדבר הבא» lists logistics' own, «מחכה לאחרים» the rest. The demo's
   `?as=trainee` has a speaker in every part (`seedDemoTrainee`). Tests: `pipeline.test.ts`, e2e `home.spec.ts`.
   DECISIONS «הבית לפי מרצים — שלב א».
-- **Logistics' views on «השבוע» (no schema change; 13.12):**- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
+- **The week built speaker-first (שלב ב, schema v26; 16.12):** the day pairs left the database (`day_owners`,
+  `set_day_owners`, `mark_day_seen`, `Week.dayOwners`). **Recommendations:** `speaker_recommendations` (a priority, a note ≤
+  300 with no contact, «מוצע ל-» a content member; one per speaker and edition), a direct write under RLS (the edition's
+  admins while live) with a guard — the twins `cleanRecommendation` / `mayRecommend` in `src/data/recommendations.ts`,
+  the shared cases `src/testing/v26Cases.ts` (run by `tests/sql/v26.test.ts` and `src/data/recommendations.test.ts`);
+  `port.recommendations` (`SupabaseRecommendations` in `src/data/supabaseRecommendations.ts`, `DemoRecommendations` in
+  `src/data/demoRecommendations.ts` — writing the Week); in the Week as `recommendations`. The reading is pure:
+  `src/domain/recommend.ts` («נלקח/ה» = an approach with an owner; `recommendedFor`, `openSuggestedTo`,
+  `recommendationRows`, `filterRecommendations`). Screens: `RecommendationsView.tsx` (`/speakers?view=recommended`, `to`,
+  `open`), `RecommendSection.tsx` (the speaker page's chip, «המלצה», and «לחזור ב-»'s `FollowUpForm`), the list's `rec=1`
+  and mark (`filters.ts`, `SpeakersScreen`), «הצוות ממליץ» on `TraineeHome`, `OpenRecommendations` and the handlers'
+  flags on `StaffOverview`. **«לחזור ב-» and «תקוע»:** `approaches.follow_up_on` through `set_approach_status`
+  (`cleanFollowUp`), `approaches.touched_at` through `app.touch_approach` / `touch_lesson` ≡ the engine's `touch` /
+  `touchLesson` (parity: `tests/parity/scenariosV26.ts` — the drivers set every approach to `TOUCH_SENTINEL` before a
+  step, so the state's `t=` is what the step touched); `settings.stale_days` through `set_grid_rules` (`RulesForm.tsx` —
+  the day panel's «כללי הרשת» and «הגדרות ← תבניות ← כללים»). `pipeline.ts`: `followUpOf`, `staleFor`, `STALE_DAYS`,
+  `PipeRow.followUp` / `stale`, `TraineeHome.due` («להיום», «באיחור»), `handlerCounts(board, week, now)`'s flags; «כל
+  הצוות» `&flag=late|stale` (`filterTeam`). **The logistics home:** `logistics_area_owners` (`app.may_write_rota` writes;
+  `cleanAreaOwner`, `mayOwnArea`; in the Week as `areaOwners`) and `logistics_visits` (own row only; never in a Week) —
+  `port.logisticsHome`; `lessons.transport_asked_at` / `pay_asked_at`; `dashboard.ts` `myAreas`, `mineFirst`,
+  `newSince`; `LogisticsHome.tsx` `useLastVisit`, `NewSinceLine`, `AreaOwners` (the home's one write). Archive
+  `format_version` 11. Tests: `tests/sql/v26.test.ts`, `upgrade.test.ts` from v23–v25 (`81b1410`), unit
+  `recommend.test.ts`, `recommendations.test.ts`, `pipeline.test.ts`, `dashboard.test.ts`, `routes.test.ts`; e2e `home`,
+  `speakers`, `settings`, `logistics-home`. CONTRACT «v26», DECISIONS «גרסה 26».
+- **Logistics' views on «השבוע» (no schema change; 13.12):** `src/screens/ReadOnlyWeek.tsx` gives the logistics persona
   alone a switcher in its header row (radiogroup «תצוגה»; `?view=duties|staff|transports`, `weekViewParam` — none, or
   anyone else, is the lessons). `src/screens/WeekShiftViews.tsx` reads only while a view is open: `useRota` for the duties
   and the staff, `useTransports` for the transports and only when `maySeeTransports` (v22; `mayDecide` before — else `NOT_HERE`, «לא זמין במחזור הזה»).

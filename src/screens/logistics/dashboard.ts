@@ -15,6 +15,7 @@
 //                 lesson time (the Week: `transport`, `transport_arranged` — no pickup, no driver), the shopping runs
 //                 that go out that day (v24 shoppingOf), who is on campus now (the staff's shifts by their own hours,
 //                 the cohorts marked in the shift, its duties), and what is still open that day.
+import { mayOwnArea } from "../../data/recommendations";
 import type { RotaData, ShiftIndex } from "../../data/rota";
 import { type DecideActor, mayDecide } from "../../domain/approvals";
 import { escortable } from "../../domain/escorts";
@@ -528,5 +529,76 @@ export function dayView({ week, rota, seesTransports }: DayInput, day: Day, nowI
     runs,
     onCampus,
     open,
+  };
+}
+
+// ------------------------------------------------------------------ v26: «שלי», and what is new since the last visit
+
+/** The areas this member answers for (logistics_area_owners, in the Week). */
+export function myAreas(week: Pick<Week, "areaOwners" | "team">, memberId: number): Set<LogisticsArea> {
+  return new Set((week.areaOwners ?? []).filter((o) => o.member_id === memberId && mayOwnArea(o.member_id, week.team)).map((o) => o.area as LogisticsArea));
+}
+
+/** Who is stored as answering for an area (members.id), or null — the select's value. */
+export function areaOwnerOf(week: Pick<Week, "areaOwners">, area: LogisticsArea): number | null {
+  return (week.areaOwners ?? []).find((o) => o.area === area)?.member_id ?? null;
+}
+
+/**
+ * Who answers for an area as it stands: the stored owner while they are an active logistics-role member of the edition
+ * (the team) — else nobody (deactivated, or moved to another role since; the row stays until someone clears it).
+ */
+export function activeAreaOwner(week: Pick<Week, "areaOwners" | "team">, area: LogisticsArea): number | null {
+  const id = areaOwnerOf(week, area);
+  return id != null && mayOwnArea(id, week.team) ? id : null;
+}
+
+/** An owner in the select's words: their name while they may own an area; else what became of them. */
+export function ownerLabel(team: Week["team"], memberId: number): string {
+  const m = team.find((t) => t.id === memberId);
+  if (!m) return "חבר/ת צוות (לא פעיל/ה)";
+  return mayOwnArea(memberId, team) ? m.display_name : `${m.display_name} (לא בצוות הלוגיסטי)`;
+}
+
+/** «שלי» first: the items of my areas, then the rest — each part in the order it came (a stable sort). */
+export function mineFirst<T>(items: readonly T[], areaOf: (item: T) => LogisticsArea, mine: ReadonlySet<LogisticsArea>): T[] {
+  if (mine.size === 0) return [...items];
+  return [...items.filter((x) => mine.has(areaOf(x))), ...items.filter((x) => !mine.has(areaOf(x)))];
+}
+
+/** A task's area: the area of its page. */
+export const taskArea = (t: Pick<Task, "page">): LogisticsArea => splitPage(t.page).area;
+
+export interface NewSince {
+  /** Closed lessons whose transport was asked or changed since (a transport still asked). */
+  transports: number;
+  /** Closed lessons whose amount was set or changed since (an amount still asked). */
+  payments: number;
+  transportsTo: string;
+  paymentsTo: string;
+}
+
+/**
+ * «חדש מאז הביקור הקודם» (v26): what the handlers asked since `since` — lessons.transport_asked_at and pay_asked_at, the
+ * database's clock — counted, each a link to its page. Withdrawn since (no transport, no amount): not counted. No
+ * previous visit: null (nothing to compare with).
+ */
+export function newSince(week: Pick<Week, "lessons">, since: string | null): NewSince | null {
+  if (since == null) return null;
+  const after = (t: string | null | undefined) => t != null && Date.parse(t) > Date.parse(since);
+  const closed = week.lessons.filter((l) => l.state === "closed");
+  return {
+    transports: closed.filter((l) => l.transport !== "none" && after(l.transport_asked_at)).length,
+    payments: closed.filter((l) => l.pay_amount != null && after(l.pay_asked_at)).length,
+    transportsTo: logisticsPath("speakers/transports"),
+    paymentsTo: logisticsPath("speakers/payments"),
+  };
+}
+
+/** The line, in words: «2 בקשות הסעה, תשלום אחד» — or that nothing came. */
+export function newSinceText(n: NewSince): { transports: string; payments: string } {
+  return {
+    transports: n.transports === 1 ? "בקשת הסעה אחת" : `${n.transports} בקשות הסעה`,
+    payments: n.payments === 1 ? "תשלום אחד" : `${n.payments} תשלומים`,
   };
 }

@@ -38,15 +38,22 @@ test.describe("demo build — a trainee's home", () => {
   test("«המרצים שלי»: four links, «התור שלי» in working order, «מחכה לאחרים» by whom, «נסגר» and «סירבו» folded — no day, no partner, and it fits", async ({ page }) => {
     await expect(nav(page).getByRole("link")).toHaveText(["המרצים שלי", "מרצים", "השבוע", "עזרה"]);
     await expect(nav(page).getByRole("link", { name: "המרצים שלי" })).toHaveAttribute("aria-current", "page");
-    // the queue, in the order of the work — each step its own words and its speakers
+    // the queue, in the order of the work — each step its own words and its speakers; v26: «לחזור ב-» today and past it
+    // first («מרצה 45», to try again today; «מרצה 37», to call, a day late), each row saying its own step
     const queue = page.getByRole("region", { name: /^התור שלי/ });
     expect(await queue.locator("[data-home-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-home-group")))).toEqual([
-      "call", "retry", "availability", "schedule", "pay_refused", "pay_ask", "send", "escort",
+      "today", "late", "availability", "schedule", "pay_refused", "pay_ask", "send", "escort",
     ]);
     await expect(queue.locator("[data-home-group] h4")).toHaveText([
-      /^להתקשר/, /^לנסות שוב/, /^לעדכן זמינות/, /^לשבץ ולסגור שעה/, /^התשלום לא אושר: לעדכן את הבקשה/, /^לקבוע תשלום והסעה/, /^לשלוח סיכום/, /^חסר מלווה/,
+      /^להיום/, /^באיחור/, /^לעדכן זמינות/, /^לשבץ ולסגור שעה/, /^התשלום לא אושר: לעדכן את הבקשה/, /^לקבוע תשלום והסעה/, /^לשלוח סיכום/, /^חסר מלווה/,
     ]);
-    await expect(group(page, "call").locator("[data-pipe-row]")).toHaveText([/מרצה 37/]);
+    await expect(group(page, "late").locator("[data-pipe-row]")).toHaveText([/מרצה 37/]);
+    await expect(row(page, 37).locator("[data-row-note]")).toHaveText(/^להתקשר · לחזור ב-\d{1,2}\.\d{1,2} \(באיחור\)$/);
+    await expect(group(page, "today").locator("[data-pipe-row]")).toHaveText([/מרצה 45/]);
+    await expect(row(page, 45).locator("[data-row-note]")).toHaveText("לנסות שוב · לחזור היום");
+    // v26 «תקוע»: «מרצה 49» — nothing done for ten days (the «הצעה» of 7)
+    await expect(row(page, 49).locator("[data-row-stale]")).toHaveText("תקוע — 10 ימים בלי תזוזה");
+    await expect(page.locator("[data-row-stale]")).toHaveCount(1);
     await expect(group(page, "availability").locator("[data-pipe-row]")).toHaveText([/מרצה 13/]);
     // waiting: grouped by whom, and saying so — and what each waits for
     const waiting = page.getByRole("region", { name: /^מחכה לאחרים/ });
@@ -406,9 +413,11 @@ test.describe("demo build — «תמונת מצב»", () => {
     await expect(part.locator("[data-handler]")).toHaveCount(4); // the instructor and the three trainees — never logistics
     if (info.project.name === "phone") {
       await expect(part.getByRole("table")).toHaveCount(0);
-      await expect(part.locator('[data-handler="2"] dt')).toHaveText(["שיחה", "זמינות ושיבוץ", "אחרי סגירה", "נסגר"]);
+      await expect(part.locator('[data-handler="2"] dt')).toHaveText(["שיחה", "זמינות ושיבוץ", "אחרי סגירה", "נסגר", "הוצעו ולא נלקחו", "«לחזור ב-» באיחור", "תקועים"]);
     } else {
-      await expect(part.getByRole("table").getByRole("columnheader")).toHaveText(["חניך/ה", "שיחה", "זמינות ושיבוץ", "אחרי סגירה", "נסגר", "סה״כ"]);
+      await expect(part.getByRole("table").getByRole("columnheader")).toHaveText([
+        "חניך/ה", "שיחה", "זמינות ושיבוץ", "אחרי סגירה", "נסגר", "סה״כ", "הוצעו ולא נלקחו", "«לחזור ב-» באיחור", "תקועים",
+      ]);
     }
     const counts = await part.locator('[data-handler="2"] [data-coarse]:not([data-coarse="total"])').evaluateAll((els) => els.map((e) => Number(e.textContent)));
     expect(counts).toHaveLength(4);
@@ -457,6 +466,7 @@ test.describe("mock build", () => {
   test("a trainee with no speakers yet: one sentence and «לקחת מרצה» — and the home reads the Week alone", async ({ page }) => {
     const week = realWeek();
     week.team.push({ id: 9, display_name: "חניך/ה חדש/ה", gender: null, role: "content" });
+    week.recommendations = []; // nothing recommended either (v26: «הצוות ממליץ» has its own test)
     const sb = await open(page, week, { email: "new@example.org", global_admin: false, role: "content", member_id: 9, edition_id: 7 }, "/");
     await expect(page.getByRole("heading", { name: "המרצים שלי", level: 2 })).toBeVisible();
     const empty = page.locator("[data-home-empty]");
@@ -478,7 +488,7 @@ test.describe("mock build", () => {
     // «מרצה 29»: the sources came and are marked for the reader, with nothing it can print
     Object.assign(lessonOfSpeaker(29), { self_intro: true, sources_kind: "sheet", in_reader: true });
     const sb = await open(page, week, { email: "trainee@example.org", global_admin: false, role: "content", member_id: 2, edition_id: 7 }, "/");
-    await expect(page.locator('[data-home-group="call"] [data-pipe-row="37"]')).toBeVisible();
+    await expect(page.locator('[data-home-group="late"] [data-pipe-row="37"]')).toBeVisible(); // v26: a day late
     await expect(page.locator('[data-home-group="logistics"] [data-pipe-row="17"]')).toBeVisible();
     // M4: never under «נסגר» — «חסר קובץ להדפסה», saying when it is printed, to «מקורות ומצגת»
     const print = page.locator('[data-home-group="print_file"]');
@@ -521,5 +531,55 @@ test.describe("mock build", () => {
     await expect(page.locator('[data-team-block="none"] details')).toHaveAttribute("open", "");
     await expect(page.locator('[data-team-block="none"] [data-speaker-id="30"]')).toBeVisible();
     await noSidewaysScroll(page);
+  });
+});
+
+test.describe("v26 — the staff's recommendations, «לחזור ב-» and «תקוע» on the homes", () => {
+  test("a trainee's «הצוות ממליץ», above «התור שלי»: suggested to me first, then to nobody — «בעדיפות» first; each to the speaker's page, where «לקחת» is", async ({ page }) => {
+    await page.goto(`${demoUrl()}/?as=trainee`);
+    const recs = page.locator('[data-home-part="recommended"]');
+    await expect(recs.getByRole("heading", { name: /^הצוות ממליץ/ })).toBeVisible();
+    // above the queue
+    const parts = await page.locator("[data-home-part]").evaluateAll((els) => els.map((e) => e.getAttribute("data-home-part")));
+    expect(parts.indexOf("recommended")).toBeLessThan(parts.indexOf("queue"));
+    expect(await recs.locator("[data-rec-row]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-rec-row"), e.getAttribute("data-suggested")]))).toEqual([
+      ["33", "me"], ["41", "me"], ["14", "none"], ["22", "none"],
+    ]);
+    await expect(recs.locator('[data-rec-row="33"]')).toContainText("בעדיפות");
+    await expect(recs.locator('[data-rec-row="33"]')).toContainText("מוצע לך");
+    await expect(recs.locator('[data-rec-row="33"]')).toContainText("נושא לדוגמה: אמונה ומדע");
+    // the home edits nothing: one button, to the speaker's page — «לקחת» is there
+    await expect(recs.getByRole("button")).toHaveCount(0);
+    await recs.locator('[data-rec-row="33"]').getByRole("link", { name: "לדף המרצה" }).click();
+    await expect(page).toHaveURL(/\/speakers\/33$/);
+    await expect(page.locator("[data-recommend-chip]")).toHaveText(/^בעדיפות · מוצע ל-חניך\/ה א׳$/);
+    await expect(page.getByRole("button", { name: "אני מטפל/ת" })).toBeVisible();
+    await noSidewaysScroll(page);
+  });
+
+  test("«תמונת מצב»: «המלצות שעוד לא נלקחו» and, per trainee, the suggested, the late and the stale — each number its list", async ({ page }, info) => {
+    await page.goto(`${demoUrl()}/overview`);
+    const recs = page.locator("[data-overview-recommended]");
+    await expect(recs).toHaveAttribute("data-count", "5"); // 30 (by «חניך/ה ב׳») and 24 (the instructor's lesson) are taken
+    await recs.locator("[data-rec-open-link]").click();
+    await expect(page).toHaveURL(/\/speakers\?view=recommended&open=1$/);
+    await expect(page.locator("[data-rec-row]")).toHaveCount(5);
+    await page.goBack();
+    const part = page.getByRole("region", { name: "לפי חניך/ה" });
+    const flag = (member: number, k: string) => part.locator(`[data-handler="${member}"] [data-flag="${k}"]`);
+    await expect(flag(2, "suggested")).toHaveAttribute("data-count", "2"); // 33 and 41
+    await expect(flag(3, "suggested")).toHaveAttribute("data-count", "1"); // 38
+    await expect(flag(1, "late")).toHaveAttribute("data-count", "1"); // the instructor's «מרצה 36», to call back yesterday
+    await expect(flag(3, "stale")).toHaveAttribute("data-count", "1"); // «מרצה 30», twelve days still
+    await expect(flag(2, "stale")).toHaveAttribute("data-count", "0");
+    if (info.project.name !== "desktop") return;
+    await flag(3, "stale").getByRole("link").click();
+    await expect(page).toHaveURL(/\/speakers\?view=team&flag=stale#team-3$/);
+    await expect(page.locator('[data-flag-chip="stale"]')).toContainText("תקועים");
+    await expect(page.locator('[data-team-block="3"] [data-speaker-id]')).toHaveCount(1);
+    await page.goBack();
+    await flag(2, "suggested").getByRole("link").click();
+    await expect(page).toHaveURL(/\/speakers\?view=recommended&to=2&open=1$/);
+    await expect(page.locator("[data-rec-row]")).toHaveCount(2);
   });
 });

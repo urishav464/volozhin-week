@@ -449,7 +449,7 @@ test.describe("demo build", () => {
     expect(kk.leaders.every((x: { name: string | null }) => typeof x.name === "string")).toBe(true);
     expect(kk.signups.every((s: { name: string | null }) => typeof s.name === "string")).toBe(true);
     // v16: rota.json; v19: its Saturday-night rows' kind and qty; v20: the cohorts' numbers and contact's name, cohortDuties
-    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(10); // v25: a lesson's transport_arranged; v24: the food in rota.json
+    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(11); // v26: the recommendations and the areas' owners; v25: a lesson's transport_arranged; v24: the food in rota.json
     const rota = JSON.parse(strFromU8(files["rota.json"]));
     type Cohort = { id: number; letter: string; can_drive: boolean; trainees: number | null; contact_name: string | null };
     expect(rota.cohorts.map((c: Cohort) => [c.letter, c.can_drive, c.trainees, c.contact_name])).toEqual([

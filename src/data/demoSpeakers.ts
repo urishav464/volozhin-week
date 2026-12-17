@@ -92,8 +92,8 @@ export class DemoSpeakers implements SpeakerPort {
     return this.run(this.p.engine(editionId), (e) => e.claim(speakerId));
   }
 
-  setStatus(editionId: number, approachId: number, version: number, status: ApproachStatus, note?: string | null) {
-    return this.run(this.p.engine(editionId), (e) => e.setApproachStatus(approachId, version, status, note ?? null));
+  setStatus(editionId: number, approachId: number, version: number, status: ApproachStatus, note?: string | null, followUp?: string | null) {
+    return this.run(this.p.engine(editionId), (e) => e.setApproachStatus(approachId, version, status, note ?? null, followUp));
   }
 
   handOver(editionId: number, approachId: number, to: number | null, note?: string | null) {

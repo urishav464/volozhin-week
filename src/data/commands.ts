@@ -116,23 +116,21 @@ export interface WeekCommands {
   deleteMemorialPlan(planId: number): Promise<void>;
   /** An admin of the edition: settings.memorial — the parts given (all empty removes it). */
   setMemorialPolicy(policy: MemorialPolicy): Promise<void>;
-  /** An admin of the edition (v13): the grid's soft rules; null removes one (its «הצעה» default returns). */
-  setGridRules(rules: GridRules): Promise<void>;
-
-  // ---- v18 (CONTRACT.md «v18 — day owners, availability by ranges, transport in two parts»)
   /**
-   * An admin of the edition: the day's owners — at most two different active members who handle speakers (content or
-   * admin). Replaces the day's list: a member already there keeps their `seen_at`, a new one starts with none.
+   * An admin of the edition (v13): the grid's soft rules — and (v26) «תקוע»'s days; null removes one (its «הצעה» default
+   * returns). (v18's setDayOwners and markDaySeen left with the day pairs, v26.)
    */
-  setDayOwners(day: Day, memberIds: number[]): Promise<void>;
-  /** One of the day's owners looked at its notices: their own `seen_at` is now. Anyone else: `forbidden`. */
-  markDaySeen(day: Day): Promise<void>;
+  setGridRules(rules: GridRules): Promise<void>;
 }
 
-/** settings.gender_tolerance (0–5) and settings.max_category_per_day (1–10); null = the «הצעה» default. */
+/**
+ * settings.gender_tolerance (0–5), settings.max_category_per_day (1–10) and (v26) settings.stale_days (1–60); null = the
+ * «הצעה» default. Every call sends all three (set_grid_rules replaces the three together).
+ */
 export interface GridRules {
   gender_tolerance: number | null;
   max_category_per_day: number | null;
+  stale_days: number | null;
 }
 
 /**

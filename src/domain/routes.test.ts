@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   afterPath, dayPath, guestsPath, type GuestsQuery, lessonPath, newSpeakerPath, pageStepOf, parseAfterQuery, parseDay, parseGuestsQuery, parseLessonSection, parsePageStep,
-  parseSlot, parseSpeakerSection, parseSpeakersQuery, presentationsPath, speakerPath, speakersPath, type SpeakersQuery, OVERVIEW_PATH, teamAnchor, teamPath } from "./routes";
+  parseSlot, parseSpeakerSection, parseSpeakersQuery, presentationsPath, recommendedPath, speakerPath, speakersPath, type SpeakersQuery, OVERVIEW_PATH, teamAnchor, teamPath } from "./routes";
 
 describe("the trainee's pages' addresses", () => {
   it("a lesson, at a step or not", () => {
@@ -159,5 +159,23 @@ describe("the pages of the reset, phase 5", () => {
 
   it("«מצגות» (v20): the week's page — no day, no room in its address", () => {
     expect(presentationsPath()).toBe("/presentations");
+  });
+});
+
+describe("v26 — «המלצות», «מומלצים», and «כל הצוות»'s flags", () => {
+  it("prints and reads them back; each only where it belongs", () => {
+    expect(recommendedPath()).toBe("/speakers?view=recommended");
+    expect(recommendedPath({ to: 3, open: true })).toBe("/speakers?view=recommended&to=3&open=1");
+    expect(recommendedPath({ to: "none" })).toBe("/speakers?view=recommended&to=none");
+    expect(teamPath({ flag: "late", handler: 2 })).toBe("/speakers?view=team&flag=late#team-2");
+    expect(speakersPath({ rec: true, g: "f" })).toBe("/speakers?g=f&rec=1");
+    expect(parseSpeakersQuery("?view=recommended&to=3&open=1")).toEqual({ view: "recommended", to: 3, open: true });
+    expect(parseSpeakersQuery("?view=recommended&to=none")).toEqual({ view: "recommended", to: "none" });
+    expect(parseSpeakersQuery("?view=team&flag=stale&stage=call")).toEqual({ view: "team", stage: "call", flag: "stale" });
+    expect(parseSpeakersQuery("?rec=1")).toEqual({ rec: true });
+    // out of place, or not a value: dropped
+    expect(parseSpeakersQuery("?view=team&to=3&open=1&rec=1")).toEqual({ view: "team" });
+    expect(parseSpeakersQuery("?view=recommended&flag=late&stage=call&to=x")).toEqual({ view: "recommended" });
+    expect(parseSpeakersQuery("?flag=late")).toEqual({});
   });
 });

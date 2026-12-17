@@ -79,6 +79,18 @@ export function cleanPublicBio(v: unknown): string | null {
   return s;
 }
 
+/**
+ * v26 «לחזור ב-» (approaches.follow_up_on, a `date`): a calendar date written YYYY-MM-DD (years 2000–2999), or null —
+ * anything else `bad_value` (the port cleans before the call; the database's type refuses the rest).
+ */
+export function cleanFollowUp(v: unknown): string | null {
+  if (v == null || v === "") return null;
+  if (typeof v !== "string" || !/^2\d{3}-\d\d-\d\d$/.test(v)) fail("bad_value");
+  const d = new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) fail("bad_value");
+  return v as string;
+}
+
 export function titlesOf(settings: EditionSettings | null | undefined): readonly string[] {
   const t = Array.isArray(settings?.titles) ? settings.titles.filter((x): x is string => typeof x === "string") : [];
   return t.length ? t : DEFAULT_TITLES;

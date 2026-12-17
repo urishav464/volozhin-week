@@ -151,8 +151,8 @@ test.describe("demo build — the instructor", () => {
     await page.goto(`${demoUrl()}/speakers/32#call`);
     await expect(call(page)).toBeVisible();
     // the page in the year's order: the call, availability, where to place, the lessons — and (the reset, phase 5) what
-    // guests will see of the speaker, last
-    expect(await page.locator("section[id]").evaluateAll((s) => s.map((x) => x.id))).toEqual(["call", "availability", "placement", "lessons", "guest"]);
+    // guests will see of the speaker, last; v26: the staff's recommendation after the call (the instructor writes it)
+    expect(await page.locator("section[id]").evaluateAll((s) => s.map((x) => x.id))).toEqual(["call", "recommend", "availability", "placement", "lessons", "guest"]);
     // at the call: the instructor's points open (X is the caller's name), addressed to her
     await expect(call(page)).toContainText("בטיפולך · לפני שיחה");
     const points = call(page).locator("[data-call-points]");
@@ -450,7 +450,10 @@ test.describe("mock build", () => {
     const result = call(page).getByRole("group", { name: "תוצאת השיחה" });
     await result.getByLabel("מה נאמר בשיחה").fill("נושא לדוגמה");
     await result.getByRole("button", { name: "שוחחנו, מחכים לתשובה", exact: true }).click();
-    await expect.poll(() => sb.rpc.get("set_approach_status")).toEqual([{ p_approach: mine(32).id, p_version: 1, p_status: "approached", p_note: "נושא לדוגמה" }]);
+    // v26: no date typed for «לחזור ב-»: the call leaves it as it is (p_set_follow_up false)
+    await expect.poll(() => sb.rpc.get("set_approach_status")).toEqual([
+      { p_approach: mine(32).id, p_version: 1, p_status: "approached", p_note: "נושא לדוגמה", p_follow_up: null, p_set_follow_up: false },
+    ]);
 
     // the same page: the profile, the contacts, a slot of availability, the vetting, the hand-over
     const header = page.locator("header").filter({ has: page.getByRole("heading", { level: 2 }) });
@@ -589,5 +592,96 @@ test.describe("mock build", () => {
     await expect.poll(() => sb.rpc.get("answer_handover")).toEqual([{ p_approach: mine(13).id, p_accept: true, p_note: null }]);
     for (const c of sb.calls.filter((x) => x.path === "/rest/v1/rpc/answer_handover")) expect(c.auth).toBe(`Bearer ${session.access_token}`);
     expect(sb.rpc.get("vet_speakers")).toBeUndefined();
+  });
+});
+
+test.describe("v26 — «מרצים ← המלצות», the speaker's «המלצה» and «לחזור ב-»", () => {
+  test("the instructor distributes: inline priority, note and «מוצע ל-», saved per row; one added, one removed; whether taken and by whom — a table on a tablet up, cards on a phone", async ({ page }, info) => {
+    await page.goto(`${demoUrl()}/speakers`);
+    await page.locator("[data-rec-toggle]").click();
+    await expect(page).toHaveURL(/\/speakers\?view=recommended$/);
+    const view = page.locator("[data-recommended-view]");
+    await expect(view.locator("[data-rec-row]")).toHaveCount(7);
+    // the ones nobody took first, «בעדיפות» first; the taken last, saying by whom
+    expect(await view.locator("[data-rec-row]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-rec-row"), e.getAttribute("data-taken")]))).toEqual([
+      ["14", "false"], ["33", "false"], ["22", "false"], ["38", "false"], ["41", "false"], ["30", "true"], ["24", "true"],
+    ]);
+    await expect(view.locator('[data-rec-row="30"]')).toContainText("בטיפול חניך/ה ב׳");
+    await expect(view.getByRole("table")).toHaveCount(info.project.name === "phone" ? 0 : 1);
+    await noSidewaysScroll(page);
+    if (info.project.name !== "desktop") return;
+    // inline: «מרצה 22» becomes «בעדיפות», with a note, suggested to «חניך/ה ג׳» — saved, and it moves up
+    const r22 = view.locator('[data-rec-row="22"]');
+    await r22.getByLabel(/^עדיפות: .*מרצה 22$/).selectOption("high");
+    await r22.getByLabel(/^הערה: .*מרצה 22$/).fill("רעיון לדוגמה ליום חמישי");
+    await r22.getByLabel(/^מוצע ל-: .*מרצה 22$/).selectOption({ label: "חניך/ה ג׳" });
+    await r22.getByRole("button", { name: "שמירה" }).click();
+    await expect(toast(page, /ההמלצה על .*מרצה 22 נשמרה/)).toBeVisible();
+    expect(await view.locator("[data-rec-row]").evaluateAll((els) => els.slice(0, 3).map((e) => e.getAttribute("data-rec-row")))).toEqual(["14", "22", "33"]);
+    // a phone in the note: refused beside the row, in Hebrew, nothing saved
+    const r41 = view.locator('[data-rec-row="41"]');
+    await r41.getByLabel(/^הערה: .*מרצה 41$/).fill("להתקשר ל-000-000-0061");
+    await r41.getByRole("button", { name: "שמירה" }).click();
+    await expect(r41.getByRole("alert")).toContainText("יש כאן טלפון או מייל");
+    // added: «מרצה 15»; removed: «מרצה 38»
+    const add = page.locator("[data-rec-add]");
+    await add.getByLabel("מרצה").selectOption({ label: "מרצה 15" });
+    await add.getByRole("button", { name: "הוספה" }).click();
+    await expect(toast(page, "מרצה 15 סומן/ה כמומלץ/ת")).toBeVisible();
+    await expect(view.locator('[data-rec-row="15"]')).toBeVisible();
+    await view.locator('[data-rec-row="38"]').getByRole("button", { name: "הסרה" }).click();
+    await expect(view.locator('[data-rec-row="38"]')).toHaveCount(0);
+    // the list's «מומלצים» (in the same tab: the demo keeps what was done): only them, each with its mark
+    await page.locator("[data-rec-toggle]").click();
+    await expect(page).toHaveURL(/\/speakers$/);
+    await page.locator("[data-rec-filter]").click();
+    await expect(page.locator("[data-rec-filter]")).toBeChecked();
+    await expect(page).toHaveURL(/\/speakers\?rec=1$/);
+    expect((await page.locator("[data-speaker-row]").evaluateAll((els) => els.map((e) => e.getAttribute("data-speaker-row")))).sort()).toEqual(["14", "15", "22", "24", "30", "33", "41"].sort());
+    await expect(page.locator('[data-speaker-row="22"] [data-rec-mark="high"]')).toHaveText("בעדיפות");
+  });
+
+  test("a trainee reads «המלצות» without a control; the speaker's page shows the chip, never the form", async ({ page }) => {
+    await page.goto(`${demoUrl()}/speakers?view=recommended&as=trainee`);
+    const view = page.locator("[data-recommended-view]");
+    await expect(view.locator("[data-rec-row]")).toHaveCount(7);
+    await expect(view.getByRole("combobox", { name: /^עדיפות/ })).toHaveCount(0);
+    await expect(view.getByRole("button", { name: "שמירה" })).toHaveCount(0);
+    await expect(page.locator("[data-rec-add]")).toHaveCount(0);
+    await page.goto(`${demoUrl()}/speakers/14?as=trainee`);
+    await expect(page.locator("[data-recommend-chip]")).toHaveText("בעדיפות");
+    await expect(page.locator("[data-recommend-form]")).toHaveCount(0);
+    await expect(page.locator("#recommend")).toContainText("מרצה מבוקש/ת (נתון לדוגמה)");
+  });
+
+  test("the instructor's «המלצה» on a speaker's page: marked, changed, cleared; and «לחזור ב-» — saved on its own, with the call's result, cleared", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "one width is enough for the forms");
+    await page.goto(`${demoUrl()}/speakers/18`);
+    const sec = page.locator("#recommend");
+    await expect(page.locator("[data-recommend-chip]")).toHaveCount(0);
+    await sec.getByLabel("עדיפות").selectOption("high");
+    await sec.getByLabel(/^הערה/).fill("נושא לדוגמה");
+    await sec.getByRole("button", { name: "סימון כמומלץ/ת" }).click();
+    await expect(toast(page, "המרצה סומן/ה כמומלץ/ת")).toBeVisible();
+    await expect(page.locator("[data-recommend-chip]")).toHaveText("בעדיפות");
+    await sec.getByRole("button", { name: "הסרת ההמלצה" }).click();
+    await expect(toast(page, "ההמלצה הוסרה")).toBeVisible();
+    await expect(page.locator("[data-recommend-chip]")).toHaveCount(0);
+
+    // «לחזור ב-» on the instructor's own «מרצה 32» (to call)
+    await page.goto(`${demoUrl()}/speakers/32#call`);
+    const fu = call(page).locator("[data-follow-up]");
+    await expect(fu).toContainText("(לא נקבע)");
+    await fu.getByLabel("תאריך לחזור אל המרצה").fill("2030-01-15");
+    await fu.getByRole("button", { name: "שמירת התאריך" }).click();
+    await expect(toast(page, "התאריך נשמר")).toBeVisible();
+    await expect(fu).toContainText("לחזור ב-15.1");
+    // with the call's result: the date typed goes with it
+    await fu.getByLabel("תאריך לחזור אל המרצה").fill("2030-01-20");
+    await call(page).getByRole("group", { name: "תוצאת השיחה" }).getByRole("button", { name: /^לא ענ/ }).click();
+    await expect(fu).toContainText("לחזור ב-20.1");
+    await fu.getByRole("button", { name: "ניקוי" }).click();
+    await expect(toast(page, "התאריך נוקה")).toBeVisible();
+    await expect(fu).toContainText("(לא נקבע)");
   });
 });

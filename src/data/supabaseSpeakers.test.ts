@@ -62,7 +62,7 @@ describe("SupabaseSpeakers on the wire", () => {
       ["speaker_history", { p_speaker: 41 }],
       ["speaker_activity", { p_speaker: 41 }],
       ["claim_speaker", { p_edition: 7, p_speaker: 41 }],
-      ["set_approach_status", { p_approach: 17, p_version: 2, p_status: "approached", p_note: "שלחתי" }],
+      ["set_approach_status", { p_approach: 17, p_version: 2, p_status: "approached", p_note: "שלחתי", p_follow_up: null, p_set_follow_up: false }],
       ["hand_over", { p_approach: 17, p_to: 3, p_note: null }],
       ["answer_handover", { p_approach: 17, p_accept: false, p_note: null }],
       ["set_slot_availability", { p_edition: 7, p_speaker: 41, p_day: 2, p_row: 14, p_kind: "cannot", p_note: null }],

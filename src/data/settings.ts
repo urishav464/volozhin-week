@@ -5,6 +5,7 @@
 // each write may touch, and why, is in supabase/schema.sql's «Settings» section.
 import type { Day } from "../domain/time";
 import type { Category, DutyPhrase, Edition, Gender, Room, TeamMember } from "../domain/types";
+import type { GridRules } from "./commands";
 import type { Role } from "./types";
 
 /** A row of public.members as an admin sees it (RLS shows only the editions they administer). */
@@ -156,6 +157,11 @@ export interface SettingsPort {
   setDutyPhrases(editionId: number, phrases: DutyPhrase[]): Promise<void>;
   /** v14: «נקודות לשיחה» (src/domain/callPoints.ts); empty or null goes back to the instructor's built-in text. */
   setCallTemplate(editionId: number, body: string | null): Promise<void>;
+  /**
+   * v26: the edition's rules — the grid's two and «תקוע»'s days (set_grid_rules, the very call of the day panel's «כללי
+   * הרשת»); null removes one (its «הצעה» default returns). An admin of the edition.
+   */
+  setGridRules(editionId: number, rules: GridRules): Promise<void>;
 }
 
 /** New sort values (1…n) for `ids` in order — only those that change. */

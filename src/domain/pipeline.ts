@@ -13,6 +13,10 @@
 // Steps derived here and nowhere else: «לעדכן זמינות» (needsAvailability), «לקבוע תשלום והסעה» (paymentUnasked), and
 // — the review — two of the handler's own about files: «מקראה» (marked for the reader with nothing it can print: the
 // sources group, once the sources were received) and «חסר קובץ להדפסה» (printFileMissing — the prints page's own rule).
+// v26 («גרסה 26»): «לחזור ב-» (followUpOf — the approach's date against Israel's today: «להיום», «באיחור») and «תקוע»
+// (staleDays — nothing done to the speaker for settings.stale_days, «הצעה» 7) on every row that is neither closed nor
+// declined; «התור שלי» opens with «להיום» and «באיחור»; per handler, how many are late and stale, and how many
+// recommendations suggested to them nobody took yet (src/domain/recommend.ts).
 import type { GridModel } from "../grid/model";
 import { openSlots } from "../grid/model";
 import { printFilesOf, toPrint } from "../data/sourceRules";
@@ -20,10 +24,12 @@ import { DEFAULT_GENDER_TOLERANCE, unbalanced } from "../rules/balance";
 import { type DecideActor, mayDecide } from "./approvals";
 import { agreedPending, MINE_GROUPS, type MineGroup, type MineRow, nextStep, pendingPayments, type TeamBlock } from "./mine";
 import { byGender } from "./names";
-import { dayPath, lessonPath, pageStepOf, speakerPath, type StageFilter, teamPath } from "./routes";
+import { dayPath, lessonPath, pageStepOf, recommendedPath, speakerPath, type StageFilter, teamPath } from "./routes";
 import { PRINT_WHEN_LABEL, readerFilesOf, STAGE_LABEL, stagesOf, TRANSPORT_WAIT, transportState } from "./stages";
+import { israelDate } from "./israelTime";
+import { openSuggestedTo } from "./recommend";
 import { DAYS, type Day } from "./time";
-import type { Lesson, Week } from "./types";
+import type { Approach, EditionSettings, Lesson, Week } from "./types";
 
 // ------------------------------------------------------------------ a row's side
 
@@ -121,6 +127,56 @@ export interface PipeRow extends MineRow {
   strip: StripItem[];
   /** v25: a transport logistics have not arranged yet — said beside the row's own step, whatever it is. */
   transportWait: boolean;
+  /** v26: «לחזור ב-» against today (followUpOf) — null on a closed or declined row, or with no date (or no clock given). */
+  followUp: FollowUp | null;
+  /** v26: «תקוע» — how many whole days nothing was done to the speaker, when at least the edition's N; else null. */
+  stale: number | null;
+}
+
+// ------------------------------------------------------------------ v26: «לחזור ב-» and «תקוע»
+
+/** «תקוע» after this many days with nothing done — the «הצעה» while settings.stale_days is unset. */
+export const STALE_DAYS = 7;
+
+export function staleDaysOf(settings: Pick<EditionSettings, "stale_days">): number {
+  return settings.stale_days ?? STALE_DAYS;
+}
+
+/** «לחזור ב-» against Israel's today: due today, overdue, or later. */
+export type FollowUp = "today" | "late" | "later";
+
+export function followUpOf(a: Pick<Approach, "follow_up_on">, nowIso: string): FollowUp | null {
+  if (!a.follow_up_on) return null;
+  const today = israelDate(nowIso);
+  return a.follow_up_on === today ? "today" : a.follow_up_on < today ? "late" : "later";
+}
+
+const DAY_MS = 86_400_000;
+
+/** Whole days since the approach was last touched, when at least `days` (else null; unknown — never stale). */
+export function staleFor(a: Pick<Approach, "touched_at">, nowIso: string, days: number): number | null {
+  if (!a.touched_at) return null;
+  const idle = Math.floor((Date.parse(nowIso) - Date.parse(a.touched_at)) / DAY_MS);
+  return Number.isFinite(idle) && idle >= days ? idle : null;
+}
+
+/** «לחזור ב-» in words: «להיום», «באיחור», or the date — d.m, as the screens write a date. */
+export function followUpText(a: Pick<Approach, "follow_up_on">, nowIso: string): string | null {
+  const f = followUpOf(a, nowIso);
+  if (!f || !a.follow_up_on) return null;
+  const [, m, d] = a.follow_up_on.split("-").map(Number);
+  return f === "today" ? "לחזור היום" : f === "late" ? `לחזור ב-${d}.${m} (באיחור)` : `לחזור ב-${d}.${m}`;
+}
+
+/** «תקוע» in words. */
+export function staleText(days: number): string {
+  return `תקוע — ${days === 1 ? "יום אחד" : `${days} ימים`} בלי תזוזה`;
+}
+
+/** The clock and the edition's N the rows are read against (none given: no row is late or stale). */
+export interface RowClock {
+  now: string;
+  staleDays: number;
 }
 
 /** Has anyone written a word of this speaker's availability this edition (any row: «יכול/ה» or «לא»)? */
@@ -295,8 +351,8 @@ function stripOf(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSp
   return STRIP.map((s) => ({ ...s, state: state[s.key] }));
 }
 
-/** One row of mine.ts, sorted. */
-export function pipeRow(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSpeakers">, row: MineRow): PipeRow {
+/** One row of mine.ts, sorted (v26: against `clock`, its «לחזור ב-» and «תקוע»). */
+export function pipeRow(week: Pick<Week, "slotAvailability" | "sourceFiles" | "lessonSpeakers">, row: MineRow, clock?: RowClock): PipeRow {
   const step = row.group === "declined" ? null : queueStep(week, row);
   const on = step == null && row.group !== "declined" ? waitOn(row) : null;
   const side: Side = row.group === "declined" ? "declined" : step != null ? "mine" : on != null ? "waiting" : "closed";
@@ -314,6 +370,9 @@ export function pipeRow(week: Pick<Week, "slotAvailability" | "sourceFiles" | "l
     strip: stripOf(week, row, step),
     // beside the row's own step; where the transport IS what the row waits for, the reason already says it
     transportWait: !!row.lesson && transportState(row.lesson) === "requested" && !(on === "logistics" && row.group === "closed"),
+    // v26: only a row still in the work — neither closed nor declined
+    followUp: clock && (side === "mine" || side === "waiting") ? followUpOf(row.approach, clock.now) : null,
+    stale: clock && (side === "mine" || side === "waiting") ? staleFor(row.approach, clock.now, clock.staleDays) : null,
   };
 }
 
@@ -324,9 +383,20 @@ function shown(rows: readonly MineRow[]): MineRow[] {
 
 // ------------------------------------------------------------------ «המרצים שלי»
 
+/** v26: «התור שלי» opens with these two — the rows whose «לחזור ב-» is today, then those past it. */
+export const DUE: readonly { key: "today" | "late"; label: string }[] = [
+  { key: "today", label: "להיום" },
+  { key: "late", label: "באיחור" },
+];
+
 export interface TraineeHome {
   /** Every row of mine. */
   rows: PipeRow[];
+  /**
+   * v26: «להיום» and «באיחור» — at the top of «התור שלי», those that have rows. A row due is here, not under its step
+   * (or under whom it waits for): coming back to the speaker is my turn now.
+   */
+  due: { key: "today" | "late"; label: string; rows: PipeRow[] }[];
   /** «התור שלי»: the steps that have rows, in working order. */
   queue: { step: QueueStep; label: string; rows: PipeRow[] }[];
   /** «מחכה לאחרים»: by whom, those that have rows. */
@@ -339,12 +409,14 @@ export interface TraineeHome {
  * A handler's rows of the team's board (mine.ts teamBoard), sorted into the home's parts — never a retired speaker's
  * (the review, L1: as «כל הצוות» and the funnel leave them out, so the status line's numbers are their links' lists).
  */
-export function traineeHome(week: Week, mine: readonly MineRow[]): TraineeHome {
-  const rows = shown(mine).map((r) => pipeRow(week, r));
+export function traineeHome(week: Week, mine: readonly MineRow[], now: string = new Date().toISOString()): TraineeHome {
+  const rows = shown(mine).map((r) => pipeRow(week, r, { now, staleDays: staleDaysOf(week.edition.settings) }));
+  const due = (r: PipeRow) => r.followUp === "today" || r.followUp === "late";
   return {
     rows,
-    queue: QUEUE.map((q) => ({ ...q, rows: rows.filter((r) => r.step === q.step) })).filter((q) => q.rows.length > 0),
-    waiting: WAIT_ON.map((w) => ({ ...w, rows: rows.filter((r) => r.waitOn === w.on) })).filter((w) => w.rows.length > 0),
+    due: DUE.map((d) => ({ ...d, rows: rows.filter((r) => r.followUp === d.key) })).filter((d) => d.rows.length > 0),
+    queue: QUEUE.map((q) => ({ ...q, rows: rows.filter((r) => r.step === q.step && !due(r)) })).filter((q) => q.rows.length > 0),
+    waiting: WAIT_ON.map((w) => ({ ...w, rows: rows.filter((r) => r.waitOn === w.on && !due(r)) })).filter((w) => w.rows.length > 0),
     closed: rows.filter((r) => r.side === "closed"),
     declined: rows.filter((r) => r.side === "declined"),
   };
@@ -471,13 +543,30 @@ export interface HandlerCount {
   total: number;
   /** Their block in «מרצים ← כל הצוות». */
   to: string;
+  /**
+   * v26: the recommendations suggested to them that nobody took yet, their speakers whose «לחזור ב-» passed and those
+   * «תקוע» — each with the list it opens (0 without a week and a clock).
+   */
+  suggested: { count: number; to: string };
+  late: { count: number; to: string };
+  stale: { count: number; to: string };
 }
 
-/** «לפי חניך/ה»: each handler, in the team's order, with their rows in each coarse stage. */
-export function handlerCounts(board: Board): HandlerCount[] {
+/** «לפי חניך/ה»: each handler, in the team's order, with their rows in each coarse stage — and (v26, given the week and a clock) their flags. */
+export function handlerCounts(board: Board, week?: Week, now?: string): HandlerCount[] {
+  const clock = week && now ? { now, staleDays: staleDaysOf(week.edition.settings) } : undefined;
   return board.owners.map((o) => {
-    const counts = coarseCounts(shown(o.rows));
-    return { id: o.id, name: o.name, color: o.color, counts, total: COARSE.reduce((n, c) => n + counts[c.key], 0), to: teamPath({ handler: o.id }) };
+    const rows = shown(o.rows);
+    const counts = coarseCounts(rows);
+    // a speaker once: their rows share one approach
+    const flagged = (f: (r: PipeRow) => boolean) =>
+      clock && week ? new Set(rows.map((r) => pipeRow(week, r, clock)).filter(f).map((r) => r.approach.id)).size : 0;
+    return {
+      id: o.id, name: o.name, color: o.color, counts, total: COARSE.reduce((n, c) => n + counts[c.key], 0), to: teamPath({ handler: o.id }),
+      suggested: { count: week ? openSuggestedTo(week, o.id).length : 0, to: recommendedPath({ to: o.id, open: true }) },
+      late: { count: flagged((r) => r.followUp === "late"), to: teamPath({ handler: o.id, flag: "late" }) },
+      stale: { count: flagged((r) => r.stale != null), to: teamPath({ handler: o.id, flag: "stale" }) },
+    };
   });
 }
 

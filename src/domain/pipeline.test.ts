@@ -3,8 +3,8 @@ import { buildModel } from "../grid/model";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek, pitch } from "../testing/week";
 import { MINE_GROUPS, type MineGroup, type MineRow, teamBoard } from "./mine";
 import {
-  COARSE, coarseCounts, coarseOf, dayCoverage, funnel, handlerCounts, needsAvailability, paymentUnasked, pipeRow, QUEUE, type QueueStep, type Side, stageLabel, stageMatches, STRIP,
-  traineeHome, WAIT_ON, type WaitOn, waitingForMe, weekCoverage,
+  COARSE, coarseCounts, coarseOf, dayCoverage, followUpOf, followUpText, funnel, handlerCounts, needsAvailability, paymentUnasked, pipeRow, QUEUE, type QueueStep, type Side,
+  STALE_DAYS, staleDaysOf, staleFor, staleText, stageLabel, stageMatches, STRIP, traineeHome, WAIT_ON, type WaitOn, waitingForMe, weekCoverage,
 } from "./pipeline";
 import { STAGE_FILTERS } from "./routes";
 import { TRANSPORT_WAIT } from "./stages";
@@ -478,7 +478,7 @@ describe("empty data", () => {
     const w = emptyWeek();
     team(w);
     const board = teamBoard(w);
-    expect(traineeHome(w, rowsOf(w))).toEqual({ rows: [], queue: [], waiting: [], closed: [], declined: [] });
+    expect(traineeHome(w, rowsOf(w))).toEqual({ rows: [], due: [], queue: [], waiting: [], closed: [], declined: [] });
     expect(funnel(board).every((x) => x.count === 0)).toBe(true);
     expect(handlerCounts(board).map((r) => r.total)).toEqual([0, 0, 0]);
     const days = dayCoverage(buildModel(w));
@@ -488,6 +488,76 @@ describe("empty data", () => {
     // no team at all (a week before anyone was added): nothing to list, nothing thrown
     w.team = [];
     expect(handlerCounts(teamBoard(w))).toEqual([]);
-    expect(traineeHome(w, [])).toEqual({ rows: [], queue: [], waiting: [], closed: [], declined: [] });
+    expect(traineeHome(w, [])).toEqual({ rows: [], due: [], queue: [], waiting: [], closed: [], declined: [] });
+  });
+});
+
+describe("v26 — «לחזור ב-», «תקוע», and the handlers' flags", () => {
+  // 10:00 in Israel on 16.12.2026 (UTC+2)
+  const NOW = "2026-12-16T08:00:00.000Z";
+  const ago = (days: number) => new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
+
+  it("followUpOf against Israel's today: today, late, later — none without a date; just after midnight in Israel is already the next day", () => {
+    expect(followUpOf({ follow_up_on: "2026-12-16" }, NOW)).toBe("today");
+    expect(followUpOf({ follow_up_on: "2026-12-15" }, NOW)).toBe("late");
+    expect(followUpOf({ follow_up_on: "2026-12-17" }, NOW)).toBe("later");
+    expect(followUpOf({ follow_up_on: null }, NOW)).toBeNull();
+    expect(followUpOf({ follow_up_on: "2026-12-17" }, "2026-12-16T22:30:00.000Z")).toBe("today"); // 00:30 in Israel
+    expect(followUpText({ follow_up_on: "2026-12-15" }, NOW)).toBe("לחזור ב-15.12 (באיחור)");
+    expect(followUpText({ follow_up_on: "2026-12-16" }, NOW)).toBe("לחזור היום");
+  });
+
+  it("staleFor: whole days since the last touch, from N on (the «הצעה» of 7 while unset); unknown is never stale", () => {
+    expect(staleFor({ touched_at: ago(7) }, NOW, STALE_DAYS)).toBe(7);
+    expect(staleFor({ touched_at: ago(6.9) }, NOW, STALE_DAYS)).toBeNull();
+    expect(staleFor({ touched_at: ago(3) }, NOW, 3)).toBe(3);
+    expect(staleFor({}, NOW, 1)).toBeNull();
+    expect(staleDaysOf({})).toBe(7);
+    expect(staleDaysOf({ stale_days: 10 })).toBe(10);
+    expect(staleText(1)).toBe("תקוע — יום אחד בלי תזוזה");
+  });
+
+  it("the home: «להיום» and «באיחור» at the top of the queue, out of their own steps and of «מחכה לאחרים»; a closed or declined row is never due or stale", () => {
+    const w = emptyWeek();
+    team(w);
+    Object.assign(mine(w, "להתקשר היום", "claimed").a, { follow_up_on: "2026-12-16", touched_at: ago(1) });
+    Object.assign(mine(w, "מחכים באיחור", "approached", { can: true }).a, { follow_up_on: "2026-12-10", touched_at: ago(1) });
+    Object.assign(mine(w, "תקוע", "positive", { can: true }).a, { touched_at: ago(9) });
+    Object.assign(mine(w, "סירב", "declined").a, { follow_up_on: "2026-12-10", touched_at: ago(30) });
+    const l = closed(w, "נסגר", 1, whole);
+    Object.assign(w.approaches.find((a) => a.speaker_id === w.lessonSpeakers.find((x) => x.lesson_id === l.id)!.speaker_id)!, { follow_up_on: "2026-12-01", touched_at: ago(30) });
+    const home = traineeHome(w, rowsOf(w), NOW);
+    expect(home.due.map((d) => [d.key, d.rows.map((r) => r.speaker.name)])).toEqual([
+      ["today", ["להתקשר היום"]],
+      ["late", ["מחכים באיחור"]],
+    ]);
+    expect(home.queue.flatMap((q) => q.rows.map((r) => r.speaker.name))).toEqual(["תקוע"]);
+    expect(home.waiting).toEqual([]);
+    expect(home.rows.filter((r) => r.stale != null).map((r) => [r.speaker.name, r.stale])).toEqual([["תקוע", 9]]);
+    expect(home.rows.find((r) => r.speaker.name === "סירב")).toMatchObject({ followUp: null, stale: null });
+    expect(home.rows.find((r) => r.speaker.name === "נסגר")).toMatchObject({ side: "closed", followUp: null, stale: null });
+  });
+
+  it("per handler: the recommendations suggested to them and not taken, the late and the stale — each a speaker once, each with its list", () => {
+    const w = emptyWeek();
+    team(w);
+    Object.assign(mine(w, "באיחור", "claimed").a, { follow_up_on: "2026-12-01", touched_at: ago(10) });
+    Object.assign(mine(w, "תקוע של ב", "claimed", { owner: 3 }).a, { touched_at: ago(10) });
+    const free = addSpeaker(w, "m", "פנוי");
+    const taken = addSpeaker(w, "m", "נלקח");
+    Object.assign(addApproach(w, taken, "claimed"), { owner_member_id: 3 });
+    w.recommendations = [
+      { id: 1, speaker_id: free.id, priority: "high", note: null, suggested_to: 2, created_by: 1, created_at: NOW },
+      { id: 2, speaker_id: taken.id, priority: "normal", note: null, suggested_to: 2, created_by: 1, created_at: NOW },
+    ];
+    const counts = handlerCounts(teamBoard(w), w, NOW);
+    const of = (id: number) => counts.find((c) => c.id === id)!;
+    expect([of(2).suggested.count, of(2).late.count, of(2).stale.count]).toEqual([1, 1, 1]);
+    expect([of(3).suggested.count, of(3).late.count, of(3).stale.count]).toEqual([0, 0, 1]);
+    expect(of(2).suggested.to).toBe("/speakers?view=recommended&to=2&open=1");
+    expect(of(2).late.to).toBe("/speakers?view=team&flag=late#team-2");
+    expect(of(3).stale.to).toBe("/speakers?view=team&flag=stale#team-3");
+    // without the week and a clock: no flags
+    expect(handlerCounts(teamBoard(w)).map((c) => c.late.count + c.stale.count + c.suggested.count)).toEqual(counts.map(() => 0));
   });
 });

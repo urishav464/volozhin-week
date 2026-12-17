@@ -126,6 +126,9 @@ export const ERRORS: Record<string, string> = {
   // v23: the cohort's staff
   rota_staff_diets_exceed: "המספרים של צוות המכינה לא מסתדרים: «מהם גם וגם» לא יכול להיות יותר מ«צמחוני/טבעוני» או מ«ללא גלוטן», ויחד הם לא יותר מהצוות שמגיע.",
   rota_lodging_exceed: "מי שצריכים לינה לא יכולים להיות יותר מהצוות שמגיע: הגברים, הנשים וגם שניהם יחד.",
+  // v26: the speaker-first week
+  bad_suggested_to: "אפשר להציע מרצה רק לחניך/ה פעיל/ה מצוות התוכן של המחזור.",
+  bad_area_owner: "אחראי/ת על תחום הוא/היא רק מי שבצוות הלוגיסטי של המחזור.",
 };
 
 export function errorMessage(code: string | null | undefined): string {

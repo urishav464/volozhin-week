@@ -5,7 +5,7 @@
 // out as set_call_template. v22: «צוות לוגיסטיקה» — offered to a global admin alone (with a line that says what it is),
 // sent as logistics_staff; an edition's admin neither offers it nor touches such a row.
 import { expect, type Page, test } from "@playwright/test";
-import { demoDayOwners, demoWeek } from "../../src/data/demoWeek";
+import { demoWeek } from "../../src/data/demoWeek";
 import { DEFAULT_CALL_TEMPLATE } from "../../src/domain/callPoints";
 import { EXPECTED_SCHEMA_VERSION } from "../../src/lib/schema";
 import { goSection, noSidewaysScroll } from "./helpers";
@@ -326,10 +326,9 @@ test.describe("mock build", () => {
       { id: 5, display_name: "חבר/ת צוות לדוגמה", gender: null, role: "content" },
     ]);
     sb.answers.set("set_my_profile", null);
-    // the week carries v18's day owners (the trainee demo's): «הבית לפי מרצים» — the tab shows nothing of them
+    // v26: no day owners in the week at all; the tab is as it was
     const week = demoWeek();
     week.edition.id = 7;
-    week.dayOwners = demoDayOwners();
     sb.answers.set("load_week", week);
     await sb.attach(page);
     await signIn(page, "edition.admin@example.org");
@@ -458,5 +457,25 @@ test.describe("mock build", () => {
     await expect.poll(() => sb.rpc.get("set_call_template")?.length).toBe(3);
     expect(sb.rpc.get("set_call_template")![2]).toEqual({ p_edition: 7, p_body: null });
     for (const c of sb.calls.filter((x) => x.path === "/rest/v1/rpc/set_call_template")) expect(c.auth).toBe(`Bearer ${session.access_token}`);
+  });
+  test("v26 «כללים» (תבניות): the grid's two rules and «תקוע»'s days go out as ONE set_grid_rules — empty is the «הצעה»", async ({ page }, info) => {
+    test.skip(info.project.name !== "desktop", "one width is enough for the wire format");
+    const sb = new FakeSupabase({ status: 200, body: admin });
+    sb.answers.set("editions", [edition]);
+    sb.answers.set("team", [{ id: 1, display_name: "מדריך/ה לדוגמה", gender: null, role: "admin" }]);
+    sb.answers.set("set_grid_rules", null);
+    await sb.attach(page);
+    await signIn(page, "admin@example.org");
+    await page.goto(`${mockUrl()}/settings/templates`);
+    const rules = page.locator("[data-rules-panel]");
+    await expect(rules.getByLabel("«תקוע» אחרי כמה ימים בלי תזוזה")).toHaveAttribute("placeholder", "7 (הצעה)");
+    await rules.getByLabel("«תקוע» אחרי כמה ימים בלי תזוזה").fill("10");
+    await rules.getByLabel("הפרש מותר ביום בין מרצות למרצים").fill("2");
+    await rules.getByRole("button", { name: "שמירה" }).click();
+    await expect.poll(() => sb.rpc.get("set_grid_rules")).toEqual([{ p_edition: 7, p_gender_tolerance: 2, p_max_category_per_day: null, p_stale_days: 10 }]);
+    // out of its range: «שמירה» off, the ranges said
+    await rules.getByLabel("«תקוע» אחרי כמה ימים בלי תזוזה").fill("61");
+    await expect(rules.getByRole("button", { name: "שמירה" })).toBeDisabled();
+    await expect(rules).toContainText("ימים 1–60");
   });
 });

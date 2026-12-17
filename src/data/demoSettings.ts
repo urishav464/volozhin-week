@@ -5,7 +5,7 @@
 import type { Category, DutyPhrase, Edition, Room, TeamMember, Week } from "../domain/types";
 import { nameKey } from "../domain/nameKey";
 import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember, cleanTraineeName } from "../settings/validate";
-import { CommandError } from "./commands";
+import { CommandError, type GridRules } from "./commands";
 import { GLOBAL_ONLY_ROLES, isLogisticsRole, type Role } from "./types";
 import type { Engine, PoolShared } from "./engine";
 import type { DemoMilestone } from "./demoOutputs";
@@ -349,8 +349,12 @@ export class DemoSettings implements SettingsPort {
       this.s.authored(id);
     if (used) fail("member_has_history");
     this.s.members = this.s.members.filter((x) => x.id !== id);
-    // day_owners.member_id … on delete cascade (v18): owning a day is no history — the days they owned lose them
-    for (const w of this.weeks()) w.dayOwners = (w.dayOwners ?? []).filter((o) => o.member_id !== id);
+    // v26: logistics_area_owners.member_id … on delete cascade — owning an area is no history, the area loses them;
+    // speaker_recommendations.suggested_to … on delete set null — a recommendation stays, suggested to nobody
+    for (const w of this.weeks()) {
+      w.areaOwners = (w.areaOwners ?? []).filter((o) => o.member_id !== id);
+      for (const r of w.recommendations ?? []) if (r.suggested_to === id) r.suggested_to = null;
+    }
     this.done(null);
   }
 
@@ -558,6 +562,11 @@ export class DemoSettings implements SettingsPort {
 
   async setCallTemplate(editionId: number, body: string | null): Promise<void> {
     this.engineOf(editionId).setCallTemplate(body);
+    this.done(null);
+  }
+
+  async setGridRules(editionId: number, rules: GridRules): Promise<void> {
+    this.engineOf(editionId).setGridRules(rules);
     this.done(null);
   }
 }

@@ -6,12 +6,19 @@
 // speakers in four coarse stages (a table from a tablet up, cards on a phone; a name opens their block). It edits
 // nothing and reads only the loaded Week: no contact, no transport's details, no call of its own. Staff only — a
 // trainee or a logistics member who opens the address is sent home. The logic is src/domain/pipeline.ts.
+// v26: «המלצות שעוד לא נלקחו» (src/domain/recommend.ts — a link to «מרצים ← המלצות»), and per trainee, beside the
+// stages, the recommendations suggested to them and not taken, the speakers whose «לחזור ב-» passed and those «תקוע» —
+// each number a link.
 import { useId, useMemo } from "react";
 import { Link, Navigate } from "react-router";
 import { personaOf } from "../../data/gate";
 import type { Me } from "../../data/types";
 import { teamBoard } from "../../domain/mine";
-import { COARSE, type DayCoverage, dayCoverage, funnel, type FunnelStage, type HandlerCount, handlerCounts, waitingForMe, type WaitingItem, weekCoverage } from "../../domain/pipeline";
+import { COARSE, type DayCoverage, dayCoverage, funnel, type FunnelStage, type HandlerCount, handlerCounts, STALE_DAYS, waitingForMe, type WaitingItem, weekCoverage } from "../../domain/pipeline";
+import { openRecommendations } from "../../domain/recommend";
+import { recommendedPath, speakerPath } from "../../domain/routes";
+import { PRIORITY_LABEL } from "../../data/recommendations";
+import { displayName } from "../../domain/names";
 import { DAY_NAMES } from "../../domain/time";
 import type { Week } from "../../domain/types";
 import { buildModel } from "../../grid/model";
@@ -46,6 +53,8 @@ function Body({ week, actor }: { week: Week; actor: Actor }) {
   const board = useMemo(() => teamBoard(week), [week]);
   const days = useMemo(() => dayCoverage(model), [model]);
   const all = weekCoverage(days);
+  // one clock for the page: «באיחור» and «תקוע» as of the load
+  const now = useMemo(() => (week ? new Date().toISOString() : ""), [week]);
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-20" data-overview>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -53,9 +62,14 @@ function Body({ week, actor }: { week: Week; actor: Actor }) {
         <EditionSelect />
       </div>
       <WaitingForMe items={waitingForMe(week, board, actor)} />
+      <OpenRecommendations week={week} />
       <Funnel stages={funnel(board)} />
       <Days days={days} closed={all.closed} total={all.total} />
-      <Handlers rows={handlerCounts(board)} wide={wide} />
+      <Handlers
+        rows={handlerCounts(board, week, now)}
+        wide={wide}
+        staleNote={week.edition.settings.stale_days != null ? `${week.edition.settings.stale_days} ימים בלי תזוזה` : `${STALE_DAYS} ימים בלי תזוזה (הצעה)`}
+      />
     </div>
   );
 }
@@ -79,6 +93,43 @@ export function WaitingForMe({ items }: { items: readonly WaitingItem[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * v26 «המלצות שעוד לא נלקחו»: how many, the first few by name («בעדיפות» first), each to its speaker; the count to «מרצים ←
+ * המלצות» with only those. None recommended at all: no card.
+ */
+export function OpenRecommendations({ week }: { week: Week }) {
+  const id = useId();
+  if (week.recommendations.length === 0) return null;
+  const open = openRecommendations(week);
+  const FIRST = 5;
+  return (
+    <section aria-labelledby={id} data-overview-recommended data-count={open.length} className={`${CARD} space-y-2`}>
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h3 id={id} className="font-display text-xl font-bold text-navy">
+          המלצות שעוד לא נלקחו
+        </h3>
+        <Link to={recommendedPath({ open: true })} data-rec-open-link className={LINK}>
+          {open.length === 0 ? "כל ההמלצות נלקחו" : open.length === 1 ? "המלצה אחת" : `${open.length} המלצות`}
+          <span aria-hidden className="ms-1">‹</span>
+        </Link>
+      </div>
+      {open.length > 0 && (
+        <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          {open.slice(0, FIRST).map((r) => (
+            <li key={r.rec.id}>
+              <Link to={speakerPath(r.speaker.id)} className={LINK}>
+                {displayName(r.speaker)}
+              </Link>{" "}
+              <span className="text-ink-soft">({PRIORITY_LABEL[r.rec.priority]})</span>
+            </li>
+          ))}
+          {open.length > FIRST && <li className="text-ink-soft">ועוד {open.length - FIRST}</li>}
+        </ul>
+      )}
     </section>
   );
 }
@@ -147,7 +198,24 @@ export function Days({ days, closed, total }: { days: readonly DayCoverage[]; cl
 }
 
 /** «לפי חניך/ה»: a table from a tablet up, cards on a phone — the name opens the handler's block in «מרצים ← כל הצוות». */
-export function Handlers({ rows, wide }: { rows: readonly HandlerCount[]; wide: boolean }) {
+/** v26: the three flags beside the stages — each a number that is its list's link (0: no link). */
+const FLAGS: readonly { key: "suggested" | "late" | "stale"; label: string }[] = [
+  { key: "suggested", label: "הוצעו ולא נלקחו" },
+  { key: "late", label: "«לחזור ב-» באיחור" },
+  { key: "stale", label: "תקועים" },
+];
+
+function FlagCount({ r, k }: { r: HandlerCount; k: (typeof FLAGS)[number]["key"] }) {
+  const f = r[k];
+  if (f.count === 0) return <span className="tabular-nums text-ink-faint">0</span>;
+  return (
+    <Link to={f.to} data-flag-link={k} className={`${LINK} font-bold tabular-nums`}>
+      {f.count}
+    </Link>
+  );
+}
+
+export function Handlers({ rows, wide, staleNote = "כמה ימים בלי תזוזה, לפי הכללים" }: { rows: readonly HandlerCount[]; wide: boolean; staleNote?: string }) {
   const id = useId();
   const name = (r: HandlerCount) => (
     <Link to={r.to} data-handler-link className={`${LINK} gap-2`}>
@@ -162,7 +230,7 @@ export function Handlers({ rows, wide }: { rows: readonly HandlerCount[]; wide: 
         <h3 id={id} className="font-display text-xl font-bold text-navy">
           לפי חניך/ה
         </h3>
-        <p className="text-sm text-ink-soft">כמה מרצים יש לכל אחד/ת בכל שלב. מי שסירבו לא נספרים.</p>
+        <p className="text-sm text-ink-soft">כמה מרצים יש לכל אחד/ת בכל שלב. מי שסירבו לא נספרים. «תקוע»: {staleNote}.</p>
       </div>
       {rows.length === 0 ? (
         <p className="text-ink-soft">עוד אין בצוות מי שמטפל/ת במרצים.</p>
@@ -182,6 +250,11 @@ export function Handlers({ rows, wide }: { rows: readonly HandlerCount[]; wide: 
                 <th scope="col" className={`${TABLE_TH} px-3 py-2`}>
                   סה״כ
                 </th>
+                {FLAGS.map((f) => (
+                  <th key={f.key} scope="col" className={`${TABLE_TH} px-3 py-2`}>
+                    {f.label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -198,6 +271,11 @@ export function Handlers({ rows, wide }: { rows: readonly HandlerCount[]; wide: 
                   <td data-coarse="total" className="px-3 font-bold tabular-nums">
                     {r.total}
                   </td>
+                  {FLAGS.map((f) => (
+                    <td key={f.key} data-flag={f.key} data-count={r[f.key].count} className="px-3">
+                      <FlagCount r={r} k={f.key} />
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>
@@ -214,6 +292,14 @@ export function Handlers({ rows, wide }: { rows: readonly HandlerCount[]; wide: 
                     <dt className="text-ink-soft">{c.label}</dt>
                     <dd data-coarse={c.key} className="font-bold tabular-nums">
                       {r.counts[c.key]}
+                    </dd>
+                  </div>
+                ))}
+                {FLAGS.map((f) => (
+                  <div key={f.key} className="flex justify-between gap-2 py-0.5">
+                    <dt className="text-ink-soft">{f.label}</dt>
+                    <dd data-flag={f.key} data-count={r[f.key].count}>
+                      <FlagCount r={r} k={f.key} />
                     </dd>
                   </div>
                 ))}

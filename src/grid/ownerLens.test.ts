@@ -17,10 +17,6 @@ function fixture() {
     { id: 3, display_name: "חניך/ה ב׳", gender: null, role: "content" },
     { id: 4, display_name: "חניך/ה ג׳", gender: null, role: "content" },
   ];
-  w.dayOwners = [
-    { day: 1, member_id: 2, seen_at: null },
-    { day: 1, member_id: 3, seen_at: null },
-  ];
   const s = addSpeaker(w, "f", "מרצה לדוגמה");
   Object.assign(addApproach(w, s, "positive"), { owner_member_id: 4 });
   const monday = closeWith(w, addLesson(w, 1, 510, 600), s);

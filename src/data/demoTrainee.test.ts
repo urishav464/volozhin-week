@@ -1,6 +1,6 @@
 // `?as=trainee` (the reset, phase 2): the demo acts as a trainee — content, not an admin, in a `real` edition — and the
-// default demo stays the global admin's. «הבית לפי מרצים»: the trainee has a speaker in every part of «המרצים שלי»; the
-// week still carries its day owners (v18), which no screen reads.
+// default demo stays the global admin's. «הבית לפי מרצים»: the trainee has a speaker in every part of «המרצים שלי» —
+// v26: one to call back today, one late, one stale — and two of the staff's recommendations are suggested to them.
 import { describe, expect, it } from "vitest";
 import { CommandError } from "./commands";
 import { DEMO_TRAINEE, DemoPort } from "./demoPort";
@@ -8,7 +8,7 @@ import { buildModel } from "../grid/model";
 import { teamBoard } from "../domain/mine";
 import { myDay } from "../domain/myDay";
 import { traineeHome } from "../domain/pipeline";
-import { demoDayOwners } from "./demoWeek";
+import { recommendedFor } from "../domain/recommend";
 import { personaOf } from "./gate";
 
 const code = async (p: Promise<unknown>) => {
@@ -33,19 +33,21 @@ describe("the trainee's demo", () => {
     expect(new Set(port.members.map((m) => m.email)).size).toBe(port.members.length);
   });
 
-  it("the week is a real edition with its day owners, nobody having looked yet", async () => {
+  it("the week is a real edition; v26: the staff's recommendations for the trainee — suggested to them first, then to nobody, «בעדיפות» first; the taken never", async () => {
     const port = new DemoPort(DEMO_TRAINEE, { trainee: true });
     const week = await port.loadWeek(1);
     expect(week.edition.kind).toBe("real");
-    expect(week.dayOwners).toEqual(demoDayOwners());
-    const byDay = (d: number) => week.dayOwners.filter((o) => o.day === d).map((o) => o.member_id);
-    expect(byDay(0)).toEqual([2, 3]);
-    expect(byDay(1)).toEqual([3, 4]);
-    expect(byDay(3)).toEqual([2, 4]);
-    expect(byDay(2)).toEqual([]);
-    expect(week.dayOwners.every((o) => o.seen_at === null)).toBe(true);
-    // every owner is on the team and handles speakers
-    for (const o of week.dayOwners) expect(week.team.find((t) => t.id === o.member_id)?.role).toBe("content");
+    expect(Object.keys(week)).not.toContain("dayOwners");
+    expect(recommendedFor(week, 2).map((r) => [r.speaker.name, r.rec.priority, r.rec.suggested_to])).toEqual([
+      ["מרצה 33", "high", 2],
+      ["מרצה 41", "normal", 2],
+      ["מרצה 14", "high", null],
+      ["מרצה 22", "normal", null],
+    ]);
+    // «מרצה 30» is suggested to the trainee but «חניך/ה ב׳» took them; «מרצה 38» is another trainee's to see
+    expect(recommendedFor(week, 3).map((r) => r.speaker.name)).toEqual(["מרצה 38", "מרצה 14", "מרצה 22"]);
+    // the home writes nothing: a trainee may not write a recommendation
+    expect(await code(port.recommendations.set(1, 33, { priority: "normal", note: null, suggested_to: null }, week.team))).toBe("forbidden");
   });
 
   it("«המרצים שלי» has something in every part: each step of the queue, each party we wait for, closed, declined", async () => {
@@ -54,9 +56,10 @@ describe("the trainee's demo", () => {
     const rows = teamBoard(week).owners.find((o) => o.id === 2)!.rows;
     const home = traineeHome(week, rows);
     const names = (list: { speaker: { name: string } }[]) => list.map((r) => r.speaker.name);
+    // v26: «לחזור ב-» today and yesterday — at the top of the queue, out of their own steps (to call, to try again)
+    expect(Object.fromEntries(home.due.map((d) => [d.key, names(d.rows)]))).toEqual({ today: ["מרצה 45"], late: ["מרצה 37"] });
+    expect(home.rows.filter((r) => r.stale != null).map((r) => [r.speaker.name, r.stale])).toEqual([["מרצה 49", 10]]);
     expect(Object.fromEntries(home.queue.map((q) => [q.step, names(q.rows)]))).toEqual({
-      call: ["מרצה 37"],
-      retry: ["מרצה 45"],
       availability: ["מרצה 13"], // we talked, and nobody wrote a word of availability
       schedule: ["מרצה 49"],
       pay_refused: ["מרצה 25"],
@@ -88,21 +91,10 @@ describe("the trainee's demo", () => {
       [41, false],
     ]);
   });
-
-  it("marks only its own days seen, and may not set owners (an admin's)", async () => {
-    const port = new DemoPort(DEMO_TRAINEE, { trainee: true });
-    const cmds = port.commands(1);
-    await cmds.markDaySeen(0);
-    const week = await port.loadWeek(1);
-    expect(week.dayOwners.find((o) => o.day === 0 && o.member_id === 2)?.seen_at).not.toBeNull();
-    expect(week.dayOwners.find((o) => o.day === 0 && o.member_id === 3)?.seen_at).toBeNull();
-    expect(await code(cmds.markDaySeen(1))).toBe("forbidden");
-    expect(await code(cmds.setDayOwners(2, [2]))).toBe("forbidden");
-  });
 });
 
 describe("the default demo", () => {
-  it("is unchanged: the global admin, a demo edition, no day owners", async () => {
+  it("is unchanged: the global admin, a demo edition — and (v26) the staff's recommendations, every demo's", async () => {
     const port = new DemoPort();
     const w = await port.whoami();
     if (w.status !== "ok") throw new Error(w.status);
@@ -111,16 +103,18 @@ describe("the default demo", () => {
     expect(personaOf(w, 1)).toBe("staff");
     const week = await port.loadWeek(1);
     expect(week.edition.kind).toBe("demo");
-    expect(week.dayOwners).toEqual([]);
+    expect(week.recommendations.map((r) => r.speaker_id)).toEqual([33, 41, 14, 22, 38, 30, 24]);
+    expect(week.areaOwners).toEqual([]);
     expect(port.members.find((m) => m.id === 2)?.email).toBe("team.a@example.org");
   });
 
-  it("an admin sets a day's owners there", async () => {
+  it("v26: the instructor recommends and clears there; the cleaner refuses as the guard does", async () => {
     const port = new DemoPort();
-    await port.commands(1).setDayOwners(2, [3, 2]);
-    expect((await port.loadWeek(1)).dayOwners).toEqual([
-      { day: 2, member_id: 2, seen_at: null },
-      { day: 2, member_id: 3, seen_at: null },
-    ]);
+    const team = (await port.loadWeek(1)).team;
+    await port.recommendations.set(1, 15, { priority: "high", note: "  נושא   לדוגמה ", suggested_to: 2 }, team);
+    expect((await port.loadWeek(1)).recommendations.find((r) => r.speaker_id === 15)).toMatchObject({ priority: "high", note: "נושא לדוגמה", suggested_to: 2, created_by: 1 });
+    expect(await code(port.recommendations.set(1, 15, { priority: "normal", note: null, suggested_to: 5 }, team))).toBe("bad_suggested_to");
+    await port.recommendations.clear(1, 15);
+    expect((await port.loadWeek(1)).recommendations.some((r) => r.speaker_id === 15)).toBe(false);
   });
 });

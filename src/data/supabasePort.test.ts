@@ -106,12 +106,15 @@ describe("SupabasePort, without a connection", () => {
     expect(await failure(port([[401, { code: "PGRST301", message: "JWT expired" }]], session(3600)).p.editions())).toBe("PortError:PGRST301");
   });
 
-  it("a Week from a database that is a version behind lacks the newer lists: each reads as none — v18's day owners among them", async () => {
+  it("a Week from a database that is a version behind lacks the newer lists: each reads as none — v26's among them; a v25 database's day owners are dropped", async () => {
     const old = await port([[200, { edition: { id: 1 }, lessons: [] }]], session(3600)).p.loadWeek(1);
-    expect(old).toMatchObject({ roster: [], escortTicks: [], sourceFiles: [], memorialPlans: [], fallen: [], slotAvailability: [], dayOwners: [] });
-    const owners = [{ day: 1, member_id: 4, seen_at: null }, { day: 1, member_id: 6, seen_at: "2026-11-18T10:00:00.000Z" }];
-    const { p, sent } = port([[200, { edition: { id: 1 }, lessons: [], dayOwners: owners }]], session(3600));
-    expect((await p.loadWeek(1)).dayOwners).toEqual(owners);
+    expect(old).toMatchObject({ roster: [], escortTicks: [], sourceFiles: [], memorialPlans: [], fallen: [], slotAvailability: [], recommendations: [], areaOwners: [] });
+    const owners = [{ day: 1, member_id: 4, seen_at: null }];
+    const recs = [{ id: 1, speaker_id: 3, priority: "high", note: null, suggested_to: null, created_by: 1, created_at: "2026-11-18T10:00:00.000Z" }];
+    const { p, sent } = port([[200, { edition: { id: 1 }, lessons: [], dayOwners: owners, recommendations: recs }]], session(3600));
+    const w = await p.loadWeek(1);
+    expect(w.recommendations).toEqual(recs);
+    expect(Object.keys(w)).not.toContain("dayOwners");
     expect(sent).toContain("POST /rest/v1/rpc/load_week");
   });
 

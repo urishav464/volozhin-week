@@ -16,10 +16,6 @@ describe("where a speaker can be placed (placementFor)", () => {
   it("nothing said: every open slot of the week, neutral, by day — whoever owns a day (v18's owners are not read)", () => {
     const w = emptyWeek();
     const s = addSpeaker(w, "f");
-    w.dayOwners = [
-      { day: 0, member_id: 3, seen_at: null },
-      { day: 2, member_id: ME, seen_at: null },
-    ];
     const days = placementFor(buildModel(w), s.id);
     expect(days.map((d) => d.day)).toEqual([0, 1, 2, 3, 4]);
     expect(Object.keys(days[2]).sort()).toEqual(["day", "options"]);

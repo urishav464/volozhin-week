@@ -8,10 +8,11 @@ import { type DemoPool, DemoSpeakers } from "./demoSpeakers";
 import { DemoRota, seedDemoRota } from "./demoRota";
 import { DemoKk, type DemoLinkStore, DemoLinks, DemoPublic, demoToken, seedDemoLinks } from "./demoLinks";
 import {
-  DEMO_FALLEN, demoContacts, demoDayOwners, demoLogisticsStart, demoTraineeAvailability, demoFallenContacts, seedDemoTrainee, demoHistory, demoLog, demoPastReviews, demoReviews, demoTransport,
+  DEMO_FALLEN, demoContacts, demoLogisticsStart, seedDemoFollowUps, seedDemoLogisticsHome, demoTraineeAvailability, demoFallenContacts, seedDemoTrainee, demoHistory, demoLog, demoPastReviews, demoReviews, demoTransport,
   demoWeek, seedDemoGuests, seedDemoLogistics, seedDemoPresentations, seedDemoSources,
 } from "./demoWeek";
 import { DemoReviews } from "./demoReviews";
+import { DemoLogisticsHome, DemoRecommendations, type DemoV26Store } from "./demoRecommendations";
 import type { SpeakerReview } from "./reviews";
 import { DemoMemorial } from "./demoMemorial";
 import { DemoImports, type DemoImportStore } from "./demoImports";
@@ -46,10 +47,10 @@ export const DEMO_STAFF_MEMBER = { id: DEMO_LOGISTICS_STAFF.memberId, display_na
 export interface DemoOptions {
   /**
    * The demo user is the trainee DEMO_TRAINEE names (demo@example.org is member 2; member 1, the instructor, gets
-   * team.a@example.org); the week has day owners (demoDayOwners — the trainee owns two days, each with a partner) and a
-   * few more speakers' availability on them (demoTraineeAvailability), and a speaker of the trainee's in every part of
-   * «המרצים שלי» (seedDemoTrainee); and the edition is `real`, so the trainee meets
-   * production's rules (contacts, transport details).
+   * team.a@example.org); the week has a few more speakers' availability (demoTraineeAvailability), and a speaker of the
+   * trainee's in every part of «המרצים שלי» (seedDemoTrainee — v26: one to call back today, one late, one stale); the
+   * staff's recommendations are every demo's (two suggested to the trainee); and the edition is `real`, so the trainee
+   * meets production's rules (contacts, transport details).
    */
   trainee?: boolean;
   /**
@@ -76,7 +77,7 @@ export interface DemoOptions {
 // speakers, contacts and log), the categories and the team are shared, as in
 // the database. The demo user is the global admin (member 1) — or, with `trainee` (`?as=trainee`), «חניך/ה א׳» (member 2);
 // with `logistics` (`?as=logistics`), «לוגיסטיקה (הדגמה)» (member 5).
-export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeStore, DemoLinkStore, DemoSourceStore, DemoImportStore {
+export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeStore, DemoLinkStore, DemoSourceStore, DemoImportStore, DemoV26Store {
   readonly mode = "demo" as const;
   readonly myEmail = DEMO_EMAIL;
   readonly engines = new Map<number, Engine>();
@@ -100,6 +101,11 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
   readonly imports: DemoImports;
   /** «איך עבר» (v12), on the engine; across the years with the synthetic past edition. */
   readonly reviews: DemoReviews;
+  /** v26: the staff's recommendations and the logistics home's owners (in each Week) and visits (`visits`, never in a Week). */
+  readonly recommendations: DemoRecommendations;
+  readonly logisticsHome: DemoLogisticsHome;
+  /** logistics_visits, by `${edition}:${member}`. */
+  visits: Record<string, string> = {};
   readonly blobs = new Map<string, Blob>();
   readonly samples = new Map<string, Sample>();
   readonly shared: PoolShared;
@@ -121,12 +127,14 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     opts: DemoOptions = {},
   ) {
     const week = demoWeek();
+    const nowIso = (opts.now ?? (() => new Date().toISOString()))();
     if (opts.trainee || opts.logistics) week.edition.kind = "real";
-    if (opts.logistics) week.edition.start_date = demoLogisticsStart((opts.now ?? (() => new Date().toISOString()))());
+    if (opts.logistics) week.edition.start_date = demoLogisticsStart(nowIso);
+    // v26, every demo: when each approach was touched, and two «לחזור ב-» dates (seedDemoFollowUps)
+    seedDemoFollowUps(week, nowIso);
     if (opts.trainee) {
-      week.dayOwners = demoDayOwners();
       week.slotAvailability.push(...demoTraineeAvailability(Math.max(0, ...week.slotAvailability.map((v) => v.id)) + 1));
-      seedDemoTrainee(week);
+      seedDemoTrainee(week, DEMO_TRAINEE.memberId, nowIso);
     }
     if (opts.logisticsStaff) week.team.push({ ...DEMO_STAFF_MEMBER });
     // whose address the demo signs in with: the instructor's (member 1), the trainee's (DEMO_TRAINEE), logistics' (DEMO_LOGISTICS)
@@ -166,6 +174,8 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     this.memorial = new DemoMemorial(this);
     this.imports = new DemoImports(this);
     this.reviews = new DemoReviews(this);
+    this.recommendations = new DemoRecommendations(this);
+    this.logisticsHome = new DemoLogisticsHome(this, actor);
     // seeded as the demo's instructor (member 1), whoever the demo user is
     this.seeding = true;
     seedDemoLinks(this.newEngine(this.engine(week.edition.id).week, { memberId: 1, role: "admin", global: true }));
@@ -179,6 +189,8 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     seedDemoGuests(this.shared, this.engine(week.edition.id).week);
     // `?as=logistics`: the transport board's pickup times and two more staff shifts, after the rota's own
     if (opts.logistics) seedDemoLogistics(this.shared, this.engine(week.edition.id).week, logistics);
+    // v26, `?as=logistics`: an owner for two areas, and what was asked since the demo user's last visit (seedDemoLogisticsHome)
+    if (opts.logistics) this.visits = seedDemoLogisticsHome(this.engine(week.edition.id).week, me, nowIso);
   }
 
   private newEngine(week: Week, actor: Actor = this.actor): Engine {
@@ -211,7 +223,8 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
       sourceFiles: [],
       memorialPlans: [],
       fallen: [],
-      dayOwners: [], // start_edition copies no owners
+      recommendations: [], // v26: start_edition carries no recommendation
+      areaOwners: [], // nor an area's owner
     };
     this.engines.set(edition.id, this.newEngine(week));
     this.syncTeams();
@@ -386,9 +399,6 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
       deleteMemorialPlan: (planId) => run(() => e.deleteMemorialPlan(planId)),
       setMemorialPolicy: (policy) => run(() => e.setMemorialPolicy(policy)),
       setGridRules: (rules) => run(() => e.setGridRules(rules)),
-      // v18
-      setDayOwners: (day, memberIds) => run(() => e.setDayOwners(day, memberIds)),
-      markDaySeen: (day) => run(() => e.markDaySeen(day)),
     };
   }
 
