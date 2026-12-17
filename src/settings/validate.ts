@@ -57,7 +57,7 @@ export function cleanEditionPatch(p: EditionPatch): EditionPatch {
   }
   if ("first_day_from" in p) {
     const t = p.first_day_from ?? null;
-    if (t != null && !(Number.isInteger(t) && t >= 390 && t <= 1435)) fail("bad_time");
+    if (t != null && !(Number.isInteger(t) && t >= 375 && t <= 1435)) fail("bad_time");
     out.first_day_from = t;
   }
   return out;

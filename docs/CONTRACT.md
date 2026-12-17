@@ -7,7 +7,7 @@ exactly like production). `tests/parity/` runs the same scenarios against both a
 resulting state and error codes.
 
 Types are those of `src/domain/types.ts`. Times are minutes since the day column's midnight,
-390–1830 (`src/domain/time.ts`); a range is half-open `[start, end)`.
+375–1830 — the grid's day opens at 06:15 since v27 (`src/domain/time.ts`; the staff's clock, the rota's tables, stays 390–1830); a range is half-open `[start, end)`.
 
 ## Actors and permission
 
@@ -35,7 +35,7 @@ admin sent the speaker back to the pool) is no one's: only an admin passes "owne
 | room | two non-cancelled lessons of an edition never share a room at overlapping times — drafts included | `room_taken` |
 | speaker | a speaker is never in two **closed** lessons at overlapping times (lead or co) | `speaker_busy` |
 | pitch | `pitches` unique on `(lesson_id, approach_id)` | (revive, never duplicate) |
-| bounds | `390 ≤ start < end ≤ 1830`, both multiples of 5, `day` 0–4 | `bad_shape` |
+| bounds | `375 ≤ start < end ≤ 1830` (v27; 390 before), both multiples of 5, `day` 0–4 | `bad_shape` |
 | closing | a closed `lesson`-kind lesson has ≥1 speaker, each `vetted='approved'` with known gender | `not_vetted` / `gender_unknown` |
 | version | every update of a lesson/approach that carries a `version` must match it; a successful update increments it | `stale` |
 
@@ -1441,7 +1441,7 @@ speakers (as above), then:
   made a moment ago by another import → `stale`).
 - **An archive edition with this label:** **all its lessons are deleted** (their speakers with them) and replaced
   by these; its `start_date` set to the one given (null included); its speakers stay in the pool.
-- Each lesson, checked in this order (`cleanLessonRow`): an object; `day` 0–4, `390 ≤ start_min < end_min ≤ 1830`,
+- Each lesson, checked in this order (`cleanLessonRow`): an object; `day` 0–4, `375 ≤ start_min < end_min ≤ 1830`,
   multiples of 5 → else `bad_shape`; **within the archive edition's own week** — on Thursday (`day` 4) `end_min ≤`
   its `last_day_until` (1140: last year's week ended at 19:00), on Sunday (`day` 0) `start_min ≥` its
   `first_day_from` when that is known → else `bad_shape` (the server holds the rule, not only the browser's preview);

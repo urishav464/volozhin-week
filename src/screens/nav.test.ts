@@ -67,6 +67,15 @@ describe("navFor (the reset, phases 2–3)", () => {
     for (const m of [trainee, logistics]) expect(paths(m)).not.toContain("/overview");
   });
 
+  it("v27: «זמני זיכרון» only where the edition's grid has a memorial row (תשפ״ז has none); the week unknown keeps it", () => {
+    const w = emptyWeek();
+    expect(paths(editionAdmin, 1, w)).toContain("/memorial");
+    w.rows = w.rows.filter((r) => r.kind !== "memorial");
+    expect(paths(editionAdmin, 1, w)).not.toContain("/memorial");
+    expect(paths(globalAdmin, 1, w)).not.toContain("/memorial");
+    expect(paths(editionAdmin, 1, null)).toContain("/memorial");
+  });
+
   it("an edition's admin: the same staff sections; logistics: no «ימים», «מרצים» or «הגדרות», but «אישורים»", () => {
     expect(paths(editionAdmin)).toEqual(["/overview", "/", "/speakers", "/approvals", "/day", "/logistics", "/tracking", "/memorial", "/kk", "/knowledge", "/settings", "/help"]);
     expect(paths(logistics)).toEqual(["/logistics", "/logistics/speakers/requests", "/week", "/tracking", "/knowledge", "/help"]);

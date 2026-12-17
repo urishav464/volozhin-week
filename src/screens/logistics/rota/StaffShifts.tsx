@@ -16,7 +16,7 @@ import { type FormEvent, Fragment, type ReactNode, useId, useMemo, useState } fr
 import { Link } from "react-router";
 import type { NewStaffShift, RotaStaffShift } from "../../../data/rota";
 import { ROTA_DAYS } from "../../../domain/rota";
-import { DAY_END, DAY_NAMES, DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, parseClock } from "../../../domain/time";
+import { DAY_END, DAY_NAMES, STAFF_DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, parseClock } from "../../../domain/time";
 import { transportLegs } from "../../../exports/logistics";
 import { cohortsInOrder, staffWho } from "../../../exports/rota";
 import { dayRowIndexes, legText, OUTSIDE_ROWS, type PlacedLeg, placeLegs, rowEndsFrom, rowNight, staffSchedule, type StaffSchedule } from "../../../exports/staffSchedule";
@@ -39,10 +39,15 @@ type Panel = { kind: "new"; day: Day; row: number } | { kind: "edit" | "delete";
 const COLS = "8rem repeat(5, minmax(0, 1fr))";
 const HATCH = "bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(35_67_119/0.07)_6px_8px)]";
 
-/** A typed time as the day's minutes: «06:30» as an end is the next morning's (1830). */
+/**
+ * A typed time as the staff clock's minutes (06:30 → 06:30, STAFF_DAY_START — v27 moved the grid's opening only):
+ * before 06:30 the night after the day; «06:30» as an end is the next morning's (1830).
+ */
 function minutes(s: string, end: boolean): number | null {
   const v = parseClock(s);
-  return v != null && end && v === DAY_START ? DAY_END : v;
+  if (v == null) return null;
+  const t = v % 1440;
+  return t < STAFF_DAY_START || (end && t === STAFF_DAY_START) ? t + 1440 : t;
 }
 
 /** «‎02:00 (ליל ראשון–שני)», «‎06:30 (הבוקר שאחרי)» — an end in the extension's list. */

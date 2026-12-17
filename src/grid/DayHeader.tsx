@@ -3,6 +3,7 @@
 // day's closed women and men are further apart than the tolerance.
 // The reset, phase 2: its one line («חסרה מרצה») is the only place the day says what its CLOSED lessons are short
 // of — no free cell is tinted for it. «הבית לפי מרצים»: a day has no owners on screen — no «היום שלי», no pair's line.
+import { dayTopic } from "../domain/dayTopics";
 import { DAY_NAMES, type Day, dateOf, hebrewDate, shortDate } from "../domain/time";
 import type { Gender } from "../domain/types";
 import { DEFAULT_GENDER_TOLERANCE, unbalanced } from "../rules/balance";
@@ -36,10 +37,11 @@ export function DayHeader({
   const needTone = b.unreachable ? "text-bad" : b.need === "f" ? "text-pink-700" : b.need === "m" ? "text-sky-700" : "text-ok";
   const off = unbalanced(b.closed, model.week.edition.settings.gender_tolerance ?? DEFAULT_GENDER_TOLERANCE);
   const Tag = onOpen ? "button" : "div";
+  const topic = dayTopic(model.week.edition.settings, dm.day as Day);
 
   return (
     <Tag
-      {...(onOpen ? { type: "button" as const, onClick: onOpen, "aria-label": `יום ${DAY_NAMES[dm.day as Day]}: ${off ? "לא מאוזן, " : ""}${needText(b.need, b.deficit)} — פרטי היום` } : {})}
+      {...(onOpen ? { type: "button" as const, onClick: onOpen, "aria-label": `יום ${DAY_NAMES[dm.day as Day]}${topic ? `, נושא הבוקר ${topic}` : ""}: ${off ? "לא מאוזן, " : ""}${needText(b.need, b.deficit)} — פרטי היום` } : {})}
       className={`block w-full rounded-xl border bg-card px-2.5 py-1.5 text-start shadow-sm ${onOpen ? "cursor-pointer transition-shadow hover:shadow-md" : ""} ${off ? "border-bad/60" : `border-line ${onOpen ? "hover:border-navy/30" : ""}`}`}
       data-day-header={dm.day}
     >
@@ -52,6 +54,11 @@ export function DayHeader({
           </span>
         )}
       </span>
+      {topic && (
+        <span className="block truncate text-[11px] font-semibold text-navy/80" data-day-topic>
+          נושא הבוקר: {topic}
+        </span>
+      )}
       {/* the closed women and men in the cells' own pink and sky */}
       <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-ink-soft tabular-nums" aria-label="איזון מגדרי">
         <span className="shrink-0 rounded-full bg-need-f px-1.5 text-pink-900">נ {n(b.closed.f)}</span>

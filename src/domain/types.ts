@@ -306,11 +306,13 @@ export interface EditionSettings {
   rota_shifts?: RotaShiftsSetting;
   /** v19: logistics (or an admin) marked the reader sent to print — when (ISO UTC) and by whom (members.id); absent = not sent. */
   reader_sent?: { at: string; by: number | null };
+  /** v27: each morning's topic by day ("1"–"4"; Sunday none) — schema.sql's v27 step writes it for תשפ"ז; no screen edits it (src/domain/dayTopics.ts). */
+  day_topics?: Partial<Record<"0" | "1" | "2" | "3" | "4", string>>;
   /** v26: «תקוע» after this many days with nothing done (1–60, set_grid_rules); absent = 7, «הצעה» (STALE_DAYS, src/domain/pipeline.ts). */
   stale_days?: number;
 }
 
-/** settings.rota_shifts: cuts [morning→afternoon, afternoon→night] in the day's minutes (390 < a < b < 1830, ×5), three names. */
+/** settings.rota_shifts: cuts [morning→afternoon, afternoon→night] in the day's minutes (390 < a < b < 1830, ×5 — the staff clock, STAFF_DAY_START), three names. */
 export interface RotaShiftsSetting {
   cuts: [number, number];
   labels: [string, string, string];

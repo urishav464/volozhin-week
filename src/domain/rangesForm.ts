@@ -10,7 +10,7 @@
 import { activeLessonRows, type AvailabilityRange, rangesToSlots, type SlotKind, slotKey } from "./availability";
 import { LIMITS } from "../data/speakerRules";
 import { rotaShiftsOf } from "./rota";
-import { DAY_END, DAY_START, DAYS, type Day, fmt } from "./time";
+import { DAY_END, DAYS, type Day, fmt, onDayClock, STAFF_DAY_START } from "./time";
 import type { Edition, GridRow, SlotAvailability } from "./types";
 
 export type DayMode = "unknown" | "all" | "hours" | "cannot";
@@ -45,8 +45,8 @@ export function daySpan(rows: Rows, edition: Edition, day: Day): { start: number
 const clockOf = (min: number): string => fmt(min);
 
 /**
- * "HH:MM" as the grid's minutes: before 06:30 is the night after the day (+1440); "06:30" as an END is the next
- * morning's (1830) — as a start it is the day's opening (390). null for anything that is not a time.
+ * "HH:MM" as the grid's minutes: before 06:15 is the night after the day (+1440); as an END, up to "06:30" is the
+ * next morning's (onDayClock: "06:30" → 1830) — as a start "06:30" is the day's (390). null for anything that is not a time.
  */
 export function gridMinute(hhmm: string, end: boolean): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
@@ -55,9 +55,7 @@ export function gridMinute(hhmm: string, end: boolean): number | null {
   const mm = Number(m[2]);
   if (h > 23 || mm > 59) return null;
   const v = h * 60 + mm;
-  if (v < DAY_START) return v + 1440;
-  if (v === DAY_START && end) return DAY_END;
-  return v;
+  return onDayClock(v, end);
 }
 
 /** What the slots say of each day in play, as the editor starts it. */
@@ -110,7 +108,7 @@ export function touchedDays(initial: RangesForm, current: RangesForm): Day[] {
 
 /**
  * A day's «רק בשעות…» pairs as minutes, clamped to the day and merged where they touch; or what is wrong with them. A
- * start before 06:30 with a morning end («06:00–10:00», «from six») is that morning, before the day opens — clamped to
+ * start before 06:15 with a morning end («06:00–10:00», «from six») is that morning, before the day opens — clamped to
  * its start, not read as the night after.
  */
 export function pairRanges(pairs: readonly TimePair[], span: { start: number; end: number }): { can: { start: number; end: number }[] } | { problem: string } {
@@ -210,7 +208,7 @@ export function previewOf(rows: Rows, edition: Edition, days: readonly Day[], ra
  */
 export function shiftPresets(edition: Pick<Edition, "settings">, span: { start: number; end: number }): { label: string; from: string; to: string }[] {
   const s = rotaShiftsOf(edition);
-  const edges = [DAY_START, s.cuts[0], s.cuts[1], DAY_END];
+  const edges = [STAFF_DAY_START, s.cuts[0], s.cuts[1], DAY_END];
   const out: { label: string; from: string; to: string }[] = [];
   for (let i = 0; i < 3; i++) {
     const start = Math.max(edges[i], span.start);

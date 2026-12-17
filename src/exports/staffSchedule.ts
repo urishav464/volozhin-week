@@ -14,7 +14,7 @@
 // counts from 00:00 of the LESSON's day (0–1830). So a pickup before 06:30 is the previous day's night on the staff's
 // clock (`onStaffClock`: minute + 1440 the day before) — and on Sunday, with no day before it in the week, Sunday's.
 import type { RotaData, RotaStaffShift } from "../data/rota";
-import { DAY_END, DAY_NAMES, DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, overlaps } from "../domain/time";
+import { DAY_END, DAY_NAMES, STAFF_DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, overlaps } from "../domain/time";
 import type { Edition, GridRow, Week } from "../domain/types";
 import { rowActive } from "../grid/layout";
 import { SHEET, staffInOrder, staffWho } from "./rota";
@@ -119,7 +119,7 @@ export const OUTSIDE_ROWS = "מחוץ לשורות הלו״ז";
 
 /** A minute of a lesson's day (pickup_min's clock, 0–1830) on the staff's clock: before 06:30 it is the night of the day before; Sunday's stays Sunday's (null). */
 export function onStaffClock(day: Day, min: number): { day: Day; min: number } | null {
-  if (min >= DAY_START) return { day, min: Math.min(min, DAY_END) };
+  if (min >= STAFF_DAY_START) return { day, min: Math.min(min, DAY_END) };
   if (day === 0) return null;
   return { day: (day - 1) as Day, min: min + 1440 };
 }

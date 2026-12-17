@@ -7,12 +7,12 @@
 // after?). A day is a whole word: «שנייה», «שניים», «שלישית», «חמישים» and «השני» (an ordinal) name none. A
 // lesson's end, when only its start is written, is the end of the grid's lesson row starting then.
 import { TEMPLATE_2026 } from "../domain/template2026";
-import { type Day, DAY_END, DAY_START } from "../domain/time";
+import { type Day, DAY_END, DAY_START, onDayClock } from "../domain/time";
 import { cleanCell } from "./table";
 
 export interface When {
   day: Day;
-  /** Minutes on the grid's day, 390–1830. */
+  /** Minutes on the grid's day, 375–1830. */
   start: number;
   /** null: only a start was written. */
   end: number | null;
@@ -60,11 +60,11 @@ function dayOf(t: string): { day: Day; matches: string[] } | "not_in_week" | "tw
 
 const TIME = /(?<![0-9])([0-9]{1,2})[:.]([0-9]{2})(?![0-9])/g;
 
-/** A clock time as minutes on the grid's day: before 06:30 (or, for an end, at it) is the night after the day named. */
+/** A clock time as minutes on the grid's day: before 06:15 (or, for an end, up to 06:30) is the night after the day named. */
 function onGrid(h: number, m: number, asEnd: boolean): number | null {
   if (m > 59 || h > 30) return null;
   const t = h * 60 + m;
-  return t < DAY_START || (asEnd && t === DAY_START) ? t + 1440 : t;
+  return t >= 1440 ? t : onDayClock(t, asEnd);
 }
 
 /** A «שיעור ב» cell read, or why not. */

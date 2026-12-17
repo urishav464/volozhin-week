@@ -16,9 +16,11 @@ describe("todayColumn", () => {
     expect(todayColumn(start, "2027-02-14T08:00:00Z")).toBe(0);
     expect(todayColumn(start, "2027-02-18T15:00:00Z")).toBe(4);
   });
-  it("the small hours (before 06:30 in Israel) are still the day before's column, as the grid draws them", () => {
+  it("the small hours (before 06:15 in Israel) are still the day before's column, as the grid draws them", () => {
     expect(todayColumn(start, "2027-02-16T03:00:00Z")).toBe(1); // 05:00 Tuesday → Monday's night
     expect(todayColumn(start, "2027-02-16T04:45:00Z")).toBe(2); // 06:45 Tuesday
+    expect(todayColumn(start, "2027-02-16T04:14:00Z")).toBe(1); // 06:14 Tuesday → still Monday's night
+    expect(todayColumn(start, "2027-02-16T04:15:00Z")).toBe(2); // 06:15 Tuesday (v27: the day opens at 06:15)
     expect(todayColumn(start, "2027-02-19T02:00:00Z")).toBe(4); // Thursday's night
   });
   it("before the week, after it, or while its date is TBD: none", () => {

@@ -141,8 +141,8 @@ describe("the week's line (daysToWeek, Israel's calendar days)", () => {
     expect(line("2027-02-14", "2027-02-19T08:00:00Z")).toBe("השבוע הסתיים"); // Friday
     // the review (M1): Thursday's night after midnight is still Thursday's (todayColumn) — the home shows Thursday as today
     expect(line("2027-02-14", "2027-02-18T23:00:00Z")).toBe("השבוע כבר התחיל"); // Friday 01:00 in Israel
-    expect(line("2027-02-14", "2027-02-19T04:29:00Z")).toBe("השבוע כבר התחיל"); // Friday 06:29
-    expect(line("2027-02-14", "2027-02-19T04:30:00Z")).toBe("השבוע הסתיים"); // Friday 06:30: over
+    expect(line("2027-02-14", "2027-02-19T04:14:00Z")).toBe("השבוע כבר התחיל"); // Friday 06:14 (v27: the grid's day opens at 06:15)
+    expect(line("2027-02-14", "2027-02-19T04:15:00Z")).toBe("השבוע הסתיים"); // Friday 06:15: over
   });
 });
 
