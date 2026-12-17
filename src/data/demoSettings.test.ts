@@ -56,6 +56,31 @@ describe("demo settings", () => {
     expect([w.recommendations, w.areaOwners]).toEqual([[], []]);
   });
 
+  it("v26: a member deactivated after being named stays on the row — the row still edits (kept as it is), «לכל מי שרוצה» / «אין» clears it, naming them anew is refused", async () => {
+    const port = new DemoPort();
+    const s = port.settings;
+    const owner = await s.addMember({ email: "owner.later@example.org", display_name: "אחראי/ת", gender: null, role: "logistics", edition_id: 1 });
+    const trainee = await s.addMember({ email: "trainee.later@example.org", display_name: "חניך/ה", gender: null, role: "content", edition_id: 1 });
+    let team = (await port.loadWeek(1)).team;
+    await port.logisticsHome.setAreaOwner(1, "prints", owner.id, team);
+    await port.recommendations.set(1, 14, { priority: "high", note: null, suggested_to: trainee.id }, team);
+    await s.updateMember(owner.id, { active: false });
+    await s.updateMember(trainee.id, { active: false });
+    team = (await port.loadWeek(1)).team;
+    // kept as it is: the note changes, «מוצע ל-» stays
+    await port.recommendations.set(1, 14, { priority: "normal", note: "עודכן", suggested_to: trainee.id }, team, trainee.id);
+    expect((await port.loadWeek(1)).recommendations.find((r) => r.speaker_id === 14)).toMatchObject({ priority: "normal", note: "עודכן", suggested_to: trainee.id });
+    // a new row naming them: refused
+    expect(await code(port.recommendations.set(1, 22, { priority: "high", note: null, suggested_to: trainee.id }, team))).toBe("bad_suggested_to");
+    // cleared
+    await port.recommendations.set(1, 14, { priority: "normal", note: "עודכן", suggested_to: null }, team, trainee.id);
+    expect((await port.loadWeek(1)).recommendations.find((r) => r.speaker_id === 14)?.suggested_to).toBeNull();
+    // the area: still stored, nobody's on the cards; «אין» deletes the row
+    expect((await port.loadWeek(1)).areaOwners).toEqual([{ area: "prints", member_id: owner.id }]);
+    await port.logisticsHome.setAreaOwner(1, "prints", null, team);
+    expect((await port.loadWeek(1)).areaOwners).toEqual([]);
+  });
+
   it("never lets an admin lock themselves out, and sets their own name everywhere", async () => {
     const port = new DemoPort();
     const s = port.settings;

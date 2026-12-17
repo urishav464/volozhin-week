@@ -21,9 +21,15 @@ export const V26: Record<string, Step[]> = {
     { as: "A", setStatus: "אלפא", status: "approached", followUp: "2027-01-01", staleBy: 1, is: "stale" },
     { as: "E", setStatus: "אלפא", status: "approached", followUp: null, is: "ok" }, // the edition's admin clears it
     { as: "admin", setStatus: "אלפא", status: "approached", note: "נתון לדוגמה", followUp: "2027-02-01", is: "ok" },
+    // a date of this millennium only (cleanFollowUp's 2000–2999): never infinity, year 1, the last century or the next
+    { as: "A", setStatus: "אלפא", status: "approached", followUp: "infinity", is: "bad_value" },
+    { as: "A", setStatus: "אלפא", status: "approached", followUp: "0001-01-01", is: "bad_value" },
+    { as: "A", setStatus: "אלפא", status: "approached", followUp: "1999-12-31", is: "bad_value" },
+    { as: "A", setStatus: "אלפא", status: "approached", followUp: "3000-01-01", is: "bad_value" },
+    { as: "A", setStatus: "אלפא", status: "approached", followUp: "2999-12-31", is: "ok" },
     {
       log: ["follow_up"],
-      is: [followLog("A", "no_answer", "2027-01-10"), followLog("A", "no_answer", "2027-01-12"), followLog("E", "approached", null), followLog("admin", "approached", "2027-02-01", "נתון לדוגמה")].join(" ; "),
+      is: [followLog("A", "no_answer", "2027-01-10"), followLog("A", "no_answer", "2027-01-12"), followLog("E", "approached", null), followLog("admin", "approached", "2027-02-01", "נתון לדוגמה"), followLog("A", "approached", "2999-12-31")].join(" ; "),
     },
   ],
 

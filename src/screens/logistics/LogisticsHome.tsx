@@ -37,7 +37,7 @@ import type { Actor } from "../weekStore";
 import { AREA_CARDS } from "./dashboard";
 import { areaPath, type LogisticsArea, logisticsPath, pageLabel } from "./areas";
 import {
-  type AreaCard, areaCards, areaOwnerOf, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, mineFirst, myAreas, newSince, type NewSince,
+  activeAreaOwner, type AreaCard, areaCards, areaOwnerOf, type CateringMeal, type DayView, dayView, type HomeMode, homeModeParam, homeStages, homeWhen, mineFirst, myAreas, newSince, type NewSince, ownerLabel,
   newSinceText, nextItems, type NextNote, nextNote, paymentsCard, type Stage, taskArea, waitingItems, shownDay,
 } from "./dashboard";
 import { Shown, useCopy } from "./rota/parts";
@@ -417,7 +417,7 @@ export function AreaCards({ cards, week, mine = new Set() }: { cards: readonly A
       </h3>
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {cards.map((c) => (
-          <AreaCardView key={c.key} card={c} owner={week ? nameOf(areaOwnerOf(week, c.key)) : null} mine={mine.has(c.key)} />
+          <AreaCardView key={c.key} card={c} owner={week ? nameOf(activeAreaOwner(week, c.key)) : null} mine={mine.has(c.key)} />
         ))}
       </div>
     </section>
@@ -823,28 +823,38 @@ function AreaOwners({ port, week, actor, notify, reload }: { port: DataPort; wee
     }
   };
   return (
-    <Fold title="מי אחראי/ת על מה" hint={`${(week.areaOwners ?? []).length} מתוך ${AREA_CARDS.length} תחומים`} className={`${CARD} py-1 sm:py-1`}>
+    <Fold title="מי אחראי/ת על מה" hint={`${AREA_CARDS.filter((a) => activeAreaOwner(week, a.key) != null).length} מתוך ${AREA_CARDS.length} תחומים`} className={`${CARD} py-1 sm:py-1`}>
       <div data-area-owners className="grid gap-3 pb-3 sm:grid-cols-2 lg:grid-cols-5">
-        {AREA_CARDS.map((a) => (
-          <label key={a.key} className="flex min-w-0 flex-col gap-1 text-sm">
-            <span className="font-bold text-ink">{a.title}</span>
-            <select
-              id={`${id}-${a.key}`}
-              data-area-owner-select={a.key}
-              disabled={busy != null}
-              value={String(areaOwnerOf(week, a.key) ?? "")}
-              onChange={(e) => void set(a.key as AreaOwner["area"], e.target.value)}
-              className="block min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base text-ink"
-            >
-              <option value="">אין</option>
-              {team.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.display_name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        {AREA_CARDS.map((a) => {
+          // as stored: an owner who has since left the logistics team is a choice of its own, so «אין» really clears it
+          const stored = areaOwnerOf(week, a.key);
+          const former = stored != null && !team.some((t) => t.id === stored) ? stored : null;
+          return (
+            <label key={a.key} className="flex min-w-0 flex-col gap-1 text-sm">
+              <span className="font-bold text-ink">{a.title}</span>
+              <select
+                id={`${id}-${a.key}`}
+                data-area-owner-select={a.key}
+                disabled={busy != null}
+                value={String(stored ?? "")}
+                onChange={(e) => void set(a.key as AreaOwner["area"], e.target.value)}
+                className="block min-h-11 w-full rounded-lg border border-line bg-card px-3 text-base text-ink"
+              >
+                <option value="">אין</option>
+                {team.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.display_name}
+                  </option>
+                ))}
+                {former != null && (
+                  <option value={former} data-former>
+                    {ownerLabel(week.team, former)}
+                  </option>
+                )}
+              </select>
+            </label>
+          );
+        })}
       </div>
       {team.length === 0 && <p className="pb-3 text-sm text-ink-soft">אין עוד בצוות של המחזור מי שבצוות הלוגיסטי.</p>}
     </Fold>

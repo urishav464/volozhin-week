@@ -6,7 +6,7 @@ import { useId, useState } from "react";
 import { cleanRecommendation, mayRecommend, PRIORITIES, PRIORITY_LABEL, RECOMMENDATION_NOTE_MAX, type RecommendationFields } from "../../data/recommendations";
 import type { DataPort } from "../../data/port";
 import { followUpText } from "../../domain/pipeline";
-import { recommendationOf, suggestable, takenBy } from "../../domain/recommend";
+import { liveSuggestion, recommendationOf, suggestable, suggestedLabel, takenBy } from "../../domain/recommend";
 import type { Approach, RecommendationPriority, Speaker, Week } from "../../domain/types";
 import { CommandError } from "../../data/commands";
 import { errorMessage } from "../../errors";
@@ -21,7 +21,8 @@ type Act = (key: string, fn: () => Promise<unknown>, ok: string | null, onRefuse
 export function RecommendChip({ week, speaker }: { week: Week; speaker: Speaker }) {
   const r = recommendationOf(week, speaker.id);
   if (!r) return null;
-  const to = r.suggested_to != null ? week.team.find((t) => t.id === r.suggested_to)?.display_name : null;
+  const live = liveSuggestion(week.team, r.suggested_to); // a member no longer in content: nobody
+  const to = live != null ? week.team.find((t) => t.id === live)?.display_name : null;
   return (
     <span data-recommend-chip={r.priority}>
       <Chip tone={r.priority === "high" ? "warn" : "info"} title={r.note ?? undefined}>
@@ -63,16 +64,20 @@ function RecommendForm({ port, week, speaker, busy, act }: { port: DataPort; wee
   const [to, setTo] = useState(r?.suggested_to == null ? "" : String(r.suggested_to));
   const [problem, setProblem] = useState<string | null>(null);
   const members = suggestable(week.team);
+  // «מוצע ל-» as stored (undefined: a new row); a member who has since left content stays a choice of its own, named for
+  // what became of them, so leaving it keeps it and «לכל מי שרוצה» clears it
+  const stored = r ? r.suggested_to : undefined;
+  const former = stored != null && !members.some((m) => m.id === stored) ? stored : null;
   const fields = (): RecommendationFields => ({ priority, note: note.trim() || null, suggested_to: to === "" ? null : Number(to) });
   const save = async () => {
     setProblem(null);
     try {
-      cleanRecommendation(fields(), week.team); // said beside the form first
+      cleanRecommendation(fields(), week.team, stored); // said beside the form first
     } catch (e) {
       setProblem(errorMessage(e instanceof CommandError ? e.code : null));
       return;
     }
-    await act("recommend", () => port.recommendations.set(week.edition.id, speaker.id, fields(), week.team), r ? "ההמלצה עודכנה" : "המרצה סומן/ה כמומלץ/ת", (code) => {
+    await act("recommend", () => port.recommendations.set(week.edition.id, speaker.id, fields(), week.team, stored), r ? "ההמלצה עודכנה" : "המרצה סומן/ה כמומלץ/ת", (code) => {
       setProblem(errorMessage(code));
       return true;
     });
@@ -97,6 +102,11 @@ function RecommendForm({ port, week, speaker, busy, act }: { port: DataPort; wee
                 {m.display_name}
               </option>
             ))}
+            {former != null && (
+              <option value={former} data-former>
+                {suggestedLabel(week.team, former)}
+              </option>
+            )}
           </select>
         </Field>
         <Field id={`${id}-n`} label={<>הערה <span className="font-normal text-ink-soft">(לא חובה)</span></>}>

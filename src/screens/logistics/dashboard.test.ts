@@ -13,8 +13,8 @@ import { shoppingOf } from "../../exports/rota";
 import { addLesson, addSpeaker, addTrainee, closeWith, emptyWeek } from "../../testing/week";
 import { logisticsPath } from "./areas";
 import {
-  AREA_CARDS, areaCards, areaOwnerOf, cardLine, dayView, homeModeParam, homeStages, homeWhen, mineFirst, myAreas, newSince, newSinceText, nextItems, nextNote, paymentsCard, progressOf,
-  progressText, shownDay, STAGES, staffClockNow, taskArea, todayStage, waitingItems, WEEK_MODE_PATH,
+  activeAreaOwner, AREA_CARDS, areaCards, areaOwnerOf, cardLine, dayView, homeModeParam, homeStages, homeWhen, mineFirst, myAreas, newSince, newSinceText, nextItems, nextNote, paymentsCard, progressOf,
+  ownerLabel, progressText, shownDay, STAGES, staffClockNow, taskArea, todayStage, waitingItems, WEEK_MODE_PATH,
 } from "./dashboard";
 import { homeTasks, NOT_HERE, NOT_LOADED, type Task, type TaskKey, type TaskState, type TasksInput, WAITING_ON, waitingText } from "./tasks";
 
@@ -438,6 +438,7 @@ describe("one day of the week (dayView) — the Week and the rota alone", () => 
 describe("v26 — «שלי» and «חדש מאז הביקור הקודם»", () => {
   it("my areas first, each part in its own order; nobody's areas: as it was", () => {
     const w = emptyWeek();
+    w.team = [5, 6].map((id) => ({ id, display_name: `לוגיסטיקה ${id}`, gender: null, role: "logistics" as const }));
     w.areaOwners = [{ area: "prints", member_id: 5 }, { area: "rota", member_id: 6 }];
     expect([...myAreas(w, 5)]).toEqual(["prints"]);
     expect(areaOwnerOf(w, "rota")).toBe(6);
@@ -446,6 +447,22 @@ describe("v26 — «שלי» and «חדש מאז הביקור הקודם»", () 
     expect(mineFirst(keys, (k) => k, myAreas(w, 5))).toEqual(["prints", "speakers", "rota", "staff", "trainees"]);
     expect(mineFirst(keys, (k) => k, myAreas(w, 9))).toEqual(keys);
     expect(taskArea({ page: "rota/food" })).toBe("rota");
+  });
+
+  it("an owner no longer of the logistics team (deactivated, or moved to another role) is nobody — on the cards and in «שלי»; the select still names who is stored", () => {
+    const w = emptyWeek();
+    w.team = [
+      { id: 5, display_name: "לוגיסטיקה א׳", gender: null, role: "logistics" },
+      { id: 6, display_name: "מדריך/ה", gender: null, role: "admin" }, // moved from logistics to admin
+    ];
+    w.areaOwners = [{ area: "prints", member_id: 5 }, { area: "rota", member_id: 6 }, { area: "staff", member_id: 7 }]; // 7: deactivated
+    expect([areaOwnerOf(w, "prints"), areaOwnerOf(w, "rota"), areaOwnerOf(w, "staff")]).toEqual([5, 6, 7]); // as stored
+    expect([activeAreaOwner(w, "prints"), activeAreaOwner(w, "rota"), activeAreaOwner(w, "staff")]).toEqual([5, null, null]);
+    expect([...myAreas(w, 6)]).toEqual([]);
+    expect([...myAreas(w, 5)]).toEqual(["prints"]);
+    expect(ownerLabel(w.team, 7)).toBe("חבר/ת צוות (לא פעיל/ה)");
+    expect(ownerLabel(w.team, 6)).toBe("מדריך/ה (לא בצוות הלוגיסטי)");
+    expect(ownerLabel(w.team, 5)).toBe("לוגיסטיקה א׳");
   });
 
   it("counts what was asked after the last visit — a transport still asked, an amount still asked — each a link; the first visit: nothing", () => {

@@ -9,7 +9,7 @@ import { CommandError } from "../../data/commands";
 import type { DataPort } from "../../data/port";
 import { cleanRecommendation, mayRecommend, PRIORITIES, PRIORITY_LABEL, RECOMMENDATION_NOTE_MAX, type RecommendationFields } from "../../data/recommendations";
 import { displayName } from "../../domain/names";
-import { filterRecommendations, type RecRow, recommendationRows, suggestable } from "../../domain/recommend";
+import { filterRecommendations, type RecRow, recommendationRows, suggestable, suggestedLabel } from "../../domain/recommend";
 import { recommendedPath, speakerPath, type SpeakersQuery } from "../../domain/routes";
 import type { RecommendationPriority, Week } from "../../domain/types";
 import { errorMessage } from "../../errors";
@@ -132,15 +132,18 @@ function RecRowView({ r, week, port, may, busy, act, name, table }: {
   const s = r.speaker;
   const fields = (): RecommendationFields => ({ priority, note: note.trim() || null, suggested_to: to === "" ? null : Number(to) });
   const dirty = priority !== r.rec.priority || (note.trim() || null) !== r.rec.note || (to === "" ? null : Number(to)) !== r.rec.suggested_to;
+  // «מוצע ל-» as stored: a member who has since left content is a choice of its own (kept when left, cleared by «לכל מי שרוצה»)
+  const stored = r.rec.suggested_to;
+  const former = stored != null && !suggestable(week.team).some((m) => m.id === stored) ? stored : null;
   const save = async () => {
     setProblem(null);
     try {
-      cleanRecommendation(fields(), week.team);
+      cleanRecommendation(fields(), week.team, stored);
     } catch (e) {
       setProblem(errorMessage(e instanceof CommandError ? e.code : null));
       return;
     }
-    await act(`rec:${s.id}`, () => port.recommendations.set(week.edition.id, s.id, fields(), week.team), `ההמלצה על ${displayName(s)} נשמרה`);
+    await act(`rec:${s.id}`, () => port.recommendations.set(week.edition.id, s.id, fields(), week.team, stored), `ההמלצה על ${displayName(s)} נשמרה`);
   };
   const speakerCell = (
     <span className="flex flex-wrap items-center gap-1.5">
@@ -175,9 +178,14 @@ function RecRowView({ r, week, port, may, busy, act, name, table }: {
           {m.display_name}
         </option>
       ))}
+      {former != null && (
+        <option value={former} data-former>
+          {suggestedLabel(week.team, former)}
+        </option>
+      )}
     </select>
   ) : (
-    <span>{name(r.rec.suggested_to) ?? "—"}</span>
+    <span>{stored == null ? "—" : suggestedLabel(week.team, stored)}</span>
   );
   const actions = may && (
     <span className="flex flex-wrap gap-1.5">

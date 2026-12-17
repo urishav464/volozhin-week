@@ -2890,8 +2890,9 @@ The four-argument signature is dropped. As before (the approach `stale`; an edit
 `lesson_closed`), and «לחזור ב-»: `p_set_follow_up` true writes `p_follow_up` (a date; null clears it) — with the
 result, or on its own (the same status); false leaves it as it is (`p_set_follow_up` null: `bad_value`). The same
 status, no note and the same date: nothing. Else the status and the date, `version + 1`, one log line (`follow_up_on` in
-its detail when the date changed) and a touch. The engine takes `followUp` undefined for «as it is»; the port cleans a
-date first (`cleanFollowUp`: YYYY-MM-DD, a real calendar date, else `bad_value`).
+its detail when the date changed) and a touch. A date outside 2000–2999 (infinity, year 1, a date BC) is `bad_value`,
+in SQL as in the engine. The engine takes `followUp` undefined for «as it is»; the port cleans a date first
+(`cleanFollowUp`: YYYY-MM-DD with a year 2000–2999, a real calendar date, else `bad_value`).
 
 ## `touched_at` — «תקוע»
 
@@ -2900,10 +2901,12 @@ date first (`cleanFollowUp`: YYYY-MM-DD, a real calendar date, else `bad_value`)
 `touch` / `touchLesson` — from: `propose`, `unpropose`, `set_pitch`, `close_lesson`, `reopen_lesson`, `claim_speaker`
 (an approach nobody held; a new one starts touched), `set_approach_status`, `set_slot_availability`,
 `set_availability_ranges`, and every stage write of a closed lesson: `set_payment`, `decide_payments`,
-`mark_confirm_sent`, `set_escort`, `set_sources`, `set_paid`, `set_transport_request`, `set_transport_driver` — only when
-the command writes something. A touch alone is never a line of the log (`approaches_activity` fires on an UPDATE of
-the approach's own columns only) and raises no version. The migration dates an old approach by its own last line of
-the log (else its `created_at`), once. The rule is the browser's (`src/domain/pipeline.ts`): a row that is neither
+`mark_confirm_sent`, `set_escort`, `set_sources`, `set_paid`, `set_transport_request`, `set_transport_driver` — each
+only when it writes something, but `propose`: it touches on every call that passes its checks, a live pitch proposed
+again (which writes nothing) included — someone is working on the speaker. A touch alone is never a line of the log
+(`approaches_activity` fires on an UPDATE of the approach's own columns only) and raises no version. The migration
+dates an old approach by its last line of the log — its own, or a pitch's (`entity = 'pitches'`, `detail ->> 'approach'`
+compared as text) — else its `created_at`, once. The rule is the browser's (`src/domain/pipeline.ts`): a row that is neither
 closed nor declined, touched at least `settings.stale_days` whole days ago (absent: 7, «הצעה»).
 
 ## `setGridRules(rules)` — `set_grid_rules(p_edition, p_gender_tolerance, p_max_category_per_day, p_stale_days)` → `void`
@@ -2917,17 +2920,25 @@ The database's clock: `set_transport_request` stamps `transport_asked_at` on any
 or changed — with `version + 1`, as before — or a pickup alone — the time alone, no version); `set_payment` stamps
 `pay_asked_at` when an amount is set, changed or asked again after a refusal (a withdrawal leaves it). Logistics'
 `set_transport_driver` never stamps it. `reopen_lesson` clears both (`LESSON_STAGE_DEFAULTS`). In the Week, with the
-lesson's row.
+lesson's row. An UPDATE of a lesson that changes only these two stamps is no line of the log (`app.log_activity`): a
+pickup-only `set_transport_request` writes its one `transport` line, as before v26.
 
 ## `speaker_recommendations` — the staff's recommendations (direct writes, `port.recommendations`)
 
 One row per (edition, speaker): `priority` `high` | `normal`, `note` (one line ≤ 300, `app.clean_line`, never a phone
 or an e-mail: `contact_in_text`), `suggested_to` (an active content member of the edition or of every edition —
-`bad_suggested_to`), `created_by` / `created_at` (the guard's). A new row's speaker in the pool and active
-(`speaker_retired`). Write: an admin of the edition (a global admin too) while it is neither an archive nor archived —
-else RLS (`forbidden`). Read: the edition's team, and `load_week`'s `recommendations` (by id). Not in Realtime; not
-carried by `start_edition`. The browser's twin: `cleanRecommendation(fields, team)` (the guard's order: the priority,
-the note, «מוצע ל-»), `mayRecommend(actor, edition)`. `set(edition, speaker, fields, team)` updates the speaker's row,
+`bad_suggested_to`; checked on an INSERT and when an UPDATE changes it, so a row whose member has since been
+deactivated or moved to another role stays editable — kept as it is, or cleared), `created_by` / `created_at` (the
+guard's). A new row's speaker in the pool and active (`speaker_retired`). Write: an admin of the edition (a global admin
+too) while it is neither an archive nor archived. The guard's first word on a browser's INSERT (the role
+`authenticated`) is that check — else `forbidden`, before any other code, so no refusal tells a stranger about another
+edition's members; an UPDATE or DELETE RLS hides changes nothing. The SQL Editor's owner, whom RLS does not bind, is
+not checked. Screens read «מוצע ל-» live (`RecRow.to`, `liveSuggestion`): a member no longer an active content member
+is nobody — on a trainee's home, in «תמונת מצב»'s counts, in the filter «לא הוצע לאף אחד/ת» — and the forms show the
+stored member as an option of its own (`suggestedLabel`: «<name> (לא בצוות התוכן)», «חבר/ת צוות (לא פעיל/ה)»). Read: the edition's team, and `load_week`'s `recommendations` (by id). Not in Realtime; not
+carried by `start_edition`. The browser's twin: `cleanRecommendation(fields, team, stored?)` (the guard's order: the priority,
+the note, «מוצע ל-» — not checked when it equals `stored`, the row's own), `mayRecommend(actor, edition)`.
+`set(edition, speaker, fields, team, stored?)` updates the speaker's row,
 else inserts (a unique-violation meanwhile: the update again); `clear(edition, speaker)` deletes it (a row RLS keeps:
 `forbidden`). «נלקח/ה» is derived (`src/domain/recommend.ts`): an approach for the speaker in the edition with an owner.
 
@@ -2935,7 +2946,9 @@ else inserts (a unique-violation meanwhile: the update again); `clear(edition, s
 
 (edition, area) → `member_id`: the area one of `speakers`, `rota`, `staff`, `trainees`, `prints` (`bad_value`), the
 owner an active logistics-role member of the edition or of every edition (`bad_area_owner`). Write:
-`app.may_write_rota` (the edition's admins; its logistics roles while live). Read: the team, `load_week`'s `areaOwners`
+`app.may_write_rota` (the edition's admins; its logistics roles while live) — the guard's first word on a browser's
+INSERT, else `forbidden`, as the recommendations'. An owner no longer of the logistics team is nobody on the cards and
+in «שלי» (`activeAreaOwner`, `myAreas`); the select names them (`ownerLabel`) so «אין» clears the row. Read: the team, `load_week`'s `areaOwners`
 (by area). `setAreaOwner(edition, area, member | null, team)`: an update, else an insert; null deletes.
 
 ## `logistics_visits` — my last visit to the logistics home

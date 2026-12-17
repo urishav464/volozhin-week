@@ -4,7 +4,8 @@
 //   edition.json     the edition — its settings, grid rows, rooms, categories,
 //                    team names (no e-mail), roster names, lessons, approaches,
 //                    pitches, availability per slot, the escorts' ticks, the activity log,
-//                    notes, milestones and the designer's export snapshots
+//                    notes, milestones, the designer's export snapshots, and (v26) the
+//                    staff's recommendations and the logistics areas' owners
 //   speakers.json    the pool's records of the speakers the edition touched
 //                    (no contact detail)
 //   kk.json          מכריכה לכריכה: the week's groups (book, place), leaders and
@@ -145,7 +146,7 @@ function readme(input: ArchiveInput, more: ArchiveMore, personal: boolean): stri
     "זה הגיבוי של המערכת: כל מה שנשמר על המחזור הזה, כפי שהיה ברגע הייצוא.",
     "",
     "הקבצים:",
-    "- edition.json: המחזור, ההגדרות, שורות הרשת, החדרים, הקטגוריות, שמות הצוות (בלי מיילים), שמות החניכים, השיעורים, הפניות, ההצעות, הזמינות, הסימונים של המלווים, יומן הפעולות, הערות הידע, אבני הדרך והייצואים למעצבת.",
+    "- edition.json: המחזור, ההגדרות, שורות הרשת, החדרים, הקטגוריות, שמות הצוות (בלי מיילים), שמות החניכים, השיעורים, הפניות, ההצעות, הזמינות, הסימונים של המלווים, יומן הפעולות, הערות הידע, אבני הדרך, הייצואים למעצבת, ההמלצות של הצוות על מרצים והאחראים לתחומי הלוגיסטיקה.",
     "- speakers.json: המרצים שהמחזור נגע בהם (בלי פרטי קשר).",
     more.kk ? "- kk.json: מכריכה לכריכה — הקבוצות של השבוע (הספר והמרחב), המעבירים, ההרשמות (עם שמות החניכים) והזמנות הספרים." : "- מכריכה לכריכה לא נקרא בייצוא הזה.",
     "- memorial.json: תוכניות זמני הזיכרון של המחזור ורשימת החללים של כל השנים (בלי פרטי קשר).",

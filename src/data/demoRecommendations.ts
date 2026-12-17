@@ -37,12 +37,12 @@ export class DemoRecommendations implements RecommendationsPort {
     return w;
   }
 
-  async set(editionId: number, speakerId: number, fields: RecommendationFields, team: readonly Pick<TeamMember, "id" | "role">[]): Promise<void> {
-    const v = cleanRecommendation(fields, team);
+  async set(editionId: number, speakerId: number, fields: RecommendationFields, team: readonly Pick<TeamMember, "id" | "role">[], stored?: number | null): Promise<void> {
+    const v = cleanRecommendation(fields, team, stored);
     const w = this.writable(editionId);
-    // the guard: the database's own team, whatever the screen held
-    cleanRecommendation(v, w.team);
     const old = w.recommendations.find((r) => r.speaker_id === speakerId);
+    // the guard: the database's own team and row, whatever the screen held («מוצע ל-» checked when new or changed)
+    cleanRecommendation(v, w.team, old ? old.suggested_to : undefined);
     if (old) Object.assign(old, v);
     else {
       const s = w.speakers.find((x) => x.id === speakerId);

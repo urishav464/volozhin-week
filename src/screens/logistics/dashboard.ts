@@ -15,6 +15,7 @@
 //                 lesson time (the Week: `transport`, `transport_arranged` — no pickup, no driver), the shopping runs
 //                 that go out that day (v24 shoppingOf), who is on campus now (the staff's shifts by their own hours,
 //                 the cohorts marked in the shift, its duties), and what is still open that day.
+import { mayOwnArea } from "../../data/recommendations";
 import type { RotaData, ShiftIndex } from "../../data/rota";
 import { type DecideActor, mayDecide } from "../../domain/approvals";
 import { escortable } from "../../domain/escorts";
@@ -534,13 +535,29 @@ export function dayView({ week, rota, seesTransports }: DayInput, day: Day, nowI
 // ------------------------------------------------------------------ v26: «שלי», and what is new since the last visit
 
 /** The areas this member answers for (logistics_area_owners, in the Week). */
-export function myAreas(week: Pick<Week, "areaOwners">, memberId: number): Set<LogisticsArea> {
-  return new Set((week.areaOwners ?? []).filter((o) => o.member_id === memberId).map((o) => o.area as LogisticsArea));
+export function myAreas(week: Pick<Week, "areaOwners" | "team">, memberId: number): Set<LogisticsArea> {
+  return new Set((week.areaOwners ?? []).filter((o) => o.member_id === memberId && mayOwnArea(o.member_id, week.team)).map((o) => o.area as LogisticsArea));
 }
 
-/** Who answers for an area (members.id), or null. */
+/** Who is stored as answering for an area (members.id), or null — the select's value. */
 export function areaOwnerOf(week: Pick<Week, "areaOwners">, area: LogisticsArea): number | null {
   return (week.areaOwners ?? []).find((o) => o.area === area)?.member_id ?? null;
+}
+
+/**
+ * Who answers for an area as it stands: the stored owner while they are an active logistics-role member of the edition
+ * (the team) — else nobody (deactivated, or moved to another role since; the row stays until someone clears it).
+ */
+export function activeAreaOwner(week: Pick<Week, "areaOwners" | "team">, area: LogisticsArea): number | null {
+  const id = areaOwnerOf(week, area);
+  return id != null && mayOwnArea(id, week.team) ? id : null;
+}
+
+/** An owner in the select's words: their name while they may own an area; else what became of them. */
+export function ownerLabel(team: Week["team"], memberId: number): string {
+  const m = team.find((t) => t.id === memberId);
+  if (!m) return "חבר/ת צוות (לא פעיל/ה)";
+  return mayOwnArea(memberId, team) ? m.display_name : `${m.display_name} (לא בצוות הלוגיסטי)`;
 }
 
 /** «שלי» first: the items of my areas, then the rest — each part in the order it came (a stable sort). */

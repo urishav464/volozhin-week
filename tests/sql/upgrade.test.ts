@@ -324,6 +324,14 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     // v26: the old version's day pairs — Monday's owner (a line of the log) who has looked at the day; v26 drops them
     await asAdmin(() => db.query("select public.set_day_owners($1, 1, array[(select id from public.members where email = 'content@example.org')])", [ed]));
     await db.query("update public.day_owners set seen_at = '2027-02-01T08:00:00Z' where edition_id = $1", [ed]);
+    // v26: s2's latest line is a pitch's (propose / unpropose / set_pitch log under «pitches», with the approach's id) —
+    // three days after its own last line; and a pitch line naming no approach the backfill can read, later still
+    await db.query(
+      `insert into public.activity (at, edition_id, entity, entity_id, kind, detail)
+       select (select max(x.at) from public.activity x where x.entity = 'approaches' and x.entity_id = a.id) + interval '3 days',
+              a.edition_id, 'pitches', 990001, 'insert', jsonb_build_object('state', 'candidate', 'lesson', null, 'approach', a.id)
+         from public.approaches a where a.edition_id = $1 and a.speaker_id = $2`, [ed, s2]);
+    await db.query("insert into public.activity (at, edition_id, entity, entity_id, kind, detail) values (now() + interval '9 days', $1, 'pitches', 990002, 'update', '{\"state\": \"withdrawn\", \"approach\": \"not a number\"}')", [ed]);
     for (const [i, run] of notices.entries()) {
       const heard = (n: { message?: string }) => run.push(n.message ?? "");
       db.on("notice", heard);
@@ -776,11 +784,13 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
   });
 
   it("adds v26's own: each old approach touched when its last line of the log says, no follow-up or asked-at time on an old row — and a second run keeps what v26 wrote", async () => {
-    // the old approaches (s1, s2 — claimed on the base): touched_at is the time of their own last line of the log
+    // the old approaches (s1, s2 — claimed on the base): touched_at is the time of their last line of the log — s1's own
+    // (v26's follow-up between the runs touched it again), s2's a pitch's, three days after its own (not «תקוע» since the claim)
     const touched = (await db.query(
-      `select a.speaker_id, a.touched_at = (select max(x.at) from public.activity x where x.entity = 'approaches' and x.entity_id = a.id and x.at <= a.touched_at) as by_log
+      `select a.speaker_id, a.touched_at = (select max(x.at) from public.activity x where x.entity = 'approaches' and x.entity_id = a.id and x.at <= a.touched_at) as by_log,
+              a.touched_at = (select max(x.at) from public.activity x where x.entity = 'pitches' and x.detail ->> 'approach' = a.id::text) as by_pitch
          from public.approaches a where a.edition_id = $1 and a.speaker_id = any ($2) order by a.speaker_id`, [ed, [s1, s2]])).rows;
-    expect(touched.map((r) => r.by_log)).toEqual([true, true]);
+    expect(touched.map((r) => [r.by_log, r.by_pitch])).toEqual([[true, null], [false, true]]);
     // no follow-up on an old row (s1's is v26's own, below); no asked-at time on an old lesson
     expect((await db.query("select to_char(follow_up_on, 'YYYY-MM-DD') as f from public.approaches where edition_id = $1 and speaker_id <> $2 order by speaker_id", [ed, s1])).rows.map((r) => r.f)).toEqual([null, null]);
     expect((await db.query("select count(*)::int as n from public.lessons where transport_asked_at is not null or pay_asked_at is not null")).rows[0].n).toBe(0);

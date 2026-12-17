@@ -29,13 +29,19 @@ export interface RecommendationFields {
  * app.speaker_recommendations_guard in the browser, in its order: the priority (`bad_value`), the note (one line ≤ 300 —
  * `bad_value`; a phone or an e-mail — `contact_in_text`), then «מוצע ל-»: an active content member of the edition
  * (`team` — the edition's active members and the all-editions ones, as public.team gives them) or `bad_suggested_to`.
+ * `stored` is the row's «מוצע ל-» as it is (absent: a new row): left as it is, it is not checked — a row whose member
+ * has since left content stays editable, as the guard checks it only when it changes.
  */
-export function cleanRecommendation(f: { priority: unknown; note: unknown; suggested_to: unknown }, team: readonly Pick<TeamMember, "id" | "role">[]): RecommendationFields {
+export function cleanRecommendation(
+  f: { priority: unknown; note: unknown; suggested_to: unknown },
+  team: readonly Pick<TeamMember, "id" | "role">[],
+  stored?: number | null,
+): RecommendationFields {
   if (typeof f.priority !== "string" || !(PRIORITIES as readonly string[]).includes(f.priority)) fail("bad_value");
   const note = cleanLine(asText(f.note), RECOMMENDATION_NOTE_MAX);
   if (note != null && hasContact(note)) fail("contact_in_text");
   const to = f.suggested_to ?? null;
-  if (to != null && !team.some((t) => t.id === to && t.role === "content")) fail("bad_suggested_to");
+  if (to != null && (stored === undefined || to !== stored) && !team.some((t) => t.id === to && t.role === "content")) fail("bad_suggested_to");
   return { priority: f.priority as RecommendationPriority, note, suggested_to: to as number | null };
 }
 
@@ -47,10 +53,11 @@ export function mayRecommend(actor: { isAdmin: boolean; memberId: number }, edit
 export interface RecommendationsPort {
   /**
    * The speaker recommended for the edition — a new row, or the speaker's row changed (one per speaker and edition).
-   * Cleaned first (cleanRecommendation, with the edition's `team`). Refusals: `forbidden` (not an admin of a live
-   * edition), `bad_value`, `contact_in_text`, `bad_suggested_to`, `speaker_retired`.
+   * Cleaned first (cleanRecommendation, with the edition's `team` and `stored` — the row's «מוצע ל-» as the screen holds
+   * it; absent for a new row). Refusals: `forbidden` (not an admin of a live edition), `bad_value`, `contact_in_text`,
+   * `bad_suggested_to`, `speaker_retired`.
    */
-  set(editionId: number, speakerId: number, fields: RecommendationFields, team: readonly Pick<TeamMember, "id" | "role">[]): Promise<void>;
+  set(editionId: number, speakerId: number, fields: RecommendationFields, team: readonly Pick<TeamMember, "id" | "role">[], stored?: number | null): Promise<void>;
   /** No longer recommended (no row: nothing). `forbidden` for anyone who may not write it. */
   clear(editionId: number, speakerId: number): Promise<void>;
 }

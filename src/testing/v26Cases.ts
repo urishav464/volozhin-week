@@ -9,7 +9,12 @@ export interface RecommendationCase {
   priority: unknown;
   note: string | null;
   suggested: SuggestedKey | null;
-  /** "ok:<priority>:<note or ->" — what was kept — or the refusal's code. */
+  /**
+   * The row is there already, suggested to `stored` — valid when it was written; the member deactivated or moved to
+   * another role since — and the write is its UPDATE. «מוצע ל-» is checked only when it changes (absent: a new row).
+   */
+  stored?: SuggestedKey | null;
+  /** "ok:<priority>:<note or ->" — what was kept (with `stored`: then ":<who it is suggested to, or ->") — or the refusal's code. */
   expect: string;
 }
 
@@ -32,6 +37,13 @@ export const RECOMMENDATION_CASES: readonly RecommendationCase[] = [
   { priority: "high", note: null, suggested: "logistics", expect: "bad_suggested_to" },
   { priority: "high", note: null, suggested: "admin", expect: "bad_suggested_to" },
   { priority: "high", note: null, suggested: "other", expect: "bad_suggested_to" },
+  // a member who left content after the row was written: the row stays editable — kept as it is, cleared, or moved on
+  { priority: "normal", note: "עודכן", suggested: "off", stored: "off", expect: "ok:normal:עודכן:off" },
+  { priority: "high", note: null, suggested: "logistics", stored: "logistics", expect: "ok:high:-:logistics" },
+  { priority: "high", note: null, suggested: null, stored: "off", expect: "ok:high:-:-" },
+  { priority: "high", note: null, suggested: "t1", stored: "off", expect: "ok:high:-:t1" },
+  { priority: "high", note: null, suggested: "logistics", stored: "off", expect: "bad_suggested_to" },
+  { priority: "high", note: "להתקשר ל-000-000-0061", suggested: "off", stored: "off", expect: "contact_in_text" },
 ];
 
 /** Who an area's owner would be: the edition's logistics member or «צוות לוגיסטיקה», or anyone else. */

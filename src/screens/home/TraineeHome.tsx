@@ -262,7 +262,7 @@ function Recommends({ rows, me }: { rows: readonly RecRow[]; me: number }) {
           <li
             key={r.rec.id}
             data-rec-row={r.speaker.id}
-            data-suggested={r.rec.suggested_to === me ? "me" : "none"}
+            data-suggested={r.to === me ? "me" : "none"}
             className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-gold bg-gold-soft/40 px-4 py-3 shadow-sm"
           >
             <div className="min-w-0 flex-1 basis-56 space-y-1">
@@ -272,7 +272,7 @@ function Recommends({ rows, me }: { rows: readonly RecRow[]; me: number }) {
                   {displayName(r.speaker)}
                 </Link>
                 <Chip tone={r.rec.priority === "high" ? "warn" : "info"}>{PRIORITY_LABEL[r.rec.priority]}</Chip>
-                {r.rec.suggested_to === me && <Chip tone="ok">מוצע לך</Chip>}
+                {r.to === me && <Chip tone="ok">מוצע לך</Chip>}
               </p>
               {r.rec.note && <p className="min-w-0 text-sm break-words text-ink-soft">{r.rec.note}</p>}
             </div>

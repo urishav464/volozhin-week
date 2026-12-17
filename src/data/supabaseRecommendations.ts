@@ -20,8 +20,8 @@ async function got(q: Q): Promise<unknown[]> {
 export class SupabaseRecommendations implements RecommendationsPort {
   constructor(private readonly sb: SupabaseClient) {}
 
-  async set(editionId: number, speakerId: number, fields: RecommendationFields, team: readonly Pick<TeamMember, "id" | "role">[]): Promise<void> {
-    const v = cleanRecommendation(fields, team);
+  async set(editionId: number, speakerId: number, fields: RecommendationFields, team: readonly Pick<TeamMember, "id" | "role">[], stored?: number | null): Promise<void> {
+    const v = cleanRecommendation(fields, team, stored);
     const update = () => this.sb.from("speaker_recommendations").update(v).eq("edition_id", editionId).eq("speaker_id", speakerId).select("id");
     if ((await got(update())).length > 0) return;
     const { error } = await this.sb.from("speaker_recommendations").insert({ edition_id: editionId, speaker_id: speakerId, ...v }).select("id");

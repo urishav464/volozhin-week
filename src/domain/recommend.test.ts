@@ -1,7 +1,7 @@
 // v26: the staff's recommendations as the screens read them (src/domain/recommend.ts).
 import { describe, expect, it } from "vitest";
 import { addApproach, addSpeaker, emptyWeek } from "../testing/week";
-import { filterRecommendations, openRecommendations, openSuggestedTo, recommendationRows, recommendedFor, suggestable, takenBy } from "./recommend";
+import { filterRecommendations, openRecommendations, openSuggestedTo, recommendationRows, recommendedFor, suggestable, suggestedLabel, takenBy } from "./recommend";
 import type { Recommendation, Week } from "./types";
 
 function week(): Week {
@@ -59,5 +59,24 @@ describe("recommendations", () => {
 
   it("«מוצע ל-» offers the edition's content members, by name", () => {
     expect(suggestable(week().team).map((t) => t.id)).toEqual([3, 2]);
+  });
+
+  it("a suggestion to a member no longer an active content member counts as a suggestion to nobody — on the home, in the counts, in the filter; the row still says who it named", () => {
+    const w = week();
+    w.recommendations.push(
+      { id: 8, speaker_id: addSpeaker(w, "m", "מרצה ח").id, priority: "high", note: null, suggested_to: 4, created_by: 1, created_at: "2026-12-01T10:00:00.000Z" }, // deactivated: not in the team
+      { id: 9, speaker_id: addSpeaker(w, "m", "מרצה ט").id, priority: "normal", note: null, suggested_to: 5, created_by: 1, created_at: "2026-12-01T10:00:00.000Z" }, // moved to logistics
+    );
+    expect(names(recommendedFor(w, 2))).toEqual(["מרצה ג", "מרצה ו", "מרצה ב", "מרצה ח", "מרצה א", "מרצה ט"]);
+    expect(names(openSuggestedTo(w, 5))).toEqual([]);
+    expect(names(openSuggestedTo(w, 4))).toEqual([]);
+    const rows = recommendationRows(w);
+    expect(names(filterRecommendations(rows, { to: "none" }))).toEqual(["מרצה ב", "מרצה ח", "מרצה א", "מרצה ט"]);
+    const h = rows.find((r) => r.speaker.name === "מרצה ח")!;
+    expect([h.rec.suggested_to, h.to]).toEqual([4, null]);
+    // the forms name what is stored: never a member's address, a word for who it was
+    expect(suggestedLabel(w.team, 4)).toBe("חבר/ת צוות (לא פעיל/ה)");
+    expect(suggestedLabel(w.team, 5)).toBe("לוגיסטיקה (לא בצוות התוכן)");
+    expect(suggestedLabel(w.team, 2)).toBe("חניך/ה ב׳");
   });
 });

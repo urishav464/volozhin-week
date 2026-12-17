@@ -851,6 +851,13 @@ create or replace function app.log_activity() returns trigger
     v_det jsonb;
   begin
     if tg_table_name = 'lessons' then
+      -- v26: an UPDATE that leaves the row as it was but for when something was asked
+      -- (transport_asked_at, pay_asked_at — set_transport_request's pickup alone) is
+      -- no line: the command logs its own event
+      if tg_op = 'UPDATE'
+         and to_jsonb(new) - 'transport_asked_at' - 'pay_asked_at' = to_jsonb(old) - 'transport_asked_at' - 'pay_asked_at' then
+        return null;
+      end if;
       if tg_op = 'DELETE' then
         v_id := old.id; v_ed := old.edition_id;
         v_det := jsonb_build_object('state', old.state, 'day', old.day, 'start', old.start_min, 'end', old.end_min, 'room', old.room_id);
@@ -907,8 +914,11 @@ create trigger approaches_activity after insert or update of owner_member_id, st
 -- result or a follow-up date, availability, a proposal or a pitch, closing and
 -- reopening, a closed lesson's stage writes (app.touch_approach, below, from each of
 -- those commands — and src/data/engine.ts `touch`, its twin). A new approach starts
--- touched. Added once, with each approach of an older database dated by its own last
--- line of the log (else when it was made); a second run finds the column and does nothing.
+-- touched. Added once, with each approach of an older database dated by its last line
+-- of the log — its own, or a pitch's (propose / unpropose / set_pitch log under
+-- «pitches» with the approach's id; compared as text, so a line naming no number is
+-- passed over, never a failed cast) — else when it was made; a second run finds the
+-- column and does nothing.
 do $$
 begin
   if not exists (select 1 from information_schema.columns
@@ -916,7 +926,8 @@ begin
     alter table public.approaches add column touched_at timestamptz;
     update public.approaches a
        set touched_at = greatest(a.created_at, coalesce((select max(x.at) from public.activity x
-                                                          where x.entity = 'approaches' and x.entity_id = a.id), a.created_at));
+                                                          where (x.entity = 'approaches' and x.entity_id = a.id)
+                                                             or (x.entity = 'pitches' and x.detail ->> 'approach' = a.id::text)), a.created_at));
     alter table public.approaches alter column touched_at set default now();
     alter table public.approaches alter column touched_at set not null;
   end if;
@@ -2487,7 +2498,8 @@ create or replace function public.claim_speaker(p_edition bigint, p_speaker bigi
 -- (NULL clears it) beside the result, or on its own (the same status, no note);
 -- false leaves it as it is. The same status, no note and the same date: nothing
 -- written. A change raises the version once, is logged (with `follow_up_on` when the
--- date changed) and touches the approach. The four-argument signature is dropped.
+-- date changed) and touches the approach. A date outside 2000–2999 is `bad_value`.
+-- The four-argument signature is dropped.
 drop function if exists public.set_approach_status(bigint, integer, text, text);
 create or replace function public.set_approach_status(
   p_approach bigint, p_version integer, p_status text, p_note text default null, p_follow_up date default null, p_set_follow_up boolean default false)
@@ -2507,6 +2519,10 @@ create or replace function public.set_approach_status(
     if v_a.version <> p_version then perform app.refuse('stale'); end if;
     if p_status is null or p_status not in ('claimed', 'approached', 'positive', 'declined', 'no_answer') then perform app.refuse('bad_value'); end if;
     if p_set_follow_up is null then perform app.refuse('bad_value'); end if;
+    -- a date of this millennium (cleanFollowUp's: a year 2000–2999) — never infinity, year 1 or a date BC
+    if p_set_follow_up and p_follow_up is not null and (p_follow_up < date '2000-01-01' or p_follow_up >= date '3000-01-01') then
+      perform app.refuse('bad_value');
+    end if;
     v_note := app.clean_line(p_note, 200);
     v_fu := case when p_set_follow_up then p_follow_up else v_a.follow_up_on end;
     if p_status <> 'positive' and exists (select 1 from public.lesson_speakers x
@@ -6007,15 +6023,27 @@ create table if not exists public.speaker_recommendations (
 create index if not exists speaker_recommendations_suggested on public.speaker_recommendations (suggested_to);
 alter table public.speaker_recommendations enable row level security;
 
--- The priority, the note (app.clean_line ≤ 300, then app.has_contact), «מוצע ל-» —
--- in that order, the browser's cleaner's (cleanRecommendation). A new row's speaker
--- must be in the pool and active (speaker_retired); who and when are stamped; the
--- row's edition and speaker never move.
+-- First, on an INSERT from a browser (the role `authenticated`), the policies' own
+-- check — an admin of the edition, the edition live — else `forbidden`: a trigger
+-- runs before RLS's WITH CHECK, and a code from below would tell a stranger about
+-- another edition's members (their role, whether active). An UPDATE reaches the
+-- guard only through RLS's USING (or a foreign key's own action), and the owner in
+-- the SQL Editor is not bound by RLS. Then the priority, the note (app.clean_line
+-- ≤ 300, then app.has_contact), «מוצע ל-» — in that order, the browser's cleaner's
+-- (cleanRecommendation); «מוצע ל-» only when it is new or changed, so a row whose
+-- member has since left content stays editable. A new row's speaker must be in the
+-- pool and active (speaker_retired); who and when are stamped; the row's edition
+-- and speaker never move.
 create or replace function app.speaker_recommendations_guard() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
   begin
     if tg_op = 'INSERT' then
+      if current_setting('role', true) = 'authenticated'
+         and not (app.my_role(new.edition_id) is not distinct from 'admin'
+                  and exists (select 1 from public.editions e where e.id = new.edition_id and e.kind <> 'archive' and e.status <> 'archived')) then
+        perform app.refuse('forbidden');
+      end if;
       if not exists (select 1 from public.speakers where id = new.speaker_id and not retired) then perform app.refuse('speaker_retired'); end if;
       new.created_by := app.my_member_id(new.edition_id);
       new.created_at := now();
@@ -6028,7 +6056,9 @@ create or replace function app.speaker_recommendations_guard() returns trigger
     if new.priority is null or new.priority not in ('high', 'normal') then perform app.refuse('bad_value'); end if;
     new.note := app.clean_line(new.note, 300);
     if new.note is not null and app.has_contact(new.note) then perform app.refuse('contact_in_text'); end if;
-    if new.suggested_to is not null and not exists (
+    if new.suggested_to is not null
+       and (tg_op = 'INSERT' or new.suggested_to is distinct from old.suggested_to)
+       and not exists (
          select 1 from public.members m
           where m.id = new.suggested_to and m.active and m.role = 'content'
             and (m.edition_id = new.edition_id or m.edition_id is null)) then
@@ -6074,13 +6104,18 @@ create table if not exists public.logistics_area_owners (
 create index if not exists logistics_area_owners_member on public.logistics_area_owners (member_id);
 alter table public.logistics_area_owners enable row level security;
 
--- The area one of the five (bad_value), the owner an active logistics-role member of
--- the edition or of every edition (bad_area_owner) — cleanAreaOwner's order. The
--- row's edition and area never move.
+-- First, on an INSERT from a browser, the policies' own check (app.may_write_rota)
+-- — else `forbidden`, before any word on the owner (as the recommendations' guard).
+-- Then the area one of the five (bad_value), the owner an active logistics-role
+-- member of the edition or of every edition (bad_area_owner) — cleanAreaOwner's
+-- order. The row's edition and area never move.
 create or replace function app.logistics_area_owners_guard() returns trigger
   language plpgsql security definer set search_path = ''
   as $$
   begin
+    if tg_op = 'INSERT' and current_setting('role', true) = 'authenticated' and not app.may_write_rota(new.edition_id) then
+      perform app.refuse('forbidden');
+    end if;
     if tg_op = 'UPDATE' then
       new.edition_id := old.edition_id;
       new.area := old.area;

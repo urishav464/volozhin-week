@@ -112,6 +112,8 @@ export function timeline(entries: ActivityEntry[], ctx: TimelineContext): Timeli
           if (offered == null && pOffered != null && owner === pOwner) parts.push("ההצעה להעביר לא התקבלה או בוטלה");
           if (status !== p.status) parts.push(statusLabel(status, g));
         }
+        // v26: «לחזור ב-» — the detail carries follow_up_on only when the date changed (set, moved or cleared)
+        if ("follow_up_on" in d) parts.push(followUpPart(d.follow_up_on));
         text = parts.length ? parts.join(" · ") : "הערה";
       }
     } else if (e.entity === "pitches") {
@@ -133,6 +135,12 @@ export function timeline(entries: ActivityEntry[], ctx: TimelineContext): Timeli
     } else text = e.kind;
     return { id: e.id, at: e.at, who: member(e.actor), text, note };
   });
+}
+
+/** v26: a «לחזור ב-» change — «לחזור ב-20.12» (the house's short date), or cleared. */
+function followUpPart(v: unknown): string {
+  const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  return m ? `לחזור ב-${Number(m[3])}.${Number(m[2])}` : v == null ? "התאריך לחזור נוקה" : "התאריך לחזור עודכן";
 }
 
 /**

@@ -141,15 +141,30 @@ describe("v26 — recommendations, «לחזור ב-», «תקוע», the logisti
     const insert = (e: number, s: number, extra = "") =>
       `insert into public.speaker_recommendations (edition_id, speaker_id, priority${extra ? ", note" : ""}) values (${e}, ${s}, 'high'${extra ? `, '${extra}'` : ""}) returning id`;
 
-    it("insert: the edition's admin and a global admin may; content, logistics, «צוות לוגיסטיקה», another edition's admin, an inactive member and anon may not", async () => {
+    it("insert: the edition's admin and a global admin may; content, logistics, «צוות לוגיסטיקה», another edition's admin, an inactive member (`forbidden`, the guard's first word) and anon (no grant) may not", async () => {
       const got: Record<string, string> = {};
       for (const who of [ED_ADMIN, ADMIN, T1, L, S, O_ADMIN, T_OFF, "anon"]) got[who] = await inTx((run) => code(run(who, insert(ed, speaker.b))));
-      expect(got).toEqual({ [ED_ADMIN]: "ok", [ADMIN]: "ok", [T1]: "42501", [L]: "42501", [S]: "42501", [O_ADMIN]: "42501", [T_OFF]: "42501", anon: "42501" });
+      expect(got).toEqual({ [ED_ADMIN]: "ok", [ADMIN]: "ok", [T1]: "forbidden", [L]: "forbidden", [S]: "forbidden", [O_ADMIN]: "forbidden", [T_OFF]: "forbidden", anon: "42501" });
+    });
+
+    it("the guard answers a writer only: anyone else is `forbidden` whatever the row says — no word on another edition's members (their role, whether active) and none on the note", async () => {
+      const named = { off: T_OFF, logistics: L, other: O_C, t1: T1, none: null } as const;
+      for (const who of [O_ADMIN, T1, L, OLD_ADMIN]) {
+        for (const [key, m] of Object.entries(named)) {
+          const got = await inTx((run) => code(run(who, "insert into public.speaker_recommendations (edition_id, speaker_id, priority, note, suggested_to) values ($1, $2, 'high', $3, $4)", [ed, speaker.b, key === "none" ? PHONE_NOTE : null, m == null ? null : member[m]])));
+          expect(got, `${who} ${key}`).toBe("forbidden");
+        }
+        expect(await inTx((run) => code(run(who, `insert into public.speaker_recommendations (edition_id, speaker_id, priority) values (${ed}, ${speaker.b}, 'urgent')`))), who).toBe("forbidden");
+      }
+      // an archived edition: a global admin too, whatever «מוצע ל-» names there
+      for (const m of [OLD_C, OLD_L]) {
+        expect(await inTx((run) => code(run(ADMIN, "insert into public.speaker_recommendations (edition_id, speaker_id, priority, suggested_to) values ($1, $2, 'high', $3)", [edition.old, speaker.b, member[m]]))), m).toBe("forbidden");
+      }
     });
 
     it("an archived edition: neither its own admin nor a global admin writes, updates or deletes there", async () => {
       for (const who of [OLD_ADMIN, ADMIN]) {
-        expect(await inTx((run) => code(run(who, insert(edition.old, speaker.b)))), who).toBe("42501");
+        expect(await inTx((run) => code(run(who, insert(edition.old, speaker.b)))), who).toBe("forbidden");
         // update and delete: RLS hides the row from the writer — nothing changes
         await inTx(async (run) => {
           const u = await run(who, "update public.speaker_recommendations set priority = 'high' where edition_id = $1 returning id", [edition.old]);
@@ -205,15 +220,25 @@ describe("v26 — recommendations, «לחזור ב-», «תקוע», the logisti
   describe("speaker_recommendations — the guard (≡ cleanRecommendation, src/testing/v26Cases.ts)", () => {
     it("refuses with the cleaner's codes, and keeps what the cleaner keeps", async () => {
       for (const c of RECOMMENDATION_CASES) {
-        const suggested = c.suggested == null ? null : member[{ t1: T1, t2: T2, off: T_OFF, logistics: L, admin: ED_ADMIN, other: O_C }[c.suggested]];
+        const KEY = { t1: T1, t2: T2, off: T_OFF, logistics: L, admin: ED_ADMIN, other: O_C } as const;
+        const id = (k: keyof typeof KEY | null | undefined) => (k == null ? null : member[KEY[k]]);
         const got = await inTx(async (run) => {
           try {
-            await run(ED_ADMIN, "insert into public.speaker_recommendations (edition_id, speaker_id, priority, note, suggested_to) values ($1, $2, $3, $4, $5)", [ed, speaker.b, c.priority, c.note, suggested]);
+            if (c.stored === undefined) {
+              await run(ED_ADMIN, "insert into public.speaker_recommendations (edition_id, speaker_id, priority, note, suggested_to) values ($1, $2, $3, $4, $5)", [ed, speaker.b, c.priority, c.note, id(c.suggested)]);
+            } else {
+              // the row as it was written while «מוצע ל-» was valid (the guard set aside, as the owner), then the admin's UPDATE
+              await run("owner", "set local session_replication_role = replica");
+              await run("owner", "insert into public.speaker_recommendations (edition_id, speaker_id, priority, suggested_to) values ($1, $2, 'normal', $3)", [ed, speaker.b, id(c.stored)]);
+              await run("owner", "set local session_replication_role = origin");
+              await run(ED_ADMIN, "update public.speaker_recommendations set priority = $3, note = $4, suggested_to = $5 where edition_id = $1 and speaker_id = $2", [ed, speaker.b, c.priority, c.note, id(c.suggested)]);
+            }
           } catch (e) {
             return code(Promise.reject(e));
           }
-          const r = await one(run, "select priority, note from public.speaker_recommendations where edition_id = $1 and speaker_id = $2", [ed, speaker.b]);
-          return `ok:${r.priority}:${r.note ?? "-"}`;
+          const r = await one(run, "select priority, note, suggested_to from public.speaker_recommendations where edition_id = $1 and speaker_id = $2", [ed, speaker.b]);
+          const to = (Object.keys(KEY) as (keyof typeof KEY)[]).find((k) => String(member[KEY[k]]) === String(r.suggested_to)) ?? "-";
+          return `ok:${r.priority}:${r.note ?? "-"}${c.stored === undefined ? "" : `:${to}`}`;
         });
         expect(got, JSON.stringify(c)).toBe(c.expect);
       }
@@ -362,11 +387,18 @@ describe("v26 — recommendations, «לחזור ב-», «תקוע», the logisti
   describe("logistics_area_owners — an owner per area", () => {
     const set = (who: string, run: Run, area: string, m: number, e = ed) => code(run(who, "insert into public.logistics_area_owners (edition_id, area, member_id) values ($1, $2, $3)", [e, area, m]));
 
-    it("written by the edition's admins, a global admin and its logistics roles; content, another edition's logistics, an archived edition's logistics and anon may not", async () => {
+    it("written by the edition's admins, a global admin and its logistics roles; content, another edition's logistics, an archived edition's logistics (`forbidden`, the guard's first word) and anon (no grant) may not", async () => {
       const got: Record<string, string> = {};
       for (const who of [ED_ADMIN, ADMIN, L, S, T1, O_L, "anon"]) got[who] = await inTx((run) => set(who, run, "rota", member[L]));
-      expect(got).toEqual({ [ED_ADMIN]: "ok", [ADMIN]: "ok", [L]: "ok", [S]: "ok", [T1]: "42501", [O_L]: "42501", anon: "42501" });
-      expect(await inTx((run) => set(OLD_L, run, "rota", member[OLD_L], edition.old))).toBe("42501");
+      expect(got).toEqual({ [ED_ADMIN]: "ok", [ADMIN]: "ok", [L]: "ok", [S]: "ok", [T1]: "forbidden", [O_L]: "forbidden", anon: "42501" });
+      expect(await inTx((run) => set(OLD_L, run, "rota", member[OLD_L], edition.old))).toBe("forbidden");
+    });
+
+    it("the guard answers a writer only: anyone else is `forbidden` whatever the row names — no word on another edition's members, nor on the area", async () => {
+      for (const who of [O_L, T1, O_ADMIN]) {
+        for (const m of [T_OFF, O_L, T1, ED_ADMIN, L, S]) expect(await inTx((run) => set(who, run, "rota", member[m])), `${who} ${m}`).toBe("forbidden");
+        expect(await inTx((run) => set(who, run, "kitchen", member[L])), who).toBe("forbidden");
+      }
     });
 
     it("the owner is a logistics-role member of the edition, the area one of the five (≡ cleanAreaOwner)", async () => {
@@ -446,6 +478,25 @@ describe("v26 — recommendations, «לחזור ב-», «תקוע», the logisti
         x = await at();
         await run(ED_ADMIN, "select public.reopen_lesson($1)", [id]);
         expect(await at()).toMatchObject({ t: null, p: null });
+      });
+    });
+
+    it("a stamp alone is no line of the log: a pickup-only change writes its one «transport» line, as before v26; a kind asked and an amount set as before", async () => {
+      await inTx(async (run) => {
+        const p = Number((await run(T1, "select (public.propose($1, $2, null, 3, 510, 600, null) ->> 'pitch_id')::bigint as p", [ed, speaker.c])).rows[0].p);
+        await run(T1, "select public.close_lesson($1)", [p]);
+        const id = Number((await one(run, "select lesson_id from public.pitches where id = $1", [p])).lesson_id);
+        const lines = async () => (await run("owner", "select kind from public.activity where entity = 'lessons' and entity_id = $1 order by id", [id])).rows.map((r) => r.kind);
+        const before = (await lines()).length;
+        await run(T1, "select public.set_transport_request($1, '{\"transport\": \"one_way\"}'::jsonb)", [id]);
+        expect((await lines()).slice(before)).toEqual(["update", "transport"]); // the kind: the row's update (its version) and the event
+        const mid = (await lines()).length;
+        await run(T1, "select public.set_transport_request($1, '{\"pickup_time\": \"07:15\"}'::jsonb)", [id]);
+        expect((await lines()).slice(mid)).toEqual(["transport"]); // the pickup alone: the event only, never «lessons update»
+        const v = Number((await one(run, "select version from public.lessons where id = $1", [id])).version);
+        const pre = (await lines()).length;
+        await run(T1, "select public.set_payment($1, $2, 250)", [id, v]);
+        expect((await lines()).slice(pre)).toEqual(["update"]); // the amount and its stamp: one UPDATE, one line
       });
     });
   });

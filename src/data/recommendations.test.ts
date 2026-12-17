@@ -29,8 +29,10 @@ describe("cleanRecommendation ≡ app.speaker_recommendations_guard", () => {
   for (const c of RECOMMENDATION_CASES) {
     it(`${JSON.stringify(c).slice(0, 110)} → ${c.expect.slice(0, 40)}`, () => {
       const got = outcome(() => {
-        const r = cleanRecommendation({ priority: c.priority, note: c.note, suggested_to: c.suggested == null ? null : SUGGESTED[c.suggested] }, TEAM);
-        return `ok:${r.priority}:${r.note ?? "-"}`;
+        const id = (k: keyof typeof SUGGESTED | null | undefined) => (k == null ? null : SUGGESTED[k]);
+        const r = cleanRecommendation({ priority: c.priority, note: c.note, suggested_to: id(c.suggested) }, TEAM, c.stored === undefined ? undefined : id(c.stored));
+        const to = (Object.entries(SUGGESTED).find(([, v]) => v === r.suggested_to)?.[0]) ?? "-";
+        return `ok:${r.priority}:${r.note ?? "-"}${c.stored === undefined ? "" : `:${to}`}`;
       });
       expect(got).toBe(c.expect);
     });
