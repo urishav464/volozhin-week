@@ -6,7 +6,7 @@
 //   staff       who is on in the shift (staffOfShift: staffOn, then a shift that overlaps none of the day's in the one
 //               it starts in — never lost), each with their own hours (staffWho);
 //   transports  the transports of the board (transportLanes: closed lessons that asked for one, pending or approved), the
-//               way there at the pickup (boardPickupMin; a pickup before 06:30 in the night of the day before — the trip's
+//               way there at the pickup (boardPickupMin; a pickup before 06:15 in the night of the day before — the trip's
 //               first piece, tripPieces — and on Sunday Sunday's morning; no pickup time: at the lesson's start) and, for
 //               «הלוך ושוב», the way back at the teaching's end (teachEndOf, the lane's returnAt), each with its state.
 // The cells carry names, times and states only: no address, no phone of a driver, a group head or a cohort's contact —
@@ -49,7 +49,7 @@ export interface ShiftPlace {
   range: { start: number; end: number } | null;
 }
 
-/** One staff shift in a rota shift: who, and their own hours (390–1830 of its day). */
+/** One staff shift in a rota shift: who, and their own hours (375–1830 of its day). */
 export interface StaffOnShift {
   id: number;
   who: string;
@@ -69,9 +69,9 @@ export interface TransportOnShift {
   leg: "pickup" | "return";
   /** The leg's minute on the lesson's day (0–1830); null: no pickup time — placed at the lesson's start, said TBD. */
   min: number | null;
-  /** Where it is placed on the staff's clock: the minute of the cell's day (390–1830). */
+  /** Where it is placed on the staff's clock: the minute of the cell's day (375–1830). */
   at: number;
-  /** The lesson's day column (a pickup before 06:30 sits in the night of the day before it). */
+  /** The lesson's day column (a pickup before 06:15 sits in the night of the day before it). */
   lessonDay: Day;
   /** The lesson's start. */
   start: number;
@@ -122,7 +122,7 @@ type TransportWeek = Pick<Week, "lessons" | "lessonSpeakers" | "speakers" | "app
 
 /**
  * «הסעות»: the board's transports (transportLanes, from ONE transports read — what app.may_see_transport let this viewer
- * read) placed in the shifts on the staff's clock: the way there at the pickup — before 06:30 in the night of the day
+ * read) placed in the shifts on the staff's clock: the way there at the pickup — before 06:15 in the night of the day
  * before (tripPieces' first piece; on Sunday, Sunday's morning), no pickup time at the lesson's start — and the way back
  * of «הלוך ושוב» at the teaching's end. The shift is the one the minute falls in (shiftOfStart: on Sunday from the
  * opening). A leg in a shift the week does not have (after Thursday's close) stays, in that shift — never lost.
@@ -184,7 +184,7 @@ export function shiftText(cells: ShiftCells, day: Day, shift: ShiftIndex): strin
 }
 
 /**
- * The board's day for a transports cell: the lessons' own day when every leg in it is one day's (a pickup before 06:30
+ * The board's day for a transports cell: the lessons' own day when every leg in it is one day's (a pickup before 06:15
  * sits in the night before, but the board lists it under its lesson's day); else the cell's day.
  */
 export function transportsBoardDay(c: { day: Day; transports: readonly Pick<TransportOnShift, "lessonDay">[] }): Day {

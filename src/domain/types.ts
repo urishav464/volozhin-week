@@ -334,7 +334,7 @@ export interface ContentGroupSlot {
   topic: string | null;
 }
 
-/** settings.rota_shifts: cuts [morning→afternoon, afternoon→night] in the day's minutes (390 < a < b < 1830, ×5 — the staff clock, STAFF_DAY_START), three names. */
+/** settings.rota_shifts: cuts [morning→afternoon, afternoon→night] in the day's minutes (375 < a < b < 1830, ×5 — v32: the grid's clock, DAY_START), three names. */
 export interface RotaShiftsSetting {
   cuts: [number, number];
   labels: [string, string, string];

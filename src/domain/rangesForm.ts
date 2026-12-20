@@ -10,7 +10,7 @@
 import { activeLessonRows, type AvailabilityRange, rangesToSlots, type SlotKind, slotKey } from "./availability";
 import { LIMITS } from "../data/speakerRules";
 import { rotaShiftsOf } from "./rota";
-import { DAY_END, DAYS, type Day, fmt, onDayClock, STAFF_DAY_START } from "./time";
+import { DAY_END, DAYS, type Day, fmt, onDayClock, DAY_START } from "./time";
 import type { Edition, GridRow, SlotAvailability } from "./types";
 
 export type DayMode = "unknown" | "all" | "hours" | "cannot";
@@ -208,7 +208,7 @@ export function previewOf(rows: Rows, edition: Edition, days: readonly Day[], ra
  */
 export function shiftPresets(edition: Pick<Edition, "settings">, span: { start: number; end: number }): { label: string; from: string; to: string }[] {
   const s = rotaShiftsOf(edition);
-  const edges = [STAFF_DAY_START, s.cuts[0], s.cuts[1], DAY_END];
+  const edges = [DAY_START, s.cuts[0], s.cuts[1], DAY_END];
   const out: { label: string; from: string; to: string }[] = [];
   for (let i = 0; i < 3; i++) {
     const start = Math.max(edges[i], span.start);

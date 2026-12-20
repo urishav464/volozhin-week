@@ -52,8 +52,8 @@ const fail = (code: string): never => {
 /** An integer column (sort): PostgreSQL's integer, else bad_value — never sent. */
 const cleanSort = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && Math.abs(v) <= 2_147_483_647 ? v : fail("bad_value"));
 const cleanBool = (v: unknown): boolean => (typeof v === "boolean" ? v : fail("bad_value"));
-/** One end of a staff shift alone: 06:30 … 06:30 next morning, a multiple of 5. */
-const staffMinute = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 390 && v <= 1830 && v % 5 === 0 ? v : fail("bad_value"));
+/** One end of a staff shift alone: 06:15 … 06:30 next morning, a multiple of 5. */
+const staffMinute = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 375 && v <= 1830 && v % 5 === 0 ? v : fail("bad_value"));
 
 /** Postgres → the contract's codes for a rota write: `unique` its index's code; 23503 → `fk` (stale on a write, in_use on a delete). */
 function rotaRefusal(error: PostgrestError, unique: string, fk: "stale" | "in_use"): Error {

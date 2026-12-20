@@ -221,7 +221,7 @@ export interface RotaShopRun {
   edition_id: number;
   name: string;
   day: RunDay;
-  /** The day's minutes, 06:30 … 06:30 the next morning (390–1830), a multiple of 5. */
+  /** The day's minutes, 06:15 … 06:30 the next morning (375–1830, v32), a multiple of 5. */
   time_min: number;
 }
 
@@ -659,10 +659,10 @@ export const cleanMinPeople = (v: unknown) => intOrNull(v, 1, ROTA_LIMITS.minPeo
 export const cleanDay = (v: unknown) => intIn(v, 0, 4) as Day;
 export const cleanShift = (v: unknown) => intIn(v, 0, 2) as ShiftIndex;
 
-/** A staff shift's times: in the day's minutes, 06:30 … 06:30 next morning, start before end, multiples of 5. */
+/** A staff shift's times: in the day's minutes, 06:15 … 06:30 next morning (v32), start before end, multiples of 5. */
 export function cleanStaffTimes(start: unknown, end: unknown): { start_min: number; end_min: number } {
-  const s = intIn(start, 390, 1830);
-  const e = intIn(end, 390, 1830);
+  const s = intIn(start, 375, 1830);
+  const e = intIn(end, 375, 1830);
   return s < e && s % 5 === 0 && e % 5 === 0 ? { start_min: s, end_min: e } : fail("bad_value");
 }
 
@@ -738,9 +738,9 @@ function pastedLines(text: string): string[] {
 
 // ------------------------------------------------------------------ v24: the food's cleaners (≡ the four guards)
 
-/** v24: a meal's key — a day 0–4 and a start 390–1830 (whether it is one of the edition's meals is the guard's: isMealOf). */
+/** v24: a meal's key — a day 0–4 and a start 375–1830 (whether it is one of the edition's meals is the guard's: isMealOf). */
 export function cleanMealKey(m: MealKey): MealKey {
-  return { day: cleanDay(m?.day), start_min: intIn(m?.start_min, 390, 1830) };
+  return { day: cleanDay(m?.day), start_min: intIn(m?.start_min, 375, 1830) };
 }
 
 /** v24: a meal's kind — null (not set: derived), «catering» or «cook»; anything else → bad_value. */
@@ -788,9 +788,9 @@ export function cleanRunName(v: string | null | undefined): string {
 /** v24: a run's day — −1 (מוצ״ש) to 4. */
 export const cleanRunDay = (v: unknown): RunDay => intIn(v, -1, 4) as RunDay;
 
-/** v24: a run's time — the day's minutes 390–1830, a multiple of 5. */
+/** v24: a run's time — the day's minutes 375–1830, a multiple of 5. */
 export function cleanRunTime(v: unknown): number {
-  const t = intIn(v, 390, 1830);
+  const t = intIn(v, 375, 1830);
   return t % 5 === 0 ? t : fail("bad_value");
 }
 
@@ -886,11 +886,11 @@ export function parseLodgings(text: string): NewLodging[] {
   });
 }
 
-/** settings.rota_shifts: 390 < first cut < second cut < 1830, multiples of 5; three names, one line each. */
+/** settings.rota_shifts: 375 < first cut < second cut < 1830, multiples of 5; three names, one line each. */
 export function cleanShifts(s: RotaShiftsSetting): RotaShiftsSetting {
   if (!s || !Array.isArray(s.cuts) || s.cuts.length !== 2 || !Array.isArray(s.labels) || s.labels.length !== 3) return fail("bad_value");
   const [a, b] = s.cuts;
-  if (!(Number.isInteger(a) && Number.isInteger(b) && a > 390 && a < b && b < 1830 && a % 5 === 0 && b % 5 === 0)) return fail("bad_value");
+  if (!(Number.isInteger(a) && Number.isInteger(b) && a > 375 && a < b && b < 1830 && a % 5 === 0 && b % 5 === 0)) return fail("bad_value");
   const labels = s.labels.map((l) => noContact(cleanLine(l, ROTA_LIMITS.shiftLabel)) ?? fail("name_required")) as [string, string, string];
   return { cuts: [a, b], labels };
 }

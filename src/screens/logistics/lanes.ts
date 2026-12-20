@@ -1,9 +1,9 @@
 // The transport board's lanes («לוגיסטיקה ← מרצים ← הסעות», the reset, phase 3; v25 logistics' own board) — pure, from a
 // loaded Week, ONE transports read (cmds.transports(): every transport asked, each with its pickup_min) and the edition's
-// staff shifts (port.rota.load). One day at a time, on the grid's clock (06:30 → 06:30 the next morning, AXIS):
+// staff shifts (port.rota.load). One day at a time, on the grid's clock (06:15 → 06:30 the next morning, AXIS):
 //   a transport lane per closed lesson that asks for one (v25: «התבקשה» or «סודרה», the lesson's own state — no
 //   approval step), listed by its pickup time (the lesson's start when none is known) — its outbound leg
-//   a bar from the pickup to the lesson's start (a pickup before 06:30 drawn from the axis' edge, `clamped`, its true
+//   a bar from the pickup to the lesson's start (a pickup before 06:15 drawn from the axis' edge, `clamped`, its true
 //   time said in the text), or a bar-less marker at the start when the pickup time is not known (no time typed: boardPickupMin) — and,
 //   for «הלוך ושוב», the return as a marker at the END OF THE TEACHING (app.teach_end: start + teachMinutes — what the
 //   speaker's message, the escort's page and the files say; not the grid row's end) with no length: the data has no
@@ -14,7 +14,7 @@
 //   lane carries none but what the read returned for whom it may show it.
 // v20 — the driver's two suggestion lists for a transport (driverSuggestions; the owner's «הצעה: נהג/ת
 // מהמשמרת»): «במשמרת בשעת האיסוף», the staff whose hours overlap the trip [pickup, the lesson's start] — a pickup before
-// 06:30 against the night of the day before, as the staff's clock has it (onStaffClock) — and «אחריות של מכינה», the
+// 06:15 against the night of the day before, as the staff's clock has it (onStaffClock) — and «אחריות של מכינה», the
 // cohorts whose staff can drive and that are on campus in the pickup's shift. A pick only FILLS the form's fields (the
 // cohort's contact's phone only for whom app.may_see_rota_contacts lets read it, fetched on the click): saving is still
 // set_transport_driver, typing by hand stays, and no transport ever reaches the rota.
@@ -24,7 +24,7 @@ import { STAGE_LIMITS } from "../../data/stageRules";
 import { teachMinutes } from "../../domain/message";
 import { pickupInput, pickupMin, typedPickupMin } from "../../domain/pickup";
 import { byCohortOrder, canDrive, presentAt } from "../../domain/rota";
-import { DAY_END, STAFF_DAY_START, type Day, DAYS, fmt } from "../../domain/time";
+import { DAY_END, DAY_START, type Day, DAYS, fmt } from "../../domain/time";
 import { transportState } from "../../domain/stages";
 import type { Lesson, TransportDetails, Week } from "../../domain/types";
 import { speakersOf } from "../../exports/logistics";
@@ -32,8 +32,8 @@ import { shiftAt, staffInOrder, staffWho } from "../../exports/rota";
 import { onStaffClock } from "../../exports/staffSchedule";
 import { todayColumn } from "../../offline/view";
 
-/** The board's time axis: the grid's day, fixed — 06:30 to 06:30 the next morning. */
-export const AXIS = { start: STAFF_DAY_START, end: DAY_END } as const;
+/** The board's time axis: the grid's day, fixed — 06:15 to 06:30 the next morning. */
+export const AXIS = { start: DAY_START, end: DAY_END } as const;
 
 /** Where a transport stands on the board (v25): «התבקשה» — logistics' to arrange — or «סודרה» (a driver and a time). */
 export type BoardState = "requested" | "arranged";
@@ -98,7 +98,7 @@ function stateOf(l: Lesson): BoardState {
 
 /**
  * The outbound leg from the pickup minute (the lesson's grid day: 0 … 1830): unknown → a marker at the start; before the
- * start → a bar to it, from 06:30 at the earliest (`clamped` when the pickup is earlier); at or after the start (a pickup
+ * start → a bar to it, from 06:15 at the earliest (`clamped` when the pickup is earlier); at or after the start (a pickup
  * typed after the lesson begins) → a marker at the pickup, never a bar backwards.
  */
 export function outboundOf(start: number, pickupMin: number | null | undefined): Outbound {
@@ -212,7 +212,7 @@ export function boardPickupMin(start: number, d: Pick<LessonTransport, "pickup_t
 }
 
 /**
- * What the list says of a lane's pickup time: the minute as «HH:MM» (`early`: before 06:30, where the axis clamps it),
+ * What the list says of a lane's pickup time: the minute as «HH:MM» (`early`: before 06:15, where the axis clamps it),
  * else the words typed («אחרי השיעור»), else nothing known (both null). One rule with the bar: boardPickupMin.
  */
 export function pickupText(t: Pick<TransportLane, "details" | "lesson">): { time: string | null; early: boolean; words: string | null } {
@@ -280,7 +280,7 @@ export interface CohortPick {
 }
 
 export interface DriverSuggestions {
-  /** The pickup on the staff's clock (a pickup before 06:30 is the night of the day before); null: no pickup time — no suggestion. */
+  /** The pickup on the staff's clock (a pickup before 06:15 is the night of the day before); null: no pickup time — no suggestion. */
   at: { day: Day; min: number } | null;
   /** «במשמרת בשעת האיסוף»: whose hours overlap the trip [pickup, the lesson's start], those of the night before first; a name once. */
   staff: StaffPick[];
@@ -297,15 +297,15 @@ export function cohortDriverText(c: Pick<RotaCohort, "name" | "contact_name">): 
 }
 
 /**
- * The pieces of the trip [pickup, the lesson's start] on the staff's clock, as (day, from, to): from 06:30 it is the
+ * The pieces of the trip [pickup, the lesson's start] on the staff's clock, as (day, from, to): from 06:15 it is the
  * lesson's own day; a pickup before it starts in the night of the day before (+24h, to 06:30) and goes on to the start
- * — on Sunday, with no day before it in the week, from 06:30. A pickup at or after the start: that minute alone.
+ * — on Sunday, with no day before it in the week, from 06:15. A pickup at or after the start: that minute alone.
  */
 export function tripPieces(day: Day, pickup: number, start: number): { day: Day; from: number; to: number }[] {
   const at = onStaffClock(day, pickup);
   const out: { day: Day; from: number; to: number }[] = [];
   if (at && at.day !== day) out.push({ day: at.day, from: at.min, to: DAY_END });
-  const from = Math.max(pickup, STAFF_DAY_START);
+  const from = Math.max(pickup, DAY_START);
   out.push({ day, from, to: Math.max(start, from + 1) });
   return out;
 }
@@ -322,8 +322,8 @@ export function driverSuggestions(
   pickup: number | null,
 ): DriverSuggestions {
   if (pickup == null) return { at: null, staff: [], cohorts: [] };
-  // Sunday before 06:30 has no night before it in the week: its own morning
-  const at = onStaffClock(lesson.day, pickup) ?? { day: lesson.day, min: STAFF_DAY_START };
+  // Sunday before 06:15 has no night before it in the week: its own morning
+  const at = onStaffClock(lesson.day, pickup) ?? { day: lesson.day, min: DAY_START };
   if (!rota) return { at, staff: [], cohorts: [] };
   const team = new Map(week.team.map((t) => [t.id, t.display_name]));
   const ordered = staffInOrder(rota);

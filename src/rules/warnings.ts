@@ -138,7 +138,10 @@ export function warningsFor(week: Week): Warning[] {
     // Lessons on a row that is not in play that day, or over a fixed block.
     for (const l of live.filter((x) => x.day === day)) {
       const touching = week.rows.filter((r) => overlaps(l.start_min, l.end_min, r.start_min, r.end_min));
-      if (touching.some((r) => !rowActive(r, day, week.edition))) {
+      // the day's own rows (v32: a row of other days alone, under a row of this day, is not this lesson's); none of
+      // the day's rows there at all is outside the week too
+      const ofDay = touching.filter((r) => r.days.includes(day));
+      if (ofDay.some((r) => !rowActive(r, day, week.edition)) || (touching.length > 0 && ofDay.length === 0)) {
         push({ kind: "outside_window", severity: "warn", day, lessonIds: [l.id], message: `שיעור מחוץ לשעות השבוע: ${dayRange(day, l.start_min, l.end_min)}` });
       }
       const fixed = touching.filter((r) => (r.kind === "fixed" || r.kind === "kk") && rowActive(r, day, week.edition));

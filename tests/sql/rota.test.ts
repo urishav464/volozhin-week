@@ -833,7 +833,7 @@ describe("תורנויות (v16)", () => {
         // the shifts' cuts and names
         const labels = ["בוקר", "אחר צהריים", "לילה"];
         for (const s of [
-          { cuts: [840, 1320], labels: ["  בוקר ", "צהריים", "לילה"] }, { cuts: [395, 1825], labels }, { cuts: [390, 1320], labels }, { cuts: [840, 1830], labels },
+          { cuts: [840, 1320], labels: ["  בוקר ", "צהריים", "לילה"] }, { cuts: [395, 1825], labels }, { cuts: [390, 1320], labels }, { cuts: [375, 1320], labels }, { cuts: [380, 1320], labels }, { cuts: [840, 1830], labels },
           { cuts: [840, 840], labels }, { cuts: [841, 1320], labels }, { cuts: [840], labels }, { cuts: [840, 1320, 1400], labels }, { cuts: [840, 1320], labels: ["א", "ב"] },
           { cuts: [840, 1320], labels: ["א", "ב", null] }, { cuts: [840, 1320], labels: ["א", "ב", "ג".repeat(21)] }, { cuts: [840, 1320], labels: ["א", "ב", "טל' 5550100"] },
           { cuts: ["840", 1320], labels }, { cuts: [840.5, 1320], labels }, { labels }, { cuts: [840, 1320] }, { cuts: [840, 1320], labels, extra: 1 },

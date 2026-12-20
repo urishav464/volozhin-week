@@ -123,8 +123,8 @@ describe("a group's schedule", () => {
     const g = groupWeek(first);
     const bands = g.days.map((d) => d.shifts.map((s) => [s.shift, s.start, s.end, s.duty]));
     expect(bands[0]).toEqual([[0, 510, 870, "מטבח"], [1, 870, 1350, null], [2, 1350, 1830, "נקיון"]]);
-    expect(bands[2]).toEqual([[0, 390, 870, null], [1, 870, 1350, null], [2, 1350, 1830, null]]);
-    expect(bands[4]).toEqual([[0, 390, 870, null], [1, 870, 1140, "מטבח"]]); // Thursday: 19:00, no night
+    expect(bands[2]).toEqual([[0, 375, 870, null], [1, 870, 1350, null], [2, 1350, 1830, null]]);
+    expect(bands[4]).toEqual([[0, 375, 870, null], [1, 870, 1140, "מטבח"]]); // Thursday: 19:00, no night
     expect(g.days.map((d) => d.date)).toEqual(["14.2", "15.2", "16.2", "17.2", "18.2"]);
     const t = groupSchedule(first);
     expect(t.name).toBe("לו״ז א1");
@@ -196,7 +196,7 @@ describe("the board, the day and the heads", () => {
     const t = rotaBoardTable(data, w.edition);
     expect(t.headers).toEqual(["משמרת", "תורנות", "ראשון", "שני", "שלישי", "רביעי", "חמישי"]);
     expect(t.rows.map((r) => r.slice(0, 2))).toEqual([
-      [`בוקר ${LRM}06:30–14:30`, "מטבח"], [`בוקר ${LRM}06:30–14:30`, "נקיון"],
+      [`בוקר ${LRM}06:15–14:30`, "מטבח"], [`בוקר ${LRM}06:15–14:30`, "נקיון"],
       [`אחר צהריים ${LRM}14:30–22:30`, "מטבח"], [`אחר צהריים ${LRM}14:30–22:30`, "נקיון"],
       [`לילה ${LRM}22:30–06:30`, "מטבח"], [`לילה ${LRM}22:30–06:30`, "נקיון"],
     ]);

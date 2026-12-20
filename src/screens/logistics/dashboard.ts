@@ -23,7 +23,7 @@ import { daysToWeek, israelLocal } from "../../domain/israelTime";
 import { pendingPayments } from "../../domain/mine";
 import { type DietSplit, presentAt, rotaShiftsOf } from "../../domain/rota";
 import { cateringOf, cateringText, mealDayWords, mealName, mealTitle, runsInOrder, runWhen } from "../../domain/shopping";
-import { STAFF_DAY_START, type Day } from "../../domain/time";
+import { DAY_START, type Day } from "../../domain/time";
 import type { Week } from "../../domain/types";
 import { paymentRows, printRows, speakersOf } from "../../exports/logistics";
 import { cohortsInOrder, shiftAt, shoppingOf, staffInOrder, staffWho } from "../../exports/rota";
@@ -318,13 +318,13 @@ export function shownDay(param: string | null | undefined, today: Day | null): D
   return param != null && /^[0-4]$/.test(param) ? (Number(param) as Day) : (today ?? 0);
 }
 
-/** Now on the staff's clock — today's day column and the minute of it (390–1830: before 06:30 the night of the day before); null outside the week. */
+/** Now on the staff's clock — today's day column and the minute of it (375–1830: before 06:15 the night of the day before); null outside the week. */
 export function staffClockNow(startDate: string | null | undefined, nowIso: string): { day: Day; min: number } | null {
   const day = todayColumn(startDate ?? null, nowIso);
   if (day == null) return null;
   const [h, m] = israelLocal(nowIso).split("T")[1].split(":").map(Number);
   const min = h * 60 + m;
-  return { day, min: min < STAFF_DAY_START ? min + 1440 : min };
+  return { day, min: min < DAY_START ? min + 1440 : min };
 }
 
 // ------------------------------------------------------------------ «השבוע עצמו»: one day
@@ -523,7 +523,7 @@ export function dayView({ week, rota, seesTransports }: DayInput, day: Day, nowI
   return {
     day,
     today,
-    title: mealDayWords(edition, { day, start: STAFF_DAY_START }),
+    title: mealDayWords(edition, { day, start: DAY_START }),
     catering,
     transports,
     runs,

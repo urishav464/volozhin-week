@@ -62,7 +62,7 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
 
         {DAYS.map((day) => {
           const lessons = lessonsOfDay(model, day);
-          const placed = placeDay(layout, lessons);
+          const placed = placeDay(layout, lessons, day);
           const free = freeCells(layout, day, model.week.lessons, edition);
           return (
             <div key={day} className="relative rounded-lg bg-card/40" style={{ height: layout.height }} data-day={day}>

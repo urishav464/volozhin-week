@@ -7,7 +7,7 @@ exactly like production). `tests/parity/` runs the same scenarios against both a
 resulting state and error codes.
 
 Types are those of `src/domain/types.ts`. Times are minutes since the day column's midnight,
-375–1830 — the grid's day opens at 06:15 since v27 (`src/domain/time.ts`; the staff's clock, the rota's tables, stays 390–1830); a range is half-open `[start, end)`.
+375–1830 — the grid's day opens at 06:15 since v27 (`src/domain/time.ts`), and the staff's clock, the rota's tables, since v32; a range is half-open `[start, end)`.
 
 ## Actors and permission
 
@@ -1677,7 +1677,7 @@ they differ.
 
 ## The shifts — `settings.rota_shifts` ≡ `src/domain/rota.ts`
 Three a day, index 0 morning · 1 afternoon · 2 night, in the day's minutes (the night belongs to the day before it):
-[390, a) · [a, b) · [b, 1830), `{cuts: [a, b], labels: [three names]}`; absent = last year's `{cuts: [870, 1350],
+[375, a) · [a, b) · [b, 1830) (v32; 390 before), `{cuts: [a, b], labels: [three names]}`; absent = last year's `{cuts: [870, 1350],
 labels: ["בוקר", "אחר צהריים", "לילה"]}`. **Active** (`app.rota_shift_active(p_edition, p_day, p_shift)` ≡
 `rotaShiftActive`): on Sunday (`day 0`) the block must end after `first_day_from` (null: it does), on Thursday
 (`day 4`) it must begin before `last_day_until` — rowActive's rule on the block. Its range as the week has it
@@ -1688,7 +1688,7 @@ number limits nothing, as in the browser. `tests/sql/rota.test.ts` compares the 
 
 ### `setShifts(e, s)` — `set_rota_shifts(p_edition bigint, p_shifts jsonb)` → `void`
 SECURITY DEFINER; `not_member`, then an admin of the edition (`forbidden`). `p_shifts` null → the key removed (last
-year's). Else in this order: an object with `cuts` (two integers, `390 < a < b < 1830`, multiples of 5) and `labels`
+year's). Else in this order: an object with `cuts` (two integers, `375 < a < b < 1830`, multiples of 5) and `labels`
 (three strings, each one line ≤ 20, `app.clean_line`, no contact) → else `bad_value` (an empty label `name_required` —
 a JSON null label counts as empty —, a contact `rota_contact_in_text`). Stored as cleaned, `{cuts, labels}` only. Assignments keep their shift index; one on a shift the week no
 longer has stays, and is warned about (`outside_week` in the screens' warnings), never deleted.
@@ -1703,7 +1703,7 @@ longer has stays, and is warned about (`outside_week` in the screens' warnings),
 | `rota_group_contacts` | `group_id` PK → rota_groups (cascade), `head_phone` text not null (line ≤ 40, ≥ 6 digits). No INSERT/UPDATE/DELETE grant: `set_rota_contact` only |
 | `rota_duties` | `id`, `edition_id` → editions (cascade), `name` (line ≤ 40, required), `name_key` generated `app.name_key(name)`, `description` (block ≤ 500 or null), `need_morning`/`need_afternoon`/`need_night` 0–20 or null (not set), `min_people` 1–500 or null, `sort`; `unique (id, edition_id)`; **`unique (edition_id, name_key)` → `rota_duty_exists`** |
 | `rota_assignments` | `id`, `edition_id`, `day` 0–4, `shift` 0–2, `duty_id`, `group_id`, `source` `'hand'`/`'suggested'` (default `'hand'`); FKs `(duty_id, edition_id)` and `(group_id, edition_id)` (cascade); **`constraint rota_assignments_one_duty unique (edition_id, day, shift, group_id)` → `rota_group_busy`** (in an apply: `stale`) |
-| `rota_staff_shifts` | `id`, `edition_id` → editions (cascade), `day` 0–4, `start_min`/`end_min` 390–1830, start < end, multiples of 5, `member_id` → members (set null), `name` (line ≤ 80 or null), `cohort_id` (FK `(cohort_id, edition_id)` → cohorts, cascade), `kind` `'shift'`/`'lead'`, `note` (line ≤ 200 or null); **exactly one of `name` and `cohort_id`** (`member_id` only with a `name`) → else `name_required` (neither) / `bad_value`; `kind` default `'shift'` |
+| `rota_staff_shifts` | `id`, `edition_id` → editions (cascade), `day` 0–4, `start_min`/`end_min` 375–1830 (v32; 390 before), start < end, multiples of 5, `member_id` → members (set null), `name` (line ≤ 80 or null), `cohort_id` (FK `(cohort_id, edition_id)` → cohorts, cascade), `kind` `'shift'`/`'lead'`, `note` (line ≤ 200 or null); **exactly one of `name` and `cohort_id`** (`member_id` only with a `name`) → else `name_required` (neither) / `bad_value`; `kind` default `'shift'` |
 | `rota_prep_tasks` | `id`, `edition_id` → editions (cascade), `text` (line ≤ 200, required), `group_id` (FK `(group_id, edition_id)` → groups, `on delete set null (group_id)`), `done` bool, `sort` |
 
 **The composite foreign keys** (`(x_id, edition_id)` → `(id, edition_id)`) are what keeps a row's cohort, group and duty
@@ -1882,7 +1882,7 @@ Definer; who, and which speaker, exactly as `set_slot_availability`. In this ord
 3. `p_days`: one to five days, each 0–4, no repeat — the days this call REPLACES (`bad_value`; null or empty too);
 4. `p_ranges` (null or a JSON null = none): a JSON array of at most 40 (`LIMITS.avail_ranges`) objects
    `{day, start, end, kind}` — exactly these four keys; `day` a whole number, one of `p_days`; `start` and `end`
-   whole numbers 0–1830 (minutes from the day's 00:00, the grid's convention — the grid itself runs 390–1830; a
+   whole numbers 0–1830 (minutes from the day's 00:00, the grid's convention — the grid itself runs 375–1830; a
    multiple of 5 is not asked), `start < end`; `kind` `can` or `cannot`. Anything else → `bad_value`;
 5. `p_rest`: null, `can` or `cannot` (`bad_value`) — what a lesson row of those days that NO range decides
    becomes (null = no mark).
@@ -2595,13 +2595,13 @@ that day (`rowActive`: the opening, the close) is the screens' — a meal outsid
 | Column | |
 |---|---|
 | `id`, `edition_id` | as every rota table; unique `(edition_id, day, start_min)` |
-| `day` 0–4, `start_min` 390–1830 | the meal (INSERT only — no UPDATE grant) |
+| `day` 0–4, `start_min` 375–1830 | the meal (INSERT only — no UPDATE grant) |
 | `kind` | `'catering'` \| `'cook'`; NULL: not set — derived (`mealKindOf`: a lunch, «צהריים», the caterer's «הצעה»; any other cooked here) |
 | `base_n` | 1–1000, how many people the menu's quantities are for; NULL = TBD |
 | `catering_sent_at` | «נשלח» to the caterer — the database's moment: a non-NULL value written (inserted, or changed from what it was) becomes `now()`; the same value kept; NULL clears it |
 
 - **The guard** (`app.rota_meal_settings_guard`), in this order (≡ `cleanMealKey`, `cleanMealKind`, `cleanBaseN`): the
-  row stays in its edition and on its meal; day 0–4 and start 390–1830; on INSERT the meal must be the edition's
+  row stays in its edition and on its meal; day 0–4 and start 375–1830; on INSERT the meal must be the edition's
   (`app.rota_is_meal`); kind; base N — each else **`bad_value`**; then the stamp.
 - **The port:** `setMeal(e, {day, start_min}, {kind?, base_n?, sent?})` — an UPDATE by the key (`select("id")`); no row
   back — none there yet, or not the caller's — the INSERT (RLS refuses a non-writer: `forbidden`); an INSERT made
@@ -2623,7 +2623,7 @@ that day (`rowActive`: the opening, the close) is the screens' — a meal outsid
 ## `rota_shop_runs` — when someone goes shopping
 
 `id`, `edition_id`, `name` (one line ≤ 40, required), `day` (−1 = מוצ"ש, the Saturday night before; 0–4), `time_min`
-(390–1830, a multiple of 5 — the day's minutes: after midnight, the night of that day). Unique `(id, edition_id)` for the
+(375–1830, a multiple of 5 — the day's minutes: after midnight, the night of that day). Unique `(id, edition_id)` for the
 extras' composite key.
 
 - **The guard** (≡ `cleanShopRun`): its edition; the name (`name_required`, `rota_contact_in_text`); day and time

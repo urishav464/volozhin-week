@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateOf, fmt, fmtRange, hebrewDate, nightLabel, onDayClock, overlaps, parseClock, shortDate, STAFF_DAY_START, weekMinute } from "./time";
+import { dateOf, fmt, fmtRange, hebrewDate, nightLabel, onDayClock, overlaps, parseClock, shortDate, weekMinute } from "./time";
 
 describe("the week's clock", () => {
   it("formats minutes past midnight, wrapping the night", () => {
@@ -40,7 +40,7 @@ describe("the week's clock", () => {
   });
 });
 
-describe("v27: the day opens at 06:15, the staff's clock at 06:30", () => {
+describe("v27, v32: the day opens at 06:15 — the grid's and the staff's", () => {
   it("a start before 06:15 is the night after the day; 06:15 and 06:30 are the day's", () => {
     expect(parseClock("06:15")).toBe(375);
     expect(parseClock("06:14")).toBe(1814);
@@ -53,7 +53,6 @@ describe("v27: the day opens at 06:15, the staff's clock at 06:30", () => {
     expect(onDayClock(375, true)).toBe(1815);
     expect(onDayClock(390, true)).toBe(1830);
     expect(onDayClock(420, true)).toBe(420);
-    expect(STAFF_DAY_START).toBe(390);
   });
 });
 

@@ -118,7 +118,7 @@ function TransportsView({ port, ...frame }: FrameProps & { port: DataPort }) {
     );
   }
   const none = shifts.every((d) => d.every((c) => c.transports.length === 0));
-  const note = <Note>{none ? <span>אין הסעות שהתבקשו.</span> : <span>הסעה לפני 06:30 מופיעה בלילה שלפניה. «חזרה»: בסוף זמן הלימוד.</span>}</Note>;
+  const note = <Note>{none ? <span>אין הסעות שהתבקשו.</span> : <span>הסעה לפני 06:15 מופיעה בלילה שלפניה. «חזרה»: בסוף זמן הלימוד.</span>}</Note>;
   return <Frame key="transports" cells={{ kind: "transports", shifts }} note={note} {...frame} />;
 }
 

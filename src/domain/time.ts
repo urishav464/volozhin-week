@@ -6,15 +6,12 @@
 // year's night (05:00–06:30) keeps its shape — a grid never holds both ends of
 // that quarter of an hour (תשפ"ז's night ends at 06:15, the archive's day opens
 // at 06:30), and `span` (the week's absolute minutes) still sees a real clash.
+// v32: the staff's clock (the rota, the staff shifts, the logistics board and
+// schedule) is this one too — the morning shift opens at 06:15, the night still
+// ends at 06:30 (the owner's choice).
 
 export const DAY_START = 375; // 06:15
 export const DAY_END = 1830; // 06:30 next morning
-/**
- * The staff's clock (the rota, the staff shifts, the logistics board and schedule) stays 06:30 → 06:30 (390–1830): v27
- * moved the grid's opening only. A lesson before 06:30 sits, on the staff's clock, in the night of the day before
- * (onStaffClock, src/exports/staffSchedule.ts).
- */
-export const STAFF_DAY_START = 390; // 06:30
 
 /**
  * A clock minute (0–1439) on the day's clock: before the opening (06:15) it is the night after the day; as an END, up

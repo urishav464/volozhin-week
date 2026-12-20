@@ -10,7 +10,10 @@
 //   merged      one box across several bands (00:30–05:00)
 //   parallel    boxes that overlap in time share the width in lanes
 // All days share the same bands, so a row lines up across the week even where
-// it does not apply to a day (it is drawn inactive there).
+// it does not apply to a day (it is drawn inactive there). A day's lessons map
+// through that day's own rows (`dayY`): a row of one day alone (v32: תשפ"ז's
+// Sunday 09:30–10:30, inside the other days' «סדר בוקר») is its own band, and that
+// day's lessons are drawn in it, the other days' in theirs.
 import type { Edition, GridRow, Lesson, RowKind } from "../domain/types";
 import { type Day, overlaps } from "../domain/time";
 
@@ -29,6 +32,13 @@ export interface Layout {
   bands: Band[];
   height: number;
   yOf(t: number): number;
+  /** One day's mapping, through the bands of the rows that day has: a box's top (`start`) and bottom (`end`). */
+  dayY(day: Day): DayY;
+}
+
+export interface DayY {
+  start(t: number): number;
+  end(t: number): number;
 }
 
 export function buildLayout(rows: GridRow[], heights: Record<RowKind, number> = BAND_HEIGHT): Layout {
@@ -57,7 +67,32 @@ export function buildLayout(rows: GridRow[], heights: Record<RowKind, number> = 
     }
     return top;
   };
-  return { bands, height: top, yOf };
+  const dayY = (day: Day): DayY => {
+    // the day's bands, each clipped by the day's previous one (as the week's are by theirs)
+    const own: Band[] = [];
+    let end = -Infinity;
+    for (const b of bands) {
+      if (!b.row.days.includes(day)) continue;
+      const t0 = Math.max(b.row.start_min, end);
+      const t1 = Math.max(b.row.end_min, t0);
+      own.push({ ...b, t0, t1 });
+      end = Math.max(end, t1);
+    }
+    const at = (b: Band, t: number) => (b.t1 === b.t0 ? b.top : b.top + ((t - b.t0) / (b.t1 - b.t0)) * b.height);
+    return {
+      // a top: the first band still running at t (a band that ends at t is the one before it)
+      start(t) {
+        for (const b of own) if (t < b.t1) return t < b.t0 ? b.top : at(b, t);
+        return own.length > 0 ? own[own.length - 1].top + own[own.length - 1].height : 0;
+      },
+      // a bottom: the first band that reaches t
+      end(t) {
+        for (const b of own) if (t <= b.t1) return t < b.t0 ? b.top : at(b, t);
+        return own.length > 0 ? own[own.length - 1].top + own[own.length - 1].height : 0;
+      },
+    };
+  };
+  return { bands, height: top, yOf, dayY };
 }
 
 /** Is a row in play on this day of this edition (its days, Sunday's opening, Thursday's close)? */
@@ -77,8 +112,9 @@ export interface Placed {
   lanes: number;
 }
 
-/** Position one day's lessons: boxes by time, lanes where they overlap. */
-export function placeDay(layout: Layout, lessons: Lesson[]): Placed[] {
+/** Position one day's lessons: boxes by time (through the day's own rows when `day` is given), lanes where they overlap. */
+export function placeDay(layout: Layout, lessons: Lesson[], day?: Day): Placed[] {
+  const y: DayY = day == null ? { start: layout.yOf, end: layout.yOf } : layout.dayY(day);
   const live = lessons.filter((l) => l.state !== "cancelled").sort((a, b) => a.start_min - b.start_min || a.end_min - b.end_min || a.room_id - b.room_id || a.id - b.id);
   const out: Placed[] = [];
   let i = 0;
@@ -104,8 +140,8 @@ export function placeDay(layout: Layout, lessons: Lesson[]): Placed[] {
     }
     for (let k = i; k < j; k++) {
       const l = live[k];
-      const top = layout.yOf(l.start_min);
-      out.push({ lesson: l, top, height: layout.yOf(l.end_min) - top, lane: lanesOf[k - i], lanes: laneEnds.length });
+      const top = y.start(l.start_min);
+      out.push({ lesson: l, top, height: y.end(l.end_min) - top, lane: lanesOf[k - i], lanes: laneEnds.length });
     }
     i = j;
   }

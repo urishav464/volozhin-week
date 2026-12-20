@@ -141,10 +141,17 @@ create schema if not exists app;
 -- rota_lodging_stays (how many of a cohort — its trainees or its staff, men or women — sleep in it on a night).
 -- The guards hold the owner's rules: never men and women in one building on one night, never trainees and staff,
 -- no staff in a yurt, never more than its beds. Counts alone: no name of who sleeps where. No new function for a browser.
+-- v32 (DECISIONS «גרסה 32»): the staff's clock opens at 06:15 too (the owner,
+-- 20.12.2026: «להזיז ל-6:15») — the rota's tables, guards, the shifts' block and
+-- cuts hold a minute to 375–1830; the morning shift starts at 06:15, the night
+-- still ends at 06:30. And תשפ"ז's Sunday morning, once (30.12.2026): before 10:30
+-- only 09:30–10:30 «פתיחה לוולוז'ין», a row of Sunday's alone; the three morning
+-- rows before it become Monday to Thursday's, Sunday opens at 09:30. No new table
+-- or function.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 31 $$;
+  as $$ select 32 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -7547,8 +7554,8 @@ create table if not exists public.rota_staff_shifts (
   id         bigint generated always as identity primary key,
   edition_id bigint not null references public.editions (id) on delete cascade,
   day        integer not null check (day between 0 and 4),
-  start_min  integer not null check (start_min between 390 and 1830 and start_min % 5 = 0),
-  end_min    integer not null check (end_min between 390 and 1830 and end_min % 5 = 0),
+  start_min  integer not null check (start_min between 375 and 1830 and start_min % 5 = 0),
+  end_min    integer not null check (end_min between 375 and 1830 and end_min % 5 = 0),
   member_id  bigint references public.members (id) on delete set null,   -- a team member picked; `name` is their name
   name       text check (btrim(name) <> '' and char_length(name) <= 80),
   cohort_id  bigint,                                                      -- a cohort's whole staff («צוות מכינת נ»)
@@ -7683,7 +7690,7 @@ create table if not exists public.rota_meal_settings (
   id               bigint generated always as identity primary key,
   edition_id       bigint not null references public.editions (id) on delete cascade,
   day              integer not null check (day between 0 and 4),
-  start_min        integer not null check (start_min between 390 and 1830),
+  start_min        integer not null check (start_min between 375 and 1830),
   kind             text check (kind in ('catering', 'cook')),
   base_n           integer check (base_n between 1 and 1000),
   catering_sent_at timestamptz,
@@ -7695,7 +7702,7 @@ create table if not exists public.rota_meal_items (
   id         bigint generated always as identity primary key,
   edition_id bigint not null references public.editions (id) on delete cascade,
   day        integer not null check (day between 0 and 4),
-  start_min  integer not null check (start_min between 390 and 1830),
+  start_min  integer not null check (start_min between 375 and 1830),
   name       text not null check (btrim(name) <> '' and char_length(name) <= 80),
   qty        numeric not null check (qty > 0 and qty <= 100000),
   unit       text check (char_length(unit) <= 20),
@@ -7710,7 +7717,7 @@ create table if not exists public.rota_shop_runs (
   edition_id bigint not null references public.editions (id) on delete cascade,
   name       text not null check (btrim(name) <> '' and char_length(name) <= 40),
   day        integer not null check (day between -1 and 4),
-  time_min   integer not null check (time_min between 390 and 1830),
+  time_min   integer not null check (time_min between 375 and 1830),
   unique (id, edition_id)
 );
 create index if not exists rota_shop_runs_edition on public.rota_shop_runs (edition_id);
@@ -7820,7 +7827,7 @@ create or replace function app.may_see_cohort_contacts(p_cohort bigint) returns 
 
 -- Is this shift part of the week (src/domain/rota.ts rotaShiftActive —
 -- tests/sql/rota.test.ts compares them value for value): the shift's block by
--- the edition's cuts — [390, a) · [a, b) · [b, 1830), settings.rota_shifts when
+-- the edition's cuts — [375, a) · [a, b) · [b, 1830), settings.rota_shifts when
 -- it holds a `cuts` and a `labels` array, else last year's 870 and 1350 — and
 -- rowActive's rule on the block: on Sunday it must end after the opening
 -- (first_day_from; NULL = it does), on Thursday begin before the close
@@ -7837,8 +7844,8 @@ create or replace function app.rota_shift_active(p_edition bigint, p_day integer
                         and jsonb_typeof(e.settings -> 'rota_shifts' -> 'labels') = 'array'
                    then e.settings -> 'rota_shifts' -> 'cuts' else '[870, 1350]'::jsonb end as cuts) s
      cross join lateral (
-       select (array[390, app.jint(s.cuts -> 0), app.jint(s.cuts -> 1), 1830])[p_shift + 1] as from_min,
-              (array[390, app.jint(s.cuts -> 0), app.jint(s.cuts -> 1), 1830])[p_shift + 2] as upto) b
+       select (array[375, app.jint(s.cuts -> 0), app.jint(s.cuts -> 1), 1830])[p_shift + 1] as from_min,
+              (array[375, app.jint(s.cuts -> 0), app.jint(s.cuts -> 1), 1830])[p_shift + 2] as upto) b
      where e.id = p_edition
   $$;
 
@@ -8040,7 +8047,7 @@ create or replace function app.rota_staff_guard() returns trigger
   begin
     if tg_op = 'UPDATE' and new.edition_id is distinct from old.edition_id then perform app.refuse('bad_value'); end if;
     if new.day is null or new.day not between 0 and 4 then perform app.refuse('bad_value'); end if;
-    if new.start_min is null or new.end_min is null or new.start_min not between 390 and 1830 or new.end_min not between 390 and 1830
+    if new.start_min is null or new.end_min is null or new.start_min not between 375 and 1830 or new.end_min not between 375 and 1830
        or new.start_min >= new.end_min or new.start_min % 5 <> 0 or new.end_min % 5 <> 0 then
       perform app.refuse('bad_value');
     end if;
@@ -8100,7 +8107,7 @@ create or replace function app.rota_is_meal(p_edition bigint, p_day integer, p_s
   $$;
 
 -- v24: a meal's settings, in this order (src/data/rota.ts cleanMealKey / cleanMealFields): the row stays in its
--- edition, on its meal (day and start: no grant updates them); a day 0–4 and a start 390–1830, then the meal must be
+-- edition, on its meal (day and start: no grant updates them); a day 0–4 and a start 375–1830, then the meal must be
 -- the edition's (app.rota_is_meal) — else `bad_value`; the kind NULL, 'catering' or 'cook'; base N NULL or 1–1000
 -- (`bad_value`). «נשלח»: the moment is the database's — set (from none, or changed) it is now(), kept as it was while
 -- the same, NULL clears it; a browser never writes a time of its own.
@@ -8111,7 +8118,7 @@ create or replace function app.rota_meal_settings_guard() returns trigger
     if tg_op = 'UPDATE' and (new.edition_id is distinct from old.edition_id or new.day is distinct from old.day or new.start_min is distinct from old.start_min) then
       perform app.refuse('bad_value');
     end if;
-    if new.day is null or new.day not between 0 and 4 or new.start_min is null or new.start_min not between 390 and 1830 then perform app.refuse('bad_value'); end if;
+    if new.day is null or new.day not between 0 and 4 or new.start_min is null or new.start_min not between 375 and 1830 then perform app.refuse('bad_value'); end if;
     if tg_op = 'INSERT' and not app.rota_is_meal(new.edition_id, new.day, new.start_min) then perform app.refuse('bad_value'); end if;
     if new.kind is not null and new.kind not in ('catering', 'cook') then perform app.refuse('bad_value'); end if;
     if new.base_n is not null and new.base_n not between 1 and 1000 then perform app.refuse('bad_value'); end if;
@@ -8136,7 +8143,7 @@ create or replace function app.rota_meal_items_guard() returns trigger
     if tg_op = 'UPDATE' and (new.edition_id is distinct from old.edition_id or new.day is distinct from old.day or new.start_min is distinct from old.start_min) then
       perform app.refuse('bad_value');
     end if;
-    if new.day is null or new.day not between 0 and 4 or new.start_min is null or new.start_min not between 390 and 1830 then perform app.refuse('bad_value'); end if;
+    if new.day is null or new.day not between 0 and 4 or new.start_min is null or new.start_min not between 375 and 1830 then perform app.refuse('bad_value'); end if;
     if tg_op = 'INSERT' and not app.rota_is_meal(new.edition_id, new.day, new.start_min) then perform app.refuse('bad_value'); end if;
     new.name := app.rota_no_contact(app.clean_line(new.name, 80));
     if new.name is null then perform app.refuse('name_required'); end if;
@@ -8152,7 +8159,7 @@ create trigger rota_meal_items_guard before insert or update on public.rota_meal
   for each row execute function app.rota_meal_items_guard();
 
 -- v24: a shopping run (src/data/rota.ts cleanShopRun): the row stays in its edition; its name one line ≤ 40,
--- required (`name_required`), no phone or e-mail; a day −1 (מוצ"ש) to 4 and a time 390–1830, a multiple of 5
+-- required (`name_required`), no phone or e-mail; a day −1 (מוצ"ש) to 4 and a time 375–1830, a multiple of 5
 -- (`bad_value`).
 create or replace function app.rota_shop_runs_guard() returns trigger
   language plpgsql security definer set search_path = ''
@@ -8161,7 +8168,7 @@ create or replace function app.rota_shop_runs_guard() returns trigger
     if tg_op = 'UPDATE' and new.edition_id is distinct from old.edition_id then perform app.refuse('bad_value'); end if;
     new.name := app.rota_no_contact(app.clean_line(new.name, 40));
     if new.name is null then perform app.refuse('name_required'); end if;
-    if new.day is null or new.day not between -1 and 4 or new.time_min is null or new.time_min not between 390 and 1830 or new.time_min % 5 <> 0 then
+    if new.day is null or new.day not between -1 and 4 or new.time_min is null or new.time_min not between 375 and 1830 or new.time_min % 5 <> 0 then
       perform app.refuse('bad_value');
     end if;
     return new;
@@ -8472,9 +8479,10 @@ end $$;
 -- morning (1830): every check that held a minute of the grid's day (an edition's
 -- opening and close, a row, a lesson, app.check_bounds, the import) to 390–1830
 -- holds it to 375–1830 — on a v26 database the table checks are replaced by name
--- (a fresh install creates them so), once. The staff's clock (the rota, the staff
--- shifts, the meals, the shopping runs) stays 06:30 → 06:30. Last year's archive
--- and the template keep their 06:30 shape.
+-- (a fresh install creates them so), once. v32: the staff's clock (the rota, the
+-- staff shifts, the meals, the shopping runs, the shifts' cuts) opens at 06:15 as
+-- well — its checks in the same loop. Last year's archive and the template keep
+-- their 06:30 shape (their rows and shifts sit inside the wider bounds).
 do $$
 declare
   v record;
@@ -8487,7 +8495,13 @@ begin
       ('grid_template', 'grid_template_check', 'check (end_min between 375 and 1830 and end_min > start_min)'),
       ('grid_rows', 'grid_rows_start_min_check', 'check (start_min between 375 and 1830)'),
       ('grid_rows', 'grid_rows_check', 'check (end_min between 375 and 1830 and end_min > start_min)'),
-      ('lessons', 'lessons_check', 'check (start_min >= 375 and end_min <= 1830 and start_min < end_min and start_min % 5 = 0 and end_min % 5 = 0)')
+      ('lessons', 'lessons_check', 'check (start_min >= 375 and end_min <= 1830 and start_min < end_min and start_min % 5 = 0 and end_min % 5 = 0)'),
+      -- v32: the staff's clock too (the owner's choice, 20.12.2026)
+      ('rota_staff_shifts', 'rota_staff_shifts_start_min_check', 'check (start_min between 375 and 1830 and start_min % 5 = 0)'),
+      ('rota_staff_shifts', 'rota_staff_shifts_end_min_check', 'check (end_min between 375 and 1830 and end_min % 5 = 0)'),
+      ('rota_meal_settings', 'rota_meal_settings_start_min_check', 'check (start_min between 375 and 1830)'),
+      ('rota_meal_items', 'rota_meal_items_start_min_check', 'check (start_min between 375 and 1830)'),
+      ('rota_shop_runs', 'rota_shop_runs_time_min_check', 'check (time_min between 375 and 1830)')
     ) as t(tbl, con, def)
   loop
     if exists (select 1 from pg_constraint
@@ -8590,6 +8604,84 @@ begin
      set settings = settings || jsonb_build_object('day_topics', jsonb_build_object('1', 'תנ"ך', '2', 'ציונות', '3', 'גמרא', '4', 'פילוסופיה'))
    where id = v_ed;
   raise notice 'v27: תשפ"ז''s mornings changed — % availability mark(s) on the old rows became % on the new ones', v_before, v_marks;
+end $$;
+
+-- v32: תשפ"ז's Sunday morning, once (the owner, 30.12.2026: «בראשון עד המשבצת של 10:30 צריכה להיות רק משבצת 1,
+-- משעה 9:30-10:30 של פתיחה לוולוז'ין»). «פתיחת יום» 06:15–07:00, breakfast 07:00–08:00 and «סדר בוקר» 08:00–10:30
+-- become Monday to Thursday's alone (their days); Sunday has its own lesson row 09:30–10:30 «פתיחה לוולוז'ין» (a row
+-- of one day: the grid draws it as its own band, src/grid/layout.ts dayY); Sunday's opening is 09:30 where it is still
+-- TBD. From 10:30 nothing changes, and no other day does. It runs on the edition v27 changed while its «סדר בוקר» is
+-- still Sunday's too, and only when nothing would be lost on Sunday's morning — a lesson there, a meal's settings or
+-- menu at breakfast, a content group's slot on those rows; else it says why and changes nothing (the next run tries
+-- again). Sunday's marks on the rows that leave it become marks on the new row by v27's rule (the v14 conversion's),
+-- and the old ones go. Nobody's act: nothing is logged.
+do $$
+declare
+  v_ed     bigint;
+  v_block  integer;
+  v_marks  integer;
+  v_before integer;
+begin
+  select e.id into v_ed from public.editions e
+   where e.kind = 'real' and e.label = 'תשפ"ז' and e.start_date = date '2027-02-14'
+     and exists (select 1 from public.grid_rows r where r.edition_id = e.id and r.kind = 'lesson'
+                    and r.start_min = 480 and r.end_min = 630 and 0 = any (r.days))
+     and not exists (select 1 from public.grid_rows r where r.edition_id = e.id and r.days = '{0}'::smallint[]
+                        and r.start_min = 570 and r.end_min = 630);
+  if v_ed is null then return; end if;
+
+  -- what would be lost on Sunday before 10:30
+  select (select count(*) from public.lessons l
+           where l.edition_id = v_ed and l.day = 0 and l.state <> 'cancelled' and l.start_min < 630 and l.end_min > 375)
+       + (select count(*) from public.rota_meal_settings m where m.edition_id = v_ed and m.day = 0 and m.start_min = 420)
+       + (select count(*) from public.rota_meal_items m where m.edition_id = v_ed and m.day = 0 and m.start_min = 420)
+       + (select count(*) from public.editions e, jsonb_array_elements(coalesce(e.settings -> 'content_groups', '[]'::jsonb)) g,
+                               jsonb_array_elements(coalesce(g -> 'slots', '[]'::jsonb)) sl
+           where e.id = v_ed and sl ->> 'day' = '0' and sl ->> 'start' in ('375', '480'))
+    into v_block;
+  if v_block > 0 then
+    raise notice 'v32: תשפ"ז''s Sunday morning was NOT changed — % thing(s) sit there (a lesson before 10:30, breakfast''s meal, a group''s slot); move them, then run the file again', v_block;
+    return;
+  end if;
+
+  -- Sunday's marks on the rows that leave it, as ranges
+  drop table if exists v32_old;
+  create temporary table v32_old on commit drop as
+    select a.speaker_id, a.day, r.start_min, r.end_min, a.kind, a.note, a.id
+      from public.slot_availability a join public.grid_rows r on r.id = a.row_id
+     where a.edition_id = v_ed and a.day = 0 and r.kind = 'lesson' and r.start_min in (375, 480) and r.end_min <= 630;
+  select count(*) into v_before from v32_old;
+
+  update public.grid_rows set days = '{1,2,3,4}'
+   where edition_id = v_ed and 0 = any (days)
+     and ((kind = 'lesson' and start_min = 375 and end_min = 420)
+          or (kind = 'fixed' and start_min = 420 and end_min = 480)
+          or (kind = 'lesson' and start_min = 480 and end_min = 630));
+  delete from public.slot_availability where id in (select id from v32_old);
+  insert into public.grid_rows (edition_id, start_min, end_min, kind, label, days)
+  values (v_ed, 570, 630, 'lesson', 'פתיחה לוולוז''ין', '{0}');
+
+  insert into public.slot_availability (edition_id, speaker_id, day, row_id, kind, note)
+  select v_ed, s.speaker_id, 0, r.id,
+         case when c.id is not null then 'cannot' else 'can' end,
+         case when c.id is not null then c.note else k.note end
+    from (select distinct speaker_id from v32_old) s
+    cross join public.grid_rows r
+    left join lateral (select o.id, o.note from v32_old o
+                        where o.speaker_id = s.speaker_id and o.kind = 'cannot'
+                          and o.start_min < r.end_min and o.end_min > r.start_min
+                        order by o.start_min, o.id limit 1) c on true
+    left join lateral (select min(o.id) as id, (array_agg(o.note order by o.start_min, o.id))[1] as note,
+                              sum(least(o.end_min, r.end_min) - greatest(o.start_min, r.start_min)) as covered
+                         from v32_old o
+                        where o.speaker_id = s.speaker_id and o.kind = 'can'
+                          and o.start_min < r.end_min and o.end_min > r.start_min) k on true
+   where r.edition_id = v_ed and r.days = '{0}'::smallint[] and r.start_min = 570 and r.end_min = 630
+     and (c.id is not null or k.covered = r.end_min - r.start_min);
+  get diagnostics v_marks = row_count;
+
+  update public.editions set first_day_from = 570 where id = v_ed and first_day_from is null;
+  raise notice 'v32: תשפ"ז''s Sunday morning changed — % availability mark(s) on the old rows became % on 09:30–10:30', v_before, v_marks;
 end $$;
 
 -- ------------------------------------------------------------- reads
@@ -8775,7 +8867,7 @@ create or replace function public.rota_split_cohort(p_edition bigint, p_cohort b
 
 -- The shifts' two cuts and three names (src/data/rota.ts cleanShifts), an
 -- admin of the edition's: NULL removes them (last year's again). Else, in this
--- order: an object with `cuts` — two whole numbers, 390 < a < b < 1830,
+-- order: an object with `cuts` — two whole numbers, 375 < a < b < 1830,
 -- multiples of 5 — and `labels` — three — else `bad_value`; each label one line
 -- ≤ 20 (a string; JSON null as empty) — empty `name_required`, a phone or an
 -- e-mail `rota_contact_in_text`. Stored as cleaned, those two keys only. The
@@ -8803,7 +8895,7 @@ create or replace function public.set_rota_shifts(p_edition bigint, p_shifts jso
     end if;
     v_a := app.jint(p_shifts -> 'cuts' -> 0);
     v_b := app.jint(p_shifts -> 'cuts' -> 1);
-    if v_a is null or v_b is null or not (v_a > 390 and v_a < v_b and v_b < 1830 and v_a % 5 = 0 and v_b % 5 = 0) then
+    if v_a is null or v_b is null or not (v_a > 375 and v_a < v_b and v_b < 1830 and v_a % 5 = 0 and v_b % 5 = 0) then
       perform app.refuse('bad_value');
     end if;
     for v_x in select x from jsonb_array_elements(p_shifts -> 'labels') with ordinality as t(x, o) order by o loop

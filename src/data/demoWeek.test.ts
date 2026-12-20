@@ -184,7 +184,7 @@ describe("the logistics demo's seed (`?as=logistics` only): what the transport b
     const day = (d: (typeof DAYS)[number]) => transportLanes(week, read, rota, d);
     expect(day(0).transports.map((t) => [t.state, t.outbound])).toEqual([["arranged", { kind: "bar", from: 435, to: 510, clamped: false }]]);
     // the return from the teaching's end, 09:45 (08:30 + 75) — the escort's page and the speaker's message say the same
-    expect(day(1).transports.map((t) => [t.state, t.outbound, t.returnAt])).toEqual([["requested", { kind: "bar", from: 390, to: 510, clamped: true }, 585]]);
+    expect(day(1).transports.map((t) => [t.state, t.outbound, t.returnAt])).toEqual([["requested", { kind: "bar", from: 375, to: 510, clamped: true }, 585]]);
     expect(day(3).transports.map((t) => [t.state, t.outbound, t.returnAt])).toEqual([["requested", { kind: "bar", from: 525, to: 600, clamped: false }, null]]);
     expect(day(3).shifts.map((s) => s.who)).toEqual(["לוגיסטיקה (הדגמה)"]);
     expect(day(1).shifts.map((s) => s.who)).toEqual(["איש/אשת צוות לדוגמה ב׳", "צוות מכינה לדוגמה נ"]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addApproach, addLesson, addSpeaker, addTrainee, closeWith, emptyWeek, pitch } from "../testing/week";
-import { LRM } from "../domain/time";
+import { type Day, LRM } from "../domain/time";
 import { ESCORT_MIN_GAP, escortClashes, warningsFor, weekGap } from "./warnings";
 
 const kinds = (w: ReturnType<typeof emptyWeek>) => warningsFor(w).map((x) => x.kind).sort();
@@ -134,6 +134,18 @@ describe("warningsFor", () => {
     addLesson(w, 4, 1200, 1290); // Thursday 20:00 — the week ended at 19:00
     addLesson(w, 1, 1140, 1200); // over dinner
     expect(kinds(w)).toEqual(["fixed_overlap", "outside_window"]);
+  });
+
+  it("v32: a row of one day alone, under another days' row — its own lesson is in the week; that day outside it is not", () => {
+    const w = emptyWeek();
+    // 10:00–11:30 for Monday to Thursday; Sunday has its own 10:30–11:30 under it
+    w.rows = [...w.rows.map((r) => (r.start_min === 600 ? { ...r, days: [1, 2, 3, 4] as Day[] } : r)), { id: 900, start_min: 630, end_min: 690, kind: "lesson", label: "פתיחה", days: [0] as Day[] }];
+    const sunday = addLesson(w, 0, 630, 690);
+    addLesson(w, 1, 600, 690);
+    expect(kinds(w)).toEqual([]);
+    const early = addLesson(w, 0, 600, 630); // Sunday under Monday's row alone
+    expect(warningsFor(w).filter((x) => x.kind === "outside_window").map((x) => x.lessonIds)).toEqual([[early.id]]);
+    expect(sunday.id).not.toBe(early.id);
   });
 
   it("lists what a closed lesson is missing", () => {

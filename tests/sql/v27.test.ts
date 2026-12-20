@@ -7,8 +7,10 @@
 //     זיכרון» rows gone, an empty memorial slot with them; from 14:30 as it was;
 //   * the availability marks on the old morning rows become marks on the new ones by the v14 conversion's rule;
 //   * lunch's settings move to 13:30; settings.day_topics Monday–Thursday;
-//   * last year's archive, the template and the staff's clock (a staff shift before 06:30) are as they were;
-//   * a lesson in the morning stops the step (a notice; nothing changes), and a later run, the lesson gone, does it.
+//   * last year's archive, the template and a staff shift at 06:30 are as they were; v32: the staff's clock opens at
+//     06:15 too (its checks replaced by name, in the same loop);
+//   * a lesson in the morning stops the step (a notice; nothing changes), and a later run, the lesson gone, does it
+//     (and v32's Sunday morning with it, in the same run).
 // (The whole-catalog upgrade from v24–v26 is tests/sql/upgrade.test.ts.)
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -24,6 +26,7 @@ const NEW_GRID = [
   [375, 420, "lesson", "פתיחת יום"],
   [420, 480, "fixed", "ארוחת בוקר / חבורות"],
   [480, 630, "lesson", "סדר בוקר"],
+  [570, 630, "lesson", "פתיחה לוולוז'ין"], // v32, in the same run: Sunday's own (tests/sql/v32.test.ts)
   [630, 720, "lesson", ""],
   [720, 810, "lesson", ""],
   [810, 870, "fixed", "ארוחת צהריים / חבורות"],
@@ -110,8 +113,8 @@ describe("v27 — תשפ״ז's mornings by topic, on a v26 database", () => {
     if (db) await dropDatabase(db, dbName);
   });
 
-  it("is v27 or later (v29 now); the grid's day opens at 06:15 — a row and a lesson may start at 375, never before; the staff's clock still 06:30", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(31);
+  it("is v27 or later (v32 now); the grid's day opens at 06:15 — a row and a lesson may start at 375, never before; v32: the staff's clock too", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(32);
     const checks = (await db.query(
       "select conname, pg_get_constraintdef(oid) as d from pg_constraint where conname in ('grid_rows_start_min_check', 'lessons_check', 'editions_first_day_from_check', 'rota_staff_shifts_start_min_check') order by conname",
     )).rows.map((r) => [r.conname, /\b375\b/.test(r.d), /\b390\b/.test(r.d)]);
@@ -119,7 +122,7 @@ describe("v27 — תשפ״ז's mornings by topic, on a v26 database", () => {
       ["editions_first_day_from_check", true, false],
       ["grid_rows_start_min_check", true, false],
       ["lessons_check", true, false],
-      ["rota_staff_shifts_start_min_check", false, true],
+      ["rota_staff_shifts_start_min_check", true, false],
     ]);
     await db.query("begin");
     try {
@@ -133,7 +136,9 @@ describe("v27 — תשפ״ז's mornings by topic, on a v26 database", () => {
 
   it("gives תשפ״ז the owner's mornings — no «דרך ארץ», no «זמן זיכרון», the empty memorial slot gone — and from 14:30 as it was", async () => {
     expect((await grid(ed)).map((r) => [r.start_min, r.end_min, r.kind, r.label])).toEqual(NEW_GRID);
-    expect((await grid(ed)).every((r) => (r.days as number[]).join() === "0,1,2,3,4")).toBe(true);
+    // v32: Sunday's morning is its own row; the three before it are Monday to Thursday's
+    const sundayless = new Set([375, 420, 480]);
+    expect((await grid(ed)).map((r) => (r.days as number[]).join())).toEqual(NEW_GRID.map(([start]) => (start === 570 ? "0" : sundayless.has(start as number) ? "1,2,3,4" : "0,1,2,3,4")));
     expect((await db.query("select count(*)::int as n from public.lessons where edition_id = $1", [ed])).rows[0].n).toBe(0);
   });
 
@@ -155,6 +160,17 @@ describe("v27 — תשפ״ז's mornings by topic, on a v26 database", () => {
     expect((await db.query("select day, start_min, kind, base_n from public.rota_meal_settings where edition_id = $1", [ed])).rows).toEqual([{ day: 1, start_min: 810, kind: "cook", base_n: 60 }]);
     expect((await db.query("select settings -> 'day_topics' as t from public.editions where id = $1", [ed])).rows[0].t).toEqual({ "1": "תנ\"ך", "2": "ציונות", "3": "גמרא", "4": "פילוסופיה" });
     expect((await db.query("select start_min, end_min from public.rota_staff_shifts where edition_id = $1", [ed])).rows).toEqual([{ start_min: 390, end_min: 870 }]);
+    // v32: the staff's clock opens at 06:15 — a shift from 06:15 is taken, one from 06:10 refused; the morning's block from 06:15
+    await db.query("begin");
+    try {
+      await db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name) values ($1, 2, 375, 870, 'איש צוות לבדיקה')", [ed]);
+      await expect(db.query("insert into public.rota_staff_shifts (edition_id, day, start_min, end_min, name) values ($1, 2, 370, 870, 'איש צוות לבדיקה')", [ed])).rejects.toThrow("bad_value");
+    } finally {
+      await db.query("rollback");
+    }
+    for (const [tbl, con] of [["rota_meal_settings", "rota_meal_settings_start_min_check"], ["rota_meal_items", "rota_meal_items_start_min_check"], ["rota_shop_runs", "rota_shop_runs_time_min_check"], ["rota_staff_shifts", "rota_staff_shifts_end_min_check"]]) {
+      expect((await db.query("select pg_get_constraintdef(oid) as d from pg_constraint where conname = $1", [con])).rows[0].d, tbl).toMatch(/>= 375/);
+    }
     expect((await db.query("select start_min, end_min, kind, label, days from public.grid_template order by start_min, end_min")).rows).toEqual(template);
     expect(await grid(archive)).toEqual(archiveGrid);
     expect((await db.query("select settings ? 'day_topics' as t from public.editions where id = $1", [archive])).rows[0].t).toBe(false);

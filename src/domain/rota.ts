@@ -1,11 +1,11 @@
 // «תורנויות» (schema v16, docs/CONTRACT.md «תורנויות»): the campus duty roster that runs beside the lessons. The
-// week has three shifts a day — last year's own blocks, 06:30–14:30 · 14:30–22:30 · 22:30–06:30 (the night belongs to
+// week has three shifts a day — last year's own blocks, 06:15–14:30 · 14:30–22:30 · 22:30–06:30 (v32: the morning from 06:15; the night belongs to
 // the day before it, as the grid's minutes do) — cut by Sunday's opening and Thursday's close exactly as a grid row is
 // (src/grid/layout.ts rowActive). An edition's admin may move the two cuts and rename the shifts (settings.rota_shifts,
 // public.set_rota_shifts); the count stays three, so a moved cut never orphans an assignment's shift index.
 // `rotaShiftActive` ≡ app.rota_shift_active (tests/sql/rota.test.ts compares them value for value).
 import type { RotaAssignment, RotaCohort, RotaData, RotaDuty, RotaGroup, ShiftIndex } from "../data/rota";
-import { DAY_END, STAFF_DAY_START, type Day } from "./time";
+import { DAY_END, DAY_START, type Day } from "./time";
 import type { Edition, RotaShiftsSetting } from "./types";
 
 export const SHIFTS: readonly ShiftIndex[] = [0, 1, 2];
@@ -20,9 +20,9 @@ export function rotaShiftsOf(edition: Pick<Edition, "settings">): RotaShiftsSett
   return s && Array.isArray(s.cuts) && Array.isArray(s.labels) ? s : DEFAULT_ROTA_SHIFTS;
 }
 
-/** A shift's whole block, before the week's opening and close cut it: [from, to) in the day's minutes (390–1830). */
+/** A shift's whole block, before the week's opening and close cut it: [from, to) in the day's minutes (375–1830). */
 export function shiftBounds(s: RotaShiftsSetting, shift: ShiftIndex): { from: number; to: number } {
-  const edges = [STAFF_DAY_START, s.cuts[0], s.cuts[1], DAY_END];
+  const edges = [DAY_START, s.cuts[0], s.cuts[1], DAY_END];
   return { from: edges[shift], to: edges[shift + 1] };
 }
 

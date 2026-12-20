@@ -173,11 +173,12 @@ describe("assignments and staff shifts", () => {
     expect(code(() => cleanShift(-1))).toBe("bad_value");
   });
 
-  it("a staff shift's times: 06:30 to 06:30, start before end, multiples of 5", () => {
+  it("a staff shift's times: 06:15 to 06:30 (v32), start before end, multiples of 5", () => {
     expect(cleanStaffTimes(390, 1830)).toEqual({ start_min: 390, end_min: 1830 });
+    expect(cleanStaffTimes(375, 870)).toEqual({ start_min: 375, end_min: 870 });
     expect(code(() => cleanStaffTimes(780, 510))).toBe("bad_value");
     expect(code(() => cleanStaffTimes(510, 510))).toBe("bad_value");
-    expect(code(() => cleanStaffTimes(385, 510))).toBe("bad_value");
+    expect(code(() => cleanStaffTimes(370, 510))).toBe("bad_value");
     expect(code(() => cleanStaffTimes(510, 1835))).toBe("bad_value");
     expect(code(() => cleanStaffTimes(512, 780))).toBe("bad_value");
   });
@@ -230,7 +231,7 @@ describe("the shifts' setting", () => {
     expect(cleanShifts({ cuts: [840, 1320], labels: [" בוקר ", "צהריים", "לילה"] })).toEqual({ cuts: [840, 1320], labels });
     expect(code(() => cleanShifts({ cuts: [1320, 840], labels }))).toBe("bad_value");
     expect(code(() => cleanShifts({ cuts: [840, 840], labels }))).toBe("bad_value");
-    expect(code(() => cleanShifts({ cuts: [390, 840], labels }))).toBe("bad_value");
+    expect(code(() => cleanShifts({ cuts: [375, 840], labels }))).toBe("bad_value");
     expect(code(() => cleanShifts({ cuts: [840, 1830], labels }))).toBe("bad_value");
     expect(code(() => cleanShifts({ cuts: [842, 1320], labels }))).toBe("bad_value");
     expect(code(() => cleanShifts({ cuts: [840] as never, labels }))).toBe("bad_value");
@@ -284,7 +285,7 @@ describe("v19: a cohort's two flags, and Saturday night's two lists", () => {
 describe("v24: the food's cleaners (≡ the four guards)", () => {
   it("a meal's key, kind and base N", () => {
     expect(cleanMealKey({ day: 1, start_min: 1140 })).toEqual({ day: 1, start_min: 1140 });
-    for (const k of [{ day: 5, start_min: 1140 }, { day: 1, start_min: 389 }, { day: 1, start_min: 1831 }, { day: -1, start_min: 600 }, { day: 1.5, start_min: 600 }]) {
+    for (const k of [{ day: 5, start_min: 1140 }, { day: 1, start_min: 374 }, { day: 1, start_min: 1831 }, { day: -1, start_min: 600 }, { day: 1.5, start_min: 600 }]) {
       expect(code(() => cleanMealKey(k as never)), JSON.stringify(k)).toBe("bad_value");
     }
     expect([cleanMealKind(null), cleanMealKind(undefined), cleanMealKind("catering"), cleanMealKind("cook")]).toEqual([null, null, "catering", "cook"]);
@@ -307,10 +308,10 @@ describe("v24: the food's cleaners (≡ the four guards)", () => {
     expect(cleanMealItem({ name: "פריט", qty: 1, unit: "  ", diet: "gf" })).toEqual({ name: "פריט", qty: 1, unit: null, diet: "gf" });
   });
 
-  it("a run: its name (≤ 40, required), its day (−1 מוצ״ש to 4) and time (390–1830, a multiple of 5); a line and a mark", () => {
+  it("a run: its name (≤ 40, required), its day (−1 מוצ״ש to 4) and time (375–1830, a multiple of 5); a line and a mark", () => {
     expect(cleanShopRun({ name: " מוצ״ש ", day: -1, time_min: 1260 })).toEqual({ name: "מוצ״ש", day: -1, time_min: 1260 });
     expect(code(() => cleanShopRun({ name: "", day: -1, time_min: 1260 }))).toBe("name_required");
-    for (const [day, time_min] of [[-2, 1260], [5, 600], [0, 385], [0, 1835], [0, 602]]) {
+    for (const [day, time_min] of [[-2, 1260], [5, 600], [0, 370], [0, 1835], [0, 602]]) {
       expect(code(() => cleanShopRun({ name: "יציאה", day: day as never, time_min })), `${day} ${time_min}`).toBe("bad_value");
     }
     expect(cleanShopLine({ name: " שקיות ", qty: " 2 (חבילות) ", unit: "" })).toEqual({ name: "שקיות", qty: "2 (חבילות)", unit: null });

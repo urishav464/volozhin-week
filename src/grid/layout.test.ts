@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEMPLATE_2026 } from "../domain/template2026";
-import { LESSON_STAGE_DEFAULTS, type Lesson } from "../domain/types";
+import type { Day } from "../domain/time";
+import { type GridRow, LESSON_STAGE_DEFAULTS, type Lesson } from "../domain/types";
 import { buildLayout, freeCells, placeDay, rowActive } from "./layout";
 
 const layout = buildLayout(TEMPLATE_2026);
@@ -35,6 +36,27 @@ describe("buildLayout", () => {
     expect(layout.yOf(870)).toBe(b.top);
     expect(layout.yOf(960)).toBe(b.top + b.height);
     expect(layout.yOf(915)).toBe(b.top + b.height / 2);
+  });
+});
+
+describe("placeDay — a row of one day alone (v32)", () => {
+  // Monday to Thursday «סדר בוקר» 08:00–10:30; Sunday's 09:30–10:30 alone, inside it; then 10:30–12:00 every day
+  const row = (id: number, start: number, end: number, days: Day[]): GridRow => ({ id, start_min: start, end_min: end, kind: "lesson", label: "", days });
+  const own = buildLayout([row(1, 480, 630, [1, 2, 3, 4]), row(2, 570, 630, [0]), row(3, 630, 720, [0, 1, 2, 3, 4])]);
+  const [seder, sunday, after] = own.bands;
+
+  it("gives the day's own row its band, and the day's lessons go there", () => {
+    expect([seder.top, sunday.top, after.top]).toEqual([0, 104, 208]);
+    expect(placeDay(own, [lesson(0, 570, 630)], 0).map((p) => [p.top, p.height])).toEqual([[sunday.top, sunday.height]]);
+    expect(placeDay(own, [lesson(1, 480, 630)], 1).map((p) => [p.top, p.height])).toEqual([[seder.top, seder.height]]);
+    // the next row's lesson starts at ITS band — past Sunday's, which Monday does not have
+    expect(placeDay(own, [lesson(1, 630, 720)], 1).map((p) => [p.top, p.height])).toEqual([[after.top, after.height]]);
+    expect(placeDay(own, [lesson(0, 630, 720)], 0).map((p) => [p.top, p.height])).toEqual([[after.top, after.height]]);
+  });
+
+  it("is the week's own mapping on a grid whose rows are every day's", () => {
+    const all = [lesson(1, 390, 435), lesson(1, 435, 480), lesson(1, 510, 600), lesson(1, 870, 930), lesson(1, 930, 960), lesson(1, 1470, 1740)];
+    for (const l of all) expect(placeDay(layout, [l], 1), `${l.start_min}`).toEqual(placeDay(layout, [l]));
   });
 });
 

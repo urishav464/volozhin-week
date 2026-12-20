@@ -537,11 +537,11 @@ const kkOf = (): KkData => ({
   orders: [{ group_id: 21, copies: 3, ordered_at: "2026-11-01T10:00:00.000Z" }],
 });
 
-/** Israel's day column at an instant as a date (todayColumn's rule: before 06:30 it is still the day before). */
+/** Israel's day column at an instant as a date (todayColumn's rule: before 06:15 it is still the day before). */
 function columnDate(iso: string): string {
   const [date, hm] = israelLocal(iso).split("T");
   const [h, m] = hm.split(":").map(Number);
-  return h * 60 + m < 390 ? addDays(date, -1) : date;
+  return h * 60 + m < 375 ? addDays(date, -1) : date;
 }
 
 /** Now, to the minute — the page's clock is fixed at it (Playwright's clock); the session stays valid. */
@@ -854,7 +854,7 @@ test.describe("mock build", () => {
     await settled(page);
     await expect(home(page)).toHaveAttribute("data-mode", "before");
     await expect(page.locator("[data-home-week]")).toHaveCount(0);
-    // the calendar's day: «מחר» — or, before 06:30 (still the night of the day before the week), «היום»
+    // the calendar's day: «מחר» — or, before 06:15 (still the night of the day before the week), «היום»
     await expect(page.locator("[data-week-line]")).toHaveText(/^(מחר|היום)$/);
     await expect(page.locator("[aria-current=step]")).toHaveCount(1);
     await expect(page.locator('[data-stage="week"]')).not.toHaveAttribute("aria-current", "step");
