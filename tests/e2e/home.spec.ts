@@ -201,6 +201,19 @@ test.describe("demo build — a trainee's home", () => {
     await expect(nav(page).getByRole("link", { name: "השבוע" })).toHaveAttribute("aria-current", "page");
   });
 
+  test("the content group's slots: listed on the home, and marked «שלנו» in the week", async ({ page }) => {
+    const group = page.locator('[data-home-part="group"]');
+    await expect(group.getByRole("heading", { name: /המשבצות שלנו: קבוצה 1/ })).toBeVisible();
+    await expect(group.locator("[data-group-slot]")).toHaveCount(6);
+    await expect(group.locator('[data-group-slot="1:1350"]')).toContainText("נושא TBD");
+    await noSidewaysScroll(page);
+    await group.getByRole("link", { name: "לראות אותן בלו״ז" }).click();
+    await expect(page).toHaveURL(/\/week$/);
+    await expect(page.locator('[data-cell-group="קבוצה 1"][data-mine]').first()).toContainText("(שלנו)");
+    await expect(page.locator('[data-cell-group="קבוצה 2"][data-mine]')).toHaveCount(0);
+    await noSidewaysScroll(page);
+  });
+
   test("«השבוע» is the week to read: no day marked as anyone's, nothing to place, a lesson opens its page", async ({ page }, info) => {
     await nav(page).getByRole("link", { name: "השבוע" }).click();
     await expect(page.getByRole("heading", { name: "השבוע — לצפייה בלבד" })).toBeVisible();
