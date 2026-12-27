@@ -308,8 +308,25 @@ export interface EditionSettings {
   reader_sent?: { at: string; by: number | null };
   /** v27: each morning's topic by day ("1"–"4"; Sunday none) — schema.sql's v27 step writes it for תשפ"ז; no screen edits it (src/domain/dayTopics.ts). */
   day_topics?: Partial<Record<"0" | "1" | "2" | "3" | "4", string>>;
+  /** The content team's groups and their slots — the owner's SQL writes it; no screen edits it (src/domain/contentGroups.ts). */
+  content_groups?: ContentGroup[];
   /** v26: «תקוע» after this many days with nothing done (1–60, set_grid_rules); absent = 7, «הצעה» (STALE_DAYS, src/domain/pipeline.ts). */
   stale_days?: number;
+}
+
+/** One group of the content team: its name, its topics, who is in it (members.id), and the slots it answers for. */
+export interface ContentGroup {
+  name: string;
+  topics: string[];
+  members: number[];
+  slots: ContentGroupSlot[];
+}
+
+/** A slot by its day and its row's start; the topic to bring there, null while TBD. */
+export interface ContentGroupSlot {
+  day: Day;
+  start: number;
+  topic: string | null;
 }
 
 /** settings.rota_shifts: cuts [morning→afternoon, afternoon→night] in the day's minutes (390 < a < b < 1830, ×5 — the staff clock, STAFF_DAY_START), three names. */

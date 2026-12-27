@@ -4,9 +4,11 @@
 // src/screens/ReadOnlyWeek.tsx): a free cell is only a label, never a button; a card still opens, to read.
 // The reset, phase 2: a free cell says «פנוי» — what the day is short of (its CLOSED lessons) is said once, by its
 // chip's dot and its header, never on a cell. Phase 3: no placing mode — a free cell opens its panel (its chooser).
+import { groupAt } from "../domain/contentGroups";
 import { DAYS, DAY_NAMES, type Day, dayRange, fmt, fmtRange, overlaps } from "../domain/time";
 import type { GridRow, Lesson } from "../domain/types";
 import { DayHeader, needText } from "./DayHeader";
+import { FreeLabel, MINE_CELL } from "./FreeLabel";
 import { type CardOwners, type Lens, LessonCard } from "./LessonCard";
 import { rowActive } from "./layout";
 import { type GridModel, lessonsOfDay, memorialRowFree } from "./model";
@@ -25,11 +27,13 @@ interface Props {
   /** v13: the day header opens the day's panel. */
   onDayPanel?: (day: Day) => void;
   readOnly?: boolean;
+  /** The viewer (members.id): their own group's free slots are marked (contentGroups.ts). */
+  me?: number | null;
 }
 
 const ROW_PX = 92;
 
-export function DayView({ model, lens, day, onDay, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false }: Props) {
+export function DayView({ model, lens, day, onDay, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false, me = null }: Props) {
   const { edition } = model.week;
   const lessons = lessonsOfDay(model, day);
   const roomSort = (l: Lesson) => model.week.rooms.find((r) => r.id === l.room_id)?.sort ?? 0;
@@ -109,7 +113,7 @@ export function DayView({ model, lens, day, onDay, onCell, onLesson, onMemorial,
               </li>
             );
           }
-          return <LessonRow key={row.id} model={model} lens={lens} owners={owners} day={day} row={row} lessons={lessons} onCell={onCell} onLesson={onLesson} readOnly={readOnly} />;
+          return <LessonRow key={row.id} model={model} lens={lens} owners={owners} day={day} row={row} lessons={lessons} onCell={onCell} onLesson={onLesson} readOnly={readOnly} me={me} />;
         })}
       </ol>
     </div>
@@ -126,6 +130,7 @@ function LessonRow({
   onCell,
   onLesson,
   readOnly,
+  me,
 }: {
   model: GridModel;
   lens: Lens;
@@ -136,6 +141,7 @@ function LessonRow({
   onCell: (d: Day, r: GridRow) => void;
   onLesson: (id: number) => void;
   readOnly: boolean;
+  me: number | null;
 }) {
   const here = lessons.filter((l) => l.kind === "lesson" && overlaps(l.start_min, l.end_min, row.start_min, row.end_min));
   const starting = here.filter((l) => l.start_min >= row.start_min).sort((a, b) => a.start_min - b.start_min || a.room_id - b.room_id);
@@ -147,16 +153,14 @@ function LessonRow({
 
   if (here.length === 0) {
     const key = `cell:${day}:${row.start_min}:${row.end_min}`;
-    const tint = "bg-card/70 border-line text-ink-faint";
+    const group = groupAt(model.week.edition.settings, day, row.start_min, me);
+    const tint = `text-ink-faint ${group?.mine ? MINE_CELL : "border border-line bg-card/70"}`;
     if (readOnly) {
       return (
         <li className="flex gap-2">
           {time}
-          <div data-free-cell={key} className={`grid min-h-16 flex-1 place-items-center rounded-xl border text-center text-sm ${tint}`}>
-            <span>
-              פנוי
-              {row.label && <span className="block text-[11px] text-ink-faint">{row.label}</span>}
-            </span>
+          <div data-free-cell={key} className={`grid min-h-16 min-w-0 flex-1 place-items-center overflow-hidden rounded-xl text-center text-sm ${tint}`}>
+            <FreeLabel rowLabel={row.label} group={group} />
           </div>
         </li>
       );
@@ -168,10 +172,9 @@ function LessonRow({
           type="button"
           data-drop={key}
           onClick={() => onCell(day, row)}
-          className={`min-h-16 flex-1 rounded-xl border text-sm transition-colors hover:border-navy/40 ${tint}`}
+          className={`min-h-16 min-w-0 flex-1 rounded-xl text-sm transition-colors hover:border-navy/40 ${tint}`}
         >
-          פנוי
-          {row.label && <span className="block text-[11px] text-ink-faint">{row.label}</span>}
+          <FreeLabel rowLabel={row.label} group={group} />
         </button>
       </li>
     );

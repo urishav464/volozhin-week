@@ -145,7 +145,7 @@ describe("v19 (the reset, phase 4): the logistics home's demo", () => {
     ]);
     expect(rota.prep.every((p) => p.kind === "task" && p.qty === null)).toBe(true);
     // the guests' schedule shows every demo's two approved speakers (a link the demo's instructor issues — logistics issues none)
-    const { token } = new Engine(port.engine(1).week, { memberId: 1, role: "admin", global: true }, undefined, port.shared).issueLink("schedule");
+    const { token } = new Engine(port.engine(1).week, { memberId: 1, role: "admin", global: true }, () => NOW, port.shared).issueLink("schedule");
     const view = await port.public.scheduleView(token);
     expect(view.people.map((p) => [p.bio, p.photo != null])).toEqual([["תיאור לדוגמה", true], ["תיאור לדוגמה ב׳", false]]);
   });

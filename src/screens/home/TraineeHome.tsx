@@ -27,6 +27,7 @@ import { OffersLine, PillLink } from "../myday/parts";
 import { Fold } from "../settings/kit";
 import { EditionSelect } from "../speakers/parts";
 import { actorIn, useWeekStore } from "../weekStore";
+import { GroupSlots } from "./GroupSlots";
 import { CARD, LINK, StageStrip } from "./parts";
 
 export const TAKE_SPEAKER = "לקחת מרצה";
@@ -56,6 +57,7 @@ function Body({ week, memberId }: { week: Week; memberId: number }) {
   const home = useMemo(() => traineeHome(week, teamBoard(week).owners.find((o) => o.id === memberId)?.rows ?? [], now), [week, memberId, now]);
   const recs = useMemo(() => recommendedFor(week, memberId), [week, memberId]);
   const recommends = <Recommends rows={recs} me={memberId} />;
+  const slots = <GroupSlots week={week} memberId={memberId} />;
   const coverage = useMemo(() => weekCoverage(dayCoverage(model)), [model]);
   const offers = <OffersLine model={model} offers={offeredTo(week, memberId)} />;
   const title = (
@@ -70,6 +72,7 @@ function Body({ week, memberId }: { week: Week; memberId: number }) {
       <div className="mx-auto max-w-5xl space-y-4" data-trainee-home>
         {title}
         {offers}
+        {slots}
         {recommends}
         <section data-home-empty className={`${CARD} sm:p-8`}>
           <p className="text-lg text-ink">עוד אין מרצים בטיפולך — בוחרים מרצה מהמאגר, ומתחילים בשיחה.</p>
@@ -110,6 +113,8 @@ function Body({ week, memberId }: { week: Week; memberId: number }) {
       </section>
 
       {offers}
+
+      {slots}
 
       {recommends}
 

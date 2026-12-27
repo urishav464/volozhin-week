@@ -109,11 +109,11 @@ export function ReadOnlyWeek({ port, me }: { port: DataPort; me: Me }) {
         <WeekShiftViews port={port} week={week} kind={view} actor={actor} wide={wide} day={day} onDay={setPicked} />
       ) : wide ? (
         <div className="min-w-0 overflow-auto rounded-lg" style={{ height: "calc(100dvh - 9.5rem)" }}>
-          <GridDesktop model={model} lens="diversity" overKey={null} onCell={nothing} onLesson={onLesson} readOnly />
+          <GridDesktop model={model} lens="diversity" overKey={null} onCell={nothing} onLesson={onLesson} readOnly me={actor.memberId} />
         </div>
       ) : (
         <div className="mx-auto w-full max-w-3xl pb-6">
-          <DayView model={model} lens="diversity" day={day} onDay={setPicked} onCell={nothing} onLesson={onLesson} readOnly />
+          <DayView model={model} lens="diversity" day={day} onDay={setPicked} onCell={nothing} onLesson={onLesson} readOnly me={actor.memberId} />
         </div>
       )}
     </div>

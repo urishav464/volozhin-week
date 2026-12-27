@@ -3,9 +3,11 @@
 // The reset, phase 2: a free cell says «פנוי» — never what the day is short of; that is the day header's one line.
 // `readOnly` («השבוע» of a trainee, src/screens/ReadOnlyWeek.tsx): a free cell is a label, no memorial «+» — a card
 // still opens. Phase 3: no placing mode — a free cell opens its panel (its chooser), a lesson card is dragged to move.
+import { groupAt } from "../domain/contentGroups";
 import { DAYS, type Day, dayRange, fmt, overlaps } from "../domain/time";
 import type { GridRow } from "../domain/types";
 import { DayHeader } from "./DayHeader";
+import { FreeLabel, MINE_CELL } from "./FreeLabel";
 import { type CardOwners, type Lens, LessonCard } from "./LessonCard";
 import { freeCells, placeDay, rowActive } from "./layout";
 import { type GridModel, lessonsOfDay, memorialRowFree } from "./model";
@@ -24,11 +26,13 @@ interface Props {
   onDayPanel?: (day: Day) => void;
   /** Nothing to place, shape or add: a free cell is only a label; a card still opens. */
   readOnly?: boolean;
+  /** The viewer (members.id): their own group's free slots are marked (contentGroups.ts). */
+  me?: number | null;
 }
 
 const COLS = "3.25rem repeat(5, minmax(0, 1fr))";
 
-export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false }: Props) {
+export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial, owners, onDayPanel, readOnly = false, me = null }: Props) {
   const { layout } = model;
   const { edition } = model.week;
 
@@ -96,18 +100,16 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
               {/* empty lesson cells — a lesson's drop targets; what the day is short of is its header's */}
               {free.map((c) => {
                 const key = `cell:${day}:${c.row.start_min}:${c.row.end_min}`;
+                const group = groupAt(edition.settings, day, c.row.start_min, me);
                 if (readOnly) {
                   return (
                     <div
                       key={key}
                       data-free-cell={key}
                       style={{ top: c.top, height: c.height }}
-                      className="absolute inset-x-0 m-0.5 grid place-items-center rounded-lg border border-line bg-card/70 text-center text-[11px] text-ink-faint"
+                      className={`absolute inset-x-0 m-0.5 grid place-items-center overflow-hidden rounded-lg text-center text-[11px] text-ink-faint ${group?.mine ? MINE_CELL : "border border-line bg-card/70"}`}
                     >
-                      <span>
-                        פנוי
-                        {c.row.label && <span className="block text-[10px]">{c.row.label}</span>}
-                      </span>
+                      <FreeLabel rowLabel={c.row.label} group={group} />
                     </div>
                   );
                 }
@@ -118,11 +120,10 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
                     data-drop={key}
                     onClick={() => onCell(day, c.row)}
                     style={{ top: c.top, height: c.height }}
-                    className={`absolute inset-x-0 m-0.5 rounded-lg border border-line bg-card/70 text-center text-[11px] transition-colors hover:border-navy/40 ${overKey === key ? "ring-2 ring-accent" : ""}`}
-                    aria-label={`${fmt(c.row.start_min)} — פנוי`}
+                    className={`absolute inset-x-0 m-0.5 overflow-hidden rounded-lg border border-line bg-card/70 text-center text-[11px] text-ink-faint transition-colors hover:border-navy/40 ${overKey === key ? "ring-2 ring-accent" : ""}`}
+                    aria-label={`${fmt(c.row.start_min)} — פנוי${group ? `, ${group.name}${group.topic ? `: ${group.topic}` : ""}` : ""}`}
                   >
-                    <span className="text-ink-faint">פנוי</span>
-                    {c.row.label && <span className="block text-[10px] text-ink-faint">{c.row.label}</span>}
+                    <FreeLabel rowLabel={c.row.label} group={group} />
                   </button>
                 );
               })}

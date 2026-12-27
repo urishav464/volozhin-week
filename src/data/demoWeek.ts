@@ -21,7 +21,7 @@ import { TEMPLATE_2026 } from "../domain/template2026";
 import { rotaSlots } from "../domain/rota";
 import type { Day } from "../domain/time";
 import {
-  type Approach, type Category, type Gender, LESSON_STAGE_DEFAULTS, type Lesson, type LessonSpeaker, type Pitch, type RosterMember, type SlotAvailability, type SourceFile,
+  type Approach, type Category, type ContentGroup, type Gender, LESSON_STAGE_DEFAULTS, type Lesson, type LessonSpeaker, type Pitch, type RosterMember, type SlotAvailability, type SourceFile,
   type Speaker, type SpeakerContacts, type Week,
 } from "../domain/types";
 import { addDays, israelDate } from "../domain/israelTime";
@@ -280,6 +280,32 @@ export function demoTraineeAvailability(firstId: number): SlotAvailability[] {
     [9, 3, 11],
   ];
   return rows.map(([speaker_id, day, row_id], i) => ({ id: firstId + i, speaker_id, day, row_id, kind: "can", note: null, updated_by: null }));
+}
+
+/** The trainee demo's content groups (src/domain/contentGroups.ts): the trainee's own and another's — synthetic, by TEMPLATE_2026's rows. */
+export function demoContentGroups(trainee: number): ContentGroup[] {
+  const slot = (day: Day, start: number, topic: string | null) => ({ day, start, topic });
+  return [
+    {
+      name: "קבוצה 1",
+      topics: ["נושא לדוגמה א׳", "נושא לדוגמה ב׳"],
+      members: [trainee, 3],
+      slots: [
+        slot(0, 1050, "נושא לדוגמה א׳"),
+        slot(1, 960, "נושא לדוגמה א׳"),
+        slot(1, 1350, null),
+        slot(2, 1470, "נושא לדוגמה ב׳"),
+        slot(3, 1200, "נושא לדוגמה ב׳"),
+        slot(4, 870, "נושא לדוגמה א׳"),
+      ],
+    },
+    {
+      name: "קבוצה 2",
+      topics: ["נושא לדוגמה ג׳"],
+      members: [4],
+      slots: [slot(0, 1200, "נושא לדוגמה ג׳"), slot(1, 1050, "נושא לדוגמה ג׳"), slot(2, 1050, "נושא לדוגמה ג׳"), slot(3, 960, null), slot(4, 960, "נושא לדוגמה ג׳")],
+    },
+  ];
 }
 
 /**

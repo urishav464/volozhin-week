@@ -8,7 +8,7 @@ import { type DemoPool, DemoSpeakers } from "./demoSpeakers";
 import { DemoRota, seedDemoRota } from "./demoRota";
 import { DemoKk, type DemoLinkStore, DemoLinks, DemoPublic, demoToken, seedDemoLinks } from "./demoLinks";
 import {
-  DEMO_FALLEN, demoContacts, demoLogisticsStart, seedDemoFollowUps, seedDemoLogisticsHome, demoTraineeAvailability, demoFallenContacts, seedDemoTrainee, demoHistory, demoLog, demoPastReviews, demoReviews, demoTransport,
+  DEMO_FALLEN, demoContacts, demoLogisticsStart, seedDemoFollowUps, seedDemoLogisticsHome, demoTraineeAvailability, demoFallenContacts, seedDemoTrainee, demoContentGroups, demoHistory, demoLog, demoPastReviews, demoReviews, demoTransport,
   demoWeek, seedDemoGuests, seedDemoLogistics, seedDemoPresentations, seedDemoSources,
 } from "./demoWeek";
 import { DemoReviews } from "./demoReviews";
@@ -121,12 +121,15 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
   milestones: DemoMilestone[];
   snapshots: (ExportSnapshot & { edition_id: number })[] = [];
   private readonly listeners = new Set<() => void>();
+  /** A test's own clock (opts.now), its engines' too; undefined = the real one. */
+  private readonly clock: (() => string) | undefined;
 
   constructor(
     private readonly actor: Actor = { memberId: 1, role: "admin", global: true },
     opts: DemoOptions = {},
   ) {
     const week = demoWeek();
+    this.clock = opts.now;
     const nowIso = (opts.now ?? (() => new Date().toISOString()))();
     if (opts.trainee || opts.logistics) week.edition.kind = "real";
     if (opts.logistics) week.edition.start_date = demoLogisticsStart(nowIso);
@@ -135,6 +138,7 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     if (opts.trainee) {
       week.slotAvailability.push(...demoTraineeAvailability(Math.max(0, ...week.slotAvailability.map((v) => v.id)) + 1));
       seedDemoTrainee(week, DEMO_TRAINEE.memberId, nowIso);
+      week.edition.settings.content_groups = demoContentGroups(DEMO_TRAINEE.memberId);
     }
     if (opts.logisticsStaff) week.team.push({ ...DEMO_STAFF_MEMBER });
     // whose address the demo signs in with: the instructor's (member 1), the trainee's (DEMO_TRAINEE), logistics' (DEMO_LOGISTICS)
@@ -178,7 +182,8 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     this.logisticsHome = new DemoLogisticsHome(this, actor);
     // seeded as the demo's instructor (member 1), whoever the demo user is
     this.seeding = true;
-    seedDemoLinks(this.newEngine(this.engine(week.edition.id).week, { memberId: 1, role: "admin", global: true }));
+    // by the demo's own clock (opts.now): a test's fixed date would else give links that have already expired (link_past)
+    seedDemoLinks(this.newEngine(this.engine(week.edition.id).week, { memberId: 1, role: "admin", global: true }, () => nowIso), Date.parse(nowIso));
     this.seeding = false;
     // «תורנויות» (v16): cohorts, groups, presence, last year's duties, staff shifts, preparations — no assignments
     // the edition's first logistics member (member 5, «לוגיסטיקה (הדגמה)», in every demo — the staff demo's too)
@@ -193,9 +198,9 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     if (opts.logistics) this.visits = seedDemoLogisticsHome(this.engine(week.edition.id).week, me, nowIso);
   }
 
-  private newEngine(week: Week, actor: Actor = this.actor): Engine {
+  private newEngine(week: Week, actor: Actor = this.actor, now: (() => string) | undefined = this.clock): Engine {
     const editionId = week.edition.id;
-    return new Engine(week, actor, undefined, this.shared, () => [...this.engines.values()].map((e) => e.week), (scope, subject) =>
+    return new Engine(week, actor, now, this.shared, () => [...this.engines.values()].map((e) => e.week), (scope, subject) =>
       demoToken(scope, editionId, subject, this.seeding),
     );
   }
