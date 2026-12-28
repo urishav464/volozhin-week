@@ -8,7 +8,7 @@ import { groupAt } from "../domain/contentGroups";
 import { DAYS, DAY_NAMES, type Day, dayRange, fmt, fmtRange, overlaps } from "../domain/time";
 import type { GridRow, Lesson } from "../domain/types";
 import { DayHeader, needText } from "./DayHeader";
-import { FreeLabel, MINE_CELL } from "./FreeLabel";
+import { freeCellOwner, FreeLabel, MINE_CELL } from "./FreeLabel";
 import { type CardOwners, type Lens, LessonCard } from "./LessonCard";
 import { rowActive } from "./layout";
 import { type GridModel, lessonsOfDay, memorialRowFree } from "./model";
@@ -154,6 +154,7 @@ function LessonRow({
   if (here.length === 0) {
     const key = `cell:${day}:${row.start_min}:${row.end_min}`;
     const group = groupAt(model.week.edition.settings, day, row.start_min, me);
+    const own = freeCellOwner(model, lens, owners, day, row.start_min);
     const tint = `text-ink-faint ${group?.mine ? MINE_CELL : "border border-line bg-card/70"}`;
     if (readOnly) {
       return (
@@ -171,10 +172,12 @@ function LessonRow({
         <button
           type="button"
           data-drop={key}
+          data-slot-owner={own.key}
           onClick={() => onCell(day, row)}
-          className={`min-h-16 min-w-0 flex-1 rounded-xl text-sm transition-colors hover:border-navy/40 ${tint}`}
+          style={own.style}
+          className={`${own.fade} min-h-16 min-w-0 flex-1 rounded-xl text-sm transition-colors hover:border-navy/40 ${tint}`}
         >
-          <FreeLabel rowLabel={row.label} group={group} />
+          <FreeLabel rowLabel={row.label} group={group} who={own.who} />
         </button>
       </li>
     );

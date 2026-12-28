@@ -8,6 +8,7 @@
 import { type FormEvent, useId, useState } from "react";
 import type { DataPort } from "../../data/port";
 import type { LessonReview, ReviewFields } from "../../data/reviews";
+import { answersFor } from "../../domain/handler";
 import { byGender } from "../../domain/names";
 import { INVITE_LABEL, type InviteAgain, REVIEW_TEXT_MAX, type ReviewWindow, reviewWindow } from "../../domain/reviews";
 import type { Lesson, Week } from "../../domain/types";
@@ -28,7 +29,7 @@ const NO_RATING = "";
 
 /** What the viewer may do with a lesson's «איך עבר», and its words — derived, so «אחרי השבוע» and its tests agree. */
 export interface ReviewAccess {
-  /** The viewer may write: an edition admin always; the handler once the window is open (never logistics). */
+  /** The viewer may write: an edition admin always; the handler and the slot's group (v28) once the window is open (never logistics). */
   mayWrite: boolean;
   win: ReviewWindow;
   isAdmin: boolean;
@@ -55,12 +56,12 @@ export interface ReviewFormProps extends ReviewAccess {
   onSaved?: () => void;
 }
 
-/** Pure: the access part of ReviewForm's props for a viewer (`handler`: the lesson's, src/domain/handler.ts). */
-export function reviewFormProps(week: Week, lesson: Lesson, actor: Actor, handler: number | null, review: LessonReview | null, nowIso: string): ReviewAccess {
+/** Pure: the access part of ReviewForm's props for a viewer (who answers for the lesson: src/domain/handler.ts). */
+export function reviewFormProps(week: Week, lesson: Lesson, actor: Actor, review: LessonReview | null, nowIso: string): ReviewAccess {
   const win = reviewWindow(week.edition, lesson, nowIso);
   const lead = week.lessonSpeakers.find((x) => x.lesson_id === lesson.id && x.role === "lead");
   const speaker = lead ? week.speakers.find((s) => s.id === lead.speaker_id) : undefined;
-  const handlerHere = handler != null && handler === actor.memberId;
+  const handlerHere = answersFor(week, lesson, actor.memberId);
   return {
     mayWrite: actor.canEdit && (actor.isAdmin || (handlerHere && win.state === "open")),
     win,
@@ -108,7 +109,7 @@ export function ReviewForm({
     const why = imported
       ? "מחזור שיובא: את «איך עבר» של שנים קודמות כותב/ת המדריך/ה."
       : !handlerHere && !isAdmin
-        ? "כותבים מי שמטפל/ת במרצה והמדריך/ה."
+        ? "כותבים מי שמטפל/ת במרצה, הקבוצה של המשבצת והמדריך/ה."
         : win.state === "before"
           ? `אפשר לכתוב מ-${dateText(win.opensOn)}, היום שאחרי השיעור (לפי שעון ישראל). המדריך/ה יכול/ה תמיד.`
           : win.state === "tbd"
@@ -161,7 +162,7 @@ export function ReviewForm({
         {imported
           ? "מחזור שיובא: את «איך עבר» של שנים קודמות כותב/ת המדריך/ה. גלוי לצוות התוכן ולמדריך/ה בלבד · בלי מספרי טלפון"
           : isAdmin && win.state !== "open"
-            ? "המדריך/ה יכול/ה לכתוב בכל זמן. מי שמטפל/ת במרצה — מהיום שאחרי השיעור."
+            ? "המדריך/ה יכול/ה לכתוב בכל זמן. מי שמטפל/ת במרצה והקבוצה של המשבצת — מהיום שאחרי השיעור."
           : "גלוי לצוות התוכן ולמדריך/ה בלבד · בלי מספרי טלפון"}
       </p>
       <Field id={`${id}-well`} label="מה עבד (לא חובה)">

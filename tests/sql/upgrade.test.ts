@@ -1,8 +1,8 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v24 (eb03132), v25 (81b1410) and
-// v26 (ed9aa85, what production runs); each new version adds the commit production runs and drops the oldest
-// (CLAUDE.md; v13–v23 were dropped once production ran v26 and v27 came, and their branches below stay as the
+// that, from the last three versions' bases read from git history — v25 (81b1410), v26 (ed9aa85) and
+// v27 (481e94d, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v24 were dropped once production ran v27 and v28 came, and their branches below stay as the
 // record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
@@ -57,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "eb03132", version: 24 }, // meals, the caterer, shopping runs
   { commit: "81b1410", version: 25 }, // transports logistics' own, apart from the payment
-  { commit: "ed9aa85", version: 26 }, // the week built speaker-first — what production runs before v27
+  { commit: "ed9aa85", version: 26 }, // the week built speaker-first
+  { commit: "481e94d", version: 27 }, // תשפ"ז's mornings by topic — what production runs before v28
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -393,8 +393,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v27, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(27);
+  it("is v28, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(28);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;

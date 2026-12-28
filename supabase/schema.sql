@@ -121,10 +121,20 @@ create schema if not exists app;
 -- 13:30–14:30, the night ending 06:15, no «דרך ארץ» and no «זמן זיכרון» — its
 -- speakers' marks carried to the new rows, each morning's topic in its settings.
 -- No new table or function.
+-- v28: a slot's group (DECISIONS «גרסה 28»). settings.content_groups — written by
+-- the owner alone, here in the SQL Editor or as a global admin — now also says who
+-- answers for a lesson: every member of the group whose slot a CLOSED lesson starts
+-- in works on it as its handler does (app.answers_for_lesson: reopen, move, the
+-- stages, «איך עבר»), and reads and writes its lead speaker's contacts and its
+-- transport details, in a real edition that is not archived; the handler keeps every
+-- right. In a draft, a member acts on the pitch of a speaker a groupmate handles
+-- (app.answers_for_pitch), never an outsider's. The speaker's own record, the call and
+-- the hand-over stay the handler's. No new table; the new functions are app's: none
+-- for a browser.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 27 $$;
+  as $$ select 28 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -992,18 +1002,54 @@ create policy speaker_photos_read on public.speaker_photos for select to authent
 -- policy; set_speaker_contacts writes for the same people). load_week and
 -- every other function leave these columns out.
 
+-- v28: is the member in the group that holds the slot this start is in? The slot is
+-- the edition's lesson row the start falls inside (a lesson split out of a row is the
+-- row's; one merged over two rows is the first's); the group is the first in
+-- settings.content_groups with a name and that slot — groupAt's rule
+-- (src/domain/contentGroups.ts), which the screens draw. Anything of another shape is
+-- nobody's: compared as jsonb, never cast, so a wrong value cannot fail a read.
+create or replace function app.in_slot_group(p_edition bigint, p_day integer, p_start integer, p_member bigint) returns boolean
+  language sql stable security definer set search_path = ''
+  as $$
+    select coalesce((
+      select p_member is not null and jsonb_typeof(g.v -> 'members') = 'array' and g.v -> 'members' @> jsonb_build_array(p_member)
+        from public.editions e
+        cross join lateral (select r.start_min from app.lesson_rows(e.id, p_day) r where r.start_min <= p_start and p_start < r.end_min limit 1) row_
+        cross join lateral jsonb_array_elements(
+          case when jsonb_typeof(e.settings -> 'content_groups') = 'array' then e.settings -> 'content_groups' else '[]'::jsonb end) with ordinality g(v, n)
+       where e.id = p_edition
+         and jsonb_typeof(g.v -> 'name') = 'string' and g.v ->> 'name' ~ '\S'
+         and exists (
+           select 1 from jsonb_array_elements(case when jsonb_typeof(g.v -> 'slots') = 'array' then g.v -> 'slots' else '[]'::jsonb end) s(v)
+            where s.v -> 'day' = to_jsonb(p_day) and s.v -> 'start' = to_jsonb(row_.start_min))
+       order by g.n
+       limit 1), false)
+  $$;
+
 -- The real, non-archived edition in which I handle this speaker (content or
--- admin there), if any — the newest.
+-- admin there) — or, v28, in which they lead a closed lesson in my group's slot —,
+-- if any: the newest.
 create or replace function app.contacts_edition(p_speaker bigint) returns bigint
   language sql stable security definer set search_path = ''
   as $$
-    select a.edition_id from public.approaches a
-      join public.editions e on e.id = a.edition_id
-     where a.speaker_id = p_speaker
-       and e.kind = 'real' and e.status <> 'archived'
-       and a.owner_member_id = app.my_member_id(a.edition_id)
-       and app.my_role(a.edition_id) in ('admin', 'content')
-     order by a.edition_id desc
+    select x.edition_id from (
+      select a.edition_id from public.approaches a
+        join public.editions e on e.id = a.edition_id
+       where a.speaker_id = p_speaker
+         and e.kind = 'real' and e.status <> 'archived'
+         and a.owner_member_id = app.my_member_id(a.edition_id)
+         and app.my_role(a.edition_id) in ('admin', 'content')
+      union all
+      select l.edition_id from public.lesson_speakers ls
+        join public.lessons l on l.id = ls.lesson_id
+        join public.editions e on e.id = l.edition_id
+       where ls.speaker_id = p_speaker and ls.role = 'lead'
+         and l.kind = 'lesson' and l.state = 'closed'
+         and e.kind = 'real' and e.status <> 'archived'
+         and app.my_role(l.edition_id) in ('admin', 'content')
+         and app.in_slot_group(l.edition_id, l.day, l.start_min, app.my_member_id(l.edition_id))
+    ) x
+     order by x.edition_id desc
      limit 1
   $$;
 
@@ -1116,6 +1162,20 @@ create or replace function public.propose(
   end
   $$;
 
+-- v28: may this member act on the pitch (set it, close it, take it out)? Its speaker's
+-- handler — or, in a slot of the member's group, a groupmate of that handler. Never on
+-- an outsider's speaker: closing them opens their contacts to the whole group. A
+-- speaker nobody handles is no one's.
+create or replace function app.answers_for_pitch(p_lesson bigint, p_owner bigint, p_me bigint) returns boolean
+  language sql stable security definer set search_path = ''
+  as $$
+    select coalesce(p_owner = p_me, false) or (p_owner is not null and exists (
+      select 1 from public.lessons l
+       where l.id = p_lesson and l.kind = 'lesson'
+         and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me)
+         and app.in_slot_group(l.edition_id, l.day, l.start_min, p_owner)))
+  $$;
+
 create or replace function public.unpropose(p_pitch bigint) returns void
   language plpgsql security definer set search_path = ''
   as $$
@@ -1129,7 +1189,7 @@ create or replace function public.unpropose(p_pitch bigint) returns void
     v_me := app.require_editor(v_p.edition_id);
     select * into v_a from public.approaches where id = v_p.approach_id;
     -- coalesce: an approach nobody holds (owner NULL) is no one's — NULL must not slip past the NOT
-    if not (app.my_role(v_p.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false) or coalesce(v_p.proposed_by = v_me, false)) then
+    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_me) or coalesce(v_p.proposed_by = v_me, false)) then
       perform app.refuse('forbidden');
     end if;
     if v_p.state not in ('candidate', 'approached') then return; end if;
@@ -1159,7 +1219,7 @@ create or replace function public.set_pitch(p_pitch bigint, p_state text) return
     if v_p.id is null then perform app.refuse('cell_closed'); end if;
     v_me := app.require_editor(v_p.edition_id);
     if p_state not in ('candidate', 'approached', 'declined') then perform app.refuse('bad_shape'); end if;
-    if not (app.my_role(v_p.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false)) then perform app.refuse('forbidden'); end if;
+    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_me)) then perform app.refuse('forbidden'); end if;
     if (select state from public.lessons where id = v_p.lesson_id) <> 'draft' then perform app.refuse('cell_closed'); end if;
     if v_p.state not in ('candidate', 'approached', 'declined') then return; end if;
     -- v14: no vetting gate here (close_lesson's alone). «החזרה לתהליך»: a declined
@@ -1187,7 +1247,7 @@ create or replace function public.close_lesson(p_pitch bigint) returns void
     if v_p.id is null then perform app.refuse('cell_closed'); end if;
     v_me := app.require_editor(v_p.edition_id);
     select * into v_a from public.approaches where id = v_p.approach_id for update;
-    if not (app.my_role(v_p.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false)) then perform app.refuse('forbidden'); end if;
+    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_me)) then perform app.refuse('forbidden'); end if;
     select * into v_l from public.lessons where id = v_p.lesson_id for update;
     if v_l.state <> 'draft' or v_p.state not in ('candidate', 'approached') then perform app.refuse('cell_closed'); end if;
     select * into v_s from public.speakers where id = v_a.speaker_id;
@@ -1216,7 +1276,6 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
   declare
     v_l     public.lessons;
     v_me    bigint;
-    v_owner bigint;
     v_admin boolean;
   begin
     select * into v_l from public.lessons where id = p_lesson for update;
@@ -1224,10 +1283,7 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
     v_me := app.require_editor(v_l.edition_id);
     if v_l.state <> 'closed' then return; end if;
     v_admin := app.my_role(v_l.edition_id) = 'admin';
-    select a.owner_member_id into v_owner from public.lesson_speakers x
-      join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = v_l.edition_id
-     where x.lesson_id = v_l.id and x.role = 'lead';
-    if not v_admin and v_owner is distinct from v_me then perform app.refuse('forbidden'); end if;
+    if not v_admin and not app.answers_for_lesson(v_l.id, v_me) then perform app.refuse('forbidden'); end if;
     if v_l.approval = 'approved' and not v_admin then perform app.refuse('approved_locked'); end if;
     -- v25: a transport logistics arranged is not undone by the handler (it was the
     -- approval's lock before: approved_locked); an admin of the edition still may
@@ -1266,7 +1322,6 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
   declare
     v_l     public.lessons;
     v_me    bigint;
-    v_owner bigint;
     v_c     text;
     v_unarr boolean;
     v_dn    text;
@@ -1278,10 +1333,7 @@ create or replace function public.move_lesson(p_lesson bigint, p_day integer, p_
     -- v11: a memorial slot stays in its memorial row (a plan moves between slots instead)
     if v_l.kind = 'memorial' then perform app.refuse('memorial_slot'); end if;
     if v_l.state = 'closed' and app.my_role(v_l.edition_id) <> 'admin' then
-      select a.owner_member_id into v_owner from public.lesson_speakers x
-        join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = v_l.edition_id
-       where x.lesson_id = v_l.id and x.role = 'lead';
-      if v_owner is distinct from v_me then perform app.refuse('forbidden'); end if;
+      if not app.answers_for_lesson(v_l.id, v_me) then perform app.refuse('forbidden'); end if;
       -- v25 (the second review): the lock holds on a move — a transport logistics
       -- arranged is not un-arranged by its handler's drag to another day or start
       -- (an admin's move un-arranges it, below); another room alone is anyone's
@@ -3001,9 +3053,21 @@ create or replace function app.lesson_handler(p_lesson bigint) returns bigint
      limit 1
   $$;
 
+-- v28: does this member answer for the lesson? Its handler, or a member of the group
+-- whose slot it starts in. (The caller's role is each command's own check.)
+create or replace function app.answers_for_lesson(p_lesson bigint, p_me bigint) returns boolean
+  language sql stable security definer set search_path = ''
+  as $$
+    select coalesce(app.lesson_handler(p_lesson) = p_me, false) or exists (
+      select 1 from public.lessons l
+       where l.id = p_lesson and l.kind = 'lesson'
+         and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me))
+  $$;
+
 -- Who may see (and write) a lesson's transport details: a global admin; in a
 -- real edition that is not archived, that edition's admins (v18), the content
--- member who handles the lesson — and that edition's logistics members (v22: both
+-- members who answer for the lesson (its handler; v28: its slot's group, once it is
+-- closed) — and that edition's logistics members (v22: both
 -- logistics roles) from the moment a transport is asked (v25: whatever the
 -- payment's approval says — the transport has none; v18–v24 while the request was
 -- pending or approved; before, only once approved), never when none is asked.
@@ -3017,7 +3081,7 @@ create or replace function app.may_see_transport(p_lesson bigint) returns boolea
       select 1 from public.lessons l join public.editions e on e.id = l.edition_id
        where l.id = p_lesson and e.kind = 'real' and e.status <> 'archived'
          and (   app.my_role(l.edition_id) = 'admin'
-              or (app.my_role(l.edition_id) = 'content' and app.lesson_handler(l.id) = app.my_member_id(l.edition_id))
+              or (app.my_role(l.edition_id) = 'content' and l.state = 'closed' and app.answers_for_lesson(l.id, app.my_member_id(l.edition_id)))
               or (app.is_logistics_role(app.my_role(l.edition_id)) and l.transport <> 'none')))
   $$;
 
@@ -3040,13 +3104,13 @@ create or replace function app.stage_lesson(p_lesson bigint) returns public.less
   end
   $$;
 
--- The handler of a closed lesson, or an admin of its edition.
+-- Whoever answers for a closed lesson (its handler; v28: its slot's group), or an admin of its edition.
 create or replace function app.require_handler(p_lesson public.lessons, p_me bigint) returns void
   language plpgsql stable security definer set search_path = ''
   as $$
   begin
     if p_lesson.state <> 'closed' then perform app.refuse('not_closed'); end if;
-    if not (app.my_role(p_lesson.edition_id) = 'admin' or coalesce(app.lesson_handler(p_lesson.id) = p_me, false)) then
+    if not (app.my_role(p_lesson.edition_id) = 'admin' or app.answers_for_lesson(p_lesson.id, p_me)) then
       perform app.refuse('not_handler');
     end if;
   end
@@ -6952,7 +7016,7 @@ create or replace function app.earlier_edition(p_other public.editions, p_this p
 -- Write (or rewrite) a closed lesson's «איך עבר», at the version on screen (0: none
 -- yet). Refusals, in this order: the lesson gone `stale`; not a member
 -- `not_member`; logistics `forbidden`; an archive `archived` (its admins may);
--- not a closed lesson `not_closed`; neither its handler nor an admin
+-- not a closed lesson `not_closed`; neither its handler, its slot's group (v28) nor an admin
 -- `not_handler`; the handler before the lesson's day has passed in Israel, or
 -- while the week's date is TBD, `review_closed`; another version `stale`; a text
 -- longer than 2000, an answer outside yes/no/maybe or a rating outside 1–5
@@ -6986,7 +7050,7 @@ create or replace function public.save_lesson_review(
     if v_l.state <> 'closed' or v_l.kind <> 'lesson' then perform app.refuse('not_closed'); end if;
     v_me := app.my_member_id(v_l.edition_id);
     if v_role <> 'admin' then
-      if app.lesson_handler(v_l.id) is distinct from v_me then perform app.refuse('not_handler'); end if;
+      if not app.answers_for_lesson(v_l.id, v_me) then perform app.refuse('not_handler'); end if;
       if v_ed.start_date is null
          or (now() at time zone 'Asia/Jerusalem')::date < app.review_opens_on(v_ed.start_date, v_l.day, v_l.end_min) then
         perform app.refuse('review_closed');

@@ -204,7 +204,7 @@ function AfterItem({
   onSaved: () => void;
 }) {
   const actor = actorIn(me, week.edition);
-  const access = reviewFormProps(week, r.lesson, actor, r.handler, review, nowIso);
+  const access = reviewFormProps(week, r.lesson, actor, review, nowIso);
   const lead = week.lessonSpeakers.find((x) => x.lesson_id === r.lesson.id && x.role === "lead");
   const speaker = lead ? week.speakers.find((s) => s.id === lead.speaker_id) : undefined;
   const handlerName = r.handler != null ? (week.team.find((m) => m.id === r.handler)?.display_name ?? "חבר/ת צוות") : "בלי אחראי/ת";

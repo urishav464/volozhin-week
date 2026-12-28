@@ -6,7 +6,7 @@ import { ARCHIVE_ROOM } from "../../src/data/importRules";
 import { SCHEMA, dropDatabase, freshDatabase, google } from "../sql/db";
 import { photoBase64 } from "../../src/testing/photos";
 import {
-  answers, APPROACHES, type At, CONTACTS, contactsLine, contactsRead, type Driver, EDITION, editionLines, fallenContactsLine, fallenLine, fileLine, filePath, FOREIGN_ROOM,
+  answers, contentGroupsOf, APPROACHES, type At, CONTACTS, contactsLine, contactsRead, type Driver, EDITION, editionLines, fallenContactsLine, fallenLine, fileLine, filePath, FOREIGN_ROOM,
   archiveLessonLine, archivePayloadOf, FOREIGN_EDITION, importRead, lookupRead, speakerRows,
   FOREIGN_TRAINEE, kkGroupLine, type KkStepFields, planLine, purgeRead, reviewLine,
   TOUCH_SENTINEL, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, approachLine, photoLine, photoTag, poolLine, publicRead, ROOMS, ROSTER,
@@ -242,6 +242,10 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
       }
       if ("firstDayFrom" in step) {
         await db.query("update public.editions set first_day_from = $2 where id = $1", [ed, step.firstDayFrom]);
+        return "ok";
+      }
+      if ("contentGroups" in step) {
+        await db.query("update public.editions set settings = settings || jsonb_build_object('content_groups', $2::jsonb) where id = $1", [ed, JSON.stringify(contentGroupsOf(step.contentGroups, memberId))]);
         return "ok";
       }
       if ("coSpeaker" in step) {

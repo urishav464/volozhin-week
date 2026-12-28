@@ -22,7 +22,7 @@ import { statusLabel } from "../lib/labels";
 import { DayView } from "../grid/DayView";
 import { GridDesktop } from "../grid/GridDesktop";
 import type { Lens } from "../grid/LessonCard";
-import { ownerColors } from "../grid/owners";
+import { lensOwners, type OwnerKey } from "../grid/owners";
 import { DayPanel } from "../grid/DayPanel";
 import { weekBalance } from "../rules/balance";
 import { type DragItem, type DropTarget, useMouseDrag } from "../grid/dnd";
@@ -73,7 +73,7 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
   const { editions, editionId, week, problem, reload } = store;
   const [lens, setLens] = useState<Lens>("diversity");
   // the «אחריות» lens's «רק של X» (v13): a member's id, «בלי אחראי/ת», or everyone
-  const [onlyOwner, setOnlyOwner] = useState<number | "none" | null>(null);
+  const [onlyOwner, setOnlyOwner] = useState<OwnerKey | "none" | null>(null);
   const [day, setDay] = useState<Day>(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [toast, setToast] = useState<Toast>(null);
@@ -317,8 +317,8 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
 
   // The diversity lens (v13): what each topic's colour is and how many of the week's closed lessons have it
   // (the empty cells say «דרושה מרצה» / «דרוש מרצה» themselves); «לפי ימים» opens the topic × day table.
-  const team = ownerColors(model.week.team);
-  const owners = { colorOf: new Map(team.map((m) => [m.id, m.color])), only: onlyOwner };
+  const team = lensOwners(model);
+  const owners = { of: new Map(team.map((m) => [m.key, m])), only: onlyOwner };
   const topics = (
     <ul aria-label="מקרא הנושאים" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-soft">
       {weekTopics(model).map(({ category: c, count }) => (
@@ -355,10 +355,10 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
       </Fold>
     ));
 
-  // The owner lens (v13): a colour per handler, on drafts too; «רק של X» fades the others' cards.
+  // The owner lens (v13): a colour per handler — v28: per group, its free slots too —, on drafts too; «רק של X» fades the others' cards.
   const ownerLegend = lens === "owner" && (
     <div role="group" aria-label="מקרא האחריות" className="flex flex-wrap items-center gap-1.5 text-xs">
-      {[...team.map((m) => ({ key: m.id as number | "none", name: m.name, color: m.color })), { key: "none" as const, name: "בלי אחראי/ת", color: NO_TOPIC_COLOR }].map((m) => (
+      {[...team.map((m) => ({ key: m.key as OwnerKey | "none", name: m.name, who: m.who, color: m.color })), { key: "none" as const, name: "בלי אחראי/ת", who: "", color: NO_TOPIC_COLOR }].map((m) => (
         <button
           key={m.key}
           type="button"
@@ -368,6 +368,7 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
         >
           <span aria-hidden className={`size-2.5 rounded-full ${onlyOwner === m.key ? "ring-1 ring-white/80" : ""}`} style={{ backgroundColor: m.color }} />
           {onlyOwner === m.key ? `רק של ${m.name}` : m.name}
+          {typeof m.key === "string" && m.who && <span className="font-normal">({m.who})</span>}
         </button>
       ))}
       {onlyOwner != null && (

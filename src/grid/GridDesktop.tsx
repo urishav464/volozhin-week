@@ -7,7 +7,7 @@ import { groupAt } from "../domain/contentGroups";
 import { DAYS, type Day, dayRange, fmt, overlaps } from "../domain/time";
 import type { GridRow } from "../domain/types";
 import { DayHeader } from "./DayHeader";
-import { FreeLabel, MINE_CELL } from "./FreeLabel";
+import { freeCellOwner, FreeLabel, MINE_CELL } from "./FreeLabel";
 import { type CardOwners, type Lens, LessonCard } from "./LessonCard";
 import { freeCells, placeDay, rowActive } from "./layout";
 import { type GridModel, lessonsOfDay, memorialRowFree } from "./model";
@@ -101,6 +101,7 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
               {free.map((c) => {
                 const key = `cell:${day}:${c.row.start_min}:${c.row.end_min}`;
                 const group = groupAt(edition.settings, day, c.row.start_min, me);
+                const own = freeCellOwner(model, lens, owners, day, c.row.start_min);
                 if (readOnly) {
                   return (
                     <div
@@ -118,12 +119,13 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
                     key={key}
                     type="button"
                     data-drop={key}
+                    data-slot-owner={own.key}
                     onClick={() => onCell(day, c.row)}
-                    style={{ top: c.top, height: c.height }}
-                    className={`absolute inset-x-0 m-0.5 overflow-hidden rounded-lg border border-line bg-card/70 text-center text-[11px] text-ink-faint transition-colors hover:border-navy/40 ${overKey === key ? "ring-2 ring-accent" : ""}`}
+                    style={{ top: c.top, height: c.height, ...own.style }}
+                    className={`${own.fade} absolute inset-x-0 m-0.5 overflow-hidden rounded-lg border border-line bg-card/70 text-center text-[11px] text-ink-faint transition-colors hover:border-navy/40 ${overKey === key ? "ring-2 ring-accent" : ""}`}
                     aria-label={`${fmt(c.row.start_min)} — פנוי${group ? `, ${group.name}${group.topic ? `: ${group.topic}` : ""}` : ""}`}
                   >
-                    <FreeLabel rowLabel={c.row.label} group={group} />
+                    <FreeLabel rowLabel={c.row.label} group={group} who={own.who} />
                   </button>
                 );
               })}

@@ -12,12 +12,15 @@ import { type ApproachStatus, LIVE_PITCH, type Lesson } from "../domain/types";
 import { statusLabel } from "../lib/labels";
 import { Chip, GenderDot, Initials, NO_TOPIC_COLOR, ReconfirmDot, StageDots } from "./bits";
 import { type GridModel, pitchSpeaker } from "./model";
-import { lessonOwner } from "./owners";
+import { type LensOwner, lessonOwner, lessonOwnerKey, type OwnerKey } from "./owners";
 
 /** The week's lenses (WeekScreen): a card is drawn under «גיוון» and «אחריות»; «התקדמות» and «תורנויות» replace the grid. */
 export type Lens = "diversity" | "progress" | "owner" | "rota";
-/** The «אחריות» lens's colour per handler, and «רק של X» (v13): the others' cards fade. */
-export type CardOwners = { colorOf: Map<number, string>; only: number | "none" | null };
+/** The «אחריות» lens's owners — a handler, or (v28) a slot's group — and «רק של X» (v13): the others' cards fade. */
+export type CardOwners = { of: Map<OwnerKey, LensOwner>; only: OwnerKey | "none" | null };
+
+/** «רק של X»: is this owner's card or free slot faded? */
+export const fadedBy = (owners: CardOwners | undefined, key: OwnerKey | null): boolean => owners?.only != null && (owners.only === "none" ? key != null : key !== owners.only);
 
 interface Props {
   model: GridModel;
@@ -45,10 +48,11 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
   const room = model.week.rooms.find((r) => r.id === lesson.room_id);
   // the «אחריות» lens: the handler's colour as the stripe, on drafts too; «רק של X» fades the rest
   // a handler counts when the legend has them (a member who left has no colour: their lessons read «בלי אחראי/ת», alike everywhere)
-  const rawOwner = lens === "owner" ? lessonOwner(model, lesson) : null;
-  const ownerId = rawOwner != null && owners?.colorOf.has(rawOwner) ? rawOwner : null;
-  const ownerColor = ownerId != null ? owners?.colorOf.get(ownerId) : undefined;
-  const faded = lens === "owner" && owners?.only != null && lesson.kind === "lesson" && (owners.only === "none" ? ownerId != null : ownerId !== owners.only);
+  const rawOwner = lens === "owner" ? lessonOwnerKey(model, lesson) : null;
+  const entry = rawOwner != null ? owners?.of.get(rawOwner) : undefined;
+  const ownerId = entry?.key ?? null;
+  const ownerColor = entry?.color;
+  const faded = lens === "owner" && lesson.kind === "lesson" && fadedBy(owners, ownerId);
   const common = {
     "data-lesson-id": lesson.id,
     "data-owner": lens === "owner" && lesson.kind === "lesson" ? (ownerId ?? "none") : undefined,
@@ -132,6 +136,11 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
               <span className="text-[11px] text-ink-faint">{lesson.parallel_reason ? "מקביל — ללא מרצה" : "מעוצב — ללא מרצה"}</span>
             ))}
         </span>
+        {!compact && typeof ownerId === "string" && (
+          <span title={entry?.who} className="mt-0.5 block truncate text-[10px] text-ink-soft">
+            {entry?.who}
+          </span>
+        )}
       </button>
     );
   }
@@ -140,7 +149,9 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
   const lead = model.leadOf.get(lesson.id);
   const cat = lesson.category_id != null ? model.categoryById.get(lesson.category_id) : undefined;
   const stages = stagesOf(lesson, readerFilesOf(model.week, lesson.id));
-  const owner = ownerId != null ? model.memberName.get(ownerId) : undefined;
+  // v28: a group's lesson names all of it — and the speaker's handler too, when they are not one of the group
+  const handler = typeof ownerId === "string" ? model.memberName.get(lessonOwner(model, lesson) ?? -1) : undefined;
+  const owner = entry && (handler && !entry.who.split(", ").includes(handler) ? `${entry.who} · בטיפול ${handler}` : entry.who);
   // the stripe: the topic's colour (v13: in every lens), the handler's in «אחריות»
   const stripe = lens === "owner" ? (ownerColor ?? NO_TOPIC_COLOR) : (cat?.color ?? NO_TOPIC_COLOR);
   const reconfirm = lesson.needs_reconfirm;
@@ -176,8 +187,10 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
         <span className="mt-0.5 flex items-center gap-1">
           {lens === "owner" && owner ? (
             <>
-              <Initials name={owner} />
-              <span className="truncate text-[10px] text-ink-soft">{owner}</span>
+              {typeof ownerId === "number" && <Initials name={owner} />}
+              <span title={owner} className="truncate text-[10px] text-ink-soft">
+                {owner}
+              </span>
             </>
           ) : (
             <StageDots lesson={lesson} week={model.week} />

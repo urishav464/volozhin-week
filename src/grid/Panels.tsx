@@ -7,7 +7,7 @@
 // the stages themselves are worked on the lesson page.
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { lessonHandler } from "../domain/handler";
+import { answersFor, answersForPitch, lessonHandler } from "../domain/handler";
 import { byGender, displayName } from "../domain/names";
 import { lessonPath } from "../domain/routes";
 import { DAY_NAMES, type Day, fmt, fmtRange, overlaps } from "../domain/time";
@@ -431,6 +431,9 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
   // a pitch declined on its own (before v14, the per-pitch «סירב/ה») reads as declined whatever the approach says
   const status: ApproachStatus = p.state === "declined" ? "declined" : (a?.status ?? "claimed");
   const mine = isAdmin || a?.owner_member_id === me;
+  // v28: in their group's slot, a groupmate of the handler acts on the pitch too — the call stays the handler's
+  const lesson = model.week.lessons.find((x) => x.id === p.lesson_id);
+  const acts = isAdmin || (!!lesson && answersForPitch(model.week, lesson, a?.owner_member_id ?? null, me));
   const owner = a?.owner_member_id != null ? model.memberName.get(a.owner_member_id) : undefined;
   const proposer = p.proposed_by != null && p.proposed_by !== a?.owner_member_id ? model.memberName.get(p.proposed_by) : undefined;
   const calling = live && (status === "claimed" || status === "no_answer" || status === "approached");
@@ -495,7 +498,7 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
           ))}
         </p>
       )}
-      {canEdit && a && s && (mine || (live && p.proposed_by === me)) && (
+      {canEdit && a && s && (acts || (live && p.proposed_by === me)) && (
         <div data-card-actions className="mt-2 space-y-2">
           {mine && calling && (
             <>
@@ -506,7 +509,7 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
             </>
           )}
           <div className="flex flex-wrap items-center gap-1.5">
-            {mine && agreed && s.vetted === "approved" && (
+            {acts && agreed && s.vetted === "approved" && (
               <Button kind="primary" disabled={g == null} busy={busy === "close"} onClick={() => void act("close", () => actions.close(p.id))}>
                 {byGender(g, "המרצה אישר", "המרצה אישרה", "המרצה אישר/ה")} את השעה — סגירה
               </Button>
@@ -516,7 +519,7 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
                 אישור
               </Button>
             )}
-            {mine && p.state === "declined" && (
+            {acts && p.state === "declined" && (
               <Button kind="quiet" onClick={() => actions.revive(p.id)}>
                 החזרה לתהליך
               </Button>
@@ -532,8 +535,8 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
               </Button>
             )}
           </div>
-          {mine && agreed && s.vetted === "approved" && g == null && <p className="text-[13px] text-bad">{errorMessage("gender_unknown")}</p>}
-          {mine && agreed && s.vetted !== "approved" && !(global && s.vetted === "pending") && <p className="text-[13px] text-ink-soft">{errorMessage("not_vetted")}</p>}
+          {acts && agreed && s.vetted === "approved" && g == null && <p className="text-[13px] text-bad">{errorMessage("gender_unknown")}</p>}
+          {acts && agreed && s.vetted !== "approved" && !(global && s.vetted === "pending") && <p className="text-[13px] text-ink-soft">{errorMessage("not_vetted")}</p>}
         </div>
       )}
     </li>
@@ -541,8 +544,7 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
 }
 
 function ClosedDetails({ model, lesson: l, me, isAdmin, canEdit, actions }: LessonPanelProps) {
-  const owner = lessonHandler(model.week, l.id);
-  const mine = isAdmin || owner === me;
+  const mine = isAdmin || answersFor(model.week, l, me);
   const row = l.kind === "lesson" ? rowOf(model, l) : undefined;
 
   return (

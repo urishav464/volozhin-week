@@ -2,7 +2,7 @@
 import { PHOTO_DATA_PREFIX, photoFromBase64, photoToBase64 } from "../../src/domain/photo";
 import { type PhotoFixture, photoName } from "../../src/testing/photos";
 
-export type ActorKey = "admin" | "A" | "B" | "L" | "E" | "S" | "SA" | "M";
+export type ActorKey = "admin" | "A" | "B" | "L" | "E" | "S" | "SA" | "M" | "C";
 
 /**
  * `global`: an admin of every edition (members.edition_id null); everyone else belongs to the scenario's edition — but
@@ -28,6 +28,7 @@ export const MEMBERS: {
   // v22, the review: a staff row decides only in its own edition
   { key: "SA", email: "sa@example.org", role: "logistics_staff", name: "צוות לוגיסטיקה בכל המחזורים", allEditions: true },
   { key: "M", email: "m@example.org", role: "logistics_staff", name: "צוות לוגיסטיקה כאן, תוכן בכל המחזורים", alsoEverywhere: "content" },
+  { key: "C", email: "c@example.org", role: "content", name: "חניך ג" }, // v28: a second member for a content group
 ];
 
 /**
@@ -184,6 +185,8 @@ type Command =
   | { startDate: string | null }
   /** Sunday's opening minute, set by hand (as the «מחזור» tab writes it). */
   | { firstDayFrom: number | null }
+  /** v28: settings.content_groups, set by hand (the owner writes it in the SQL Editor) — members by key, slots as [day, start]. */
+  | { contentGroups: { name: string; members: ActorKey[]; slots: [number, number][] }[] }
   /** A link's expiry moved into the past, by hand. */
   | { expire: string }
   /** Ten minutes passed for a link's rate limit (its counts' windows moved back by hand). */
@@ -294,6 +297,11 @@ export function escortPart(part: EscortPart, v: unknown, lesson: (id: number) =>
   const x = v as { lessons: { lesson_id: number | string; presentation?: unknown }[] };
   if (part === "lessonKeys") return x.lessons.length ? Object.keys(x.lessons[0]).sort().join(",") : "none";
   return x.lessons.map((l) => `${lesson(Number(l.lesson_id))}:${String(l.presentation)}`).join(" ; ") || "none";
+}
+
+/** v28: settings.content_groups as a `contentGroups` step gives it, the members' ids looked up. */
+export function contentGroupsOf(groups: { name: string; members: ActorKey[]; slots: [number, number][] }[], memberId: (key: string) => number) {
+  return groups.map((g) => ({ name: g.name, topics: [], members: g.members.map(memberId), slots: g.slots.map(([day, start]) => ({ day, start, topic: null })) }));
 }
 
 /**

@@ -16,7 +16,8 @@ import { personaOf } from "../../data/gate";
 import type { DataPort } from "../../data/port";
 import { isLogisticsRole, type Me } from "../../data/types";
 import { decideNote, mayArrangeTransport, mayDecide } from "../../domain/approvals";
-import { lessonHandler } from "../../domain/handler";
+import { lessonGroup, memberNames } from "../../domain/contentGroups";
+import { answersFor, lessonHandler } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { type PageStep, parseLessonSection, parsePageStep, speakerPath, speakersPath } from "../../domain/routes";
 import { IMPORTED_PAY, type StageState, TRANSPORT_LABEL } from "../../domain/stages";
@@ -88,7 +89,7 @@ function Body({ port, me, week, lesson: l, reload, notify, clear }: { port: Data
     return done;
   };
   const handler = lessonHandler(week, l.id);
-  const mine = actor.canEdit && (actor.isAdmin || (handler != null && handler === actor.memberId));
+  const mine = actor.canEdit && (actor.isAdmin || answersFor(week, l, actor.memberId));
   const ctx: StageCtx = { week, lesson: l, actor, cmds, busy, act, handler, mine };
   const steps = pageSteps(model, l);
 
@@ -145,6 +146,7 @@ function Body({ port, me, week, lesson: l, reload, notify, clear }: { port: Data
 function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson: Lesson; handler: number | null }) {
   const { week } = model;
   const room = week.rooms.find((r) => r.id === l.room_id);
+  const group = lessonGroup(week, l); // v28: who answers for the slot
   const date = dateOf(week.edition.start_date, l.day);
   const topic = l.kind === "lesson" && l.category_id != null ? model.categoryById.get(l.category_id) : undefined;
   const speakers = week.lessonSpeakers
@@ -198,6 +200,7 @@ function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson:
         <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-ink-soft">
           {l.kind === "lesson" && <TopicPill category={topic} />}
           {row?.label && <Meta>{row.label}</Meta>}
+          {group && <Meta>{[group.name, memberNames(group, week.team).join(", ")].filter(Boolean).join(": ")}</Meta>}
           {handler != null && <Meta>בטיפול: {model.memberName.get(handler) ?? "חבר/ת צוות"}</Meta>}
           {l.audience && <Meta>{l.audience}</Meta>}
           {l.parallel_reason && <Meta>∥ {l.parallel_reason}</Meta>}
@@ -520,7 +523,7 @@ function PayStep({ ctx }: StepBodyProps) {
         ) : (
           <div className="space-y-2">
             {l.pay_amount == null && l.approval === "none" ? <p className="text-sm">לא התבקש תשלום.</p> : <PaymentSummary lesson={l} />}
-            {actor.canEdit && <p className="text-xs text-ink-soft">את הבקשה מגישים מי שמטפל/ת במרצה, או צוות המחזור.</p>}
+            {actor.canEdit && <p className="text-xs text-ink-soft">את הבקשה מגישים מי שמטפל/ת במרצה, הקבוצה של המשבצת, או צוות המחזור.</p>}
           </div>
         )}
         {decides && l.approval === "pending" && <Decide key={l.version} lesson={l} busy={busy} act={act} decide={cmds.decidePayments} />}

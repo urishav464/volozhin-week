@@ -152,7 +152,7 @@ export function MessageComposer({ week, lesson: l, speaker, actor, handler, mine
       )}
       {!mine && (
         <p className="text-xs text-ink-soft">
-          את ההודעה שולחים מי שמטפל/ת במרצה{handler != null && memberName(week, handler) ? ` (${memberName(week, handler)})` : ""}, או המדריך/ה.
+          את ההודעה שולחים מי שמטפל/ת במרצה{handler != null && memberName(week, handler) ? ` (${memberName(week, handler)})` : ""}, הקבוצה של המשבצת, או המדריך/ה.
         </p>
       )}
     </div>

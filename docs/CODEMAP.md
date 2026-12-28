@@ -352,7 +352,9 @@ the heading the paragraph names.
   redirect to `/`).
   `WeekVisit` is gone — no screen sends staff to the old panel; a lesson link is `lessonPath(id, step)`. **ONE handler rule:**
   `lessonHandler` (`src/domain/handler.ts`, the lead's approach owner) — the lesson page, the panel, «המרצים שלי», «אחרי השבוע»,
-  the board, approvals, tracking and the «אחריות» lens. **ONE decide rule:** `mayDecide` (`src/domain/approvals.ts`, the rule
+  the board, approvals, tracking and the «אחריות» lens. **v28, who ANSWERS for a lesson:** `answersFor` / `answersForPitch` beside it — the handler, or the slot's group
+  (`src/domain/contentGroups.ts` `lessonGroup`, ≡ `app.in_slot_group`); every «may I» asks these, «בטיפול» stays the handler;
+  the lens's owners by group are `lensOwners` / `lessonOwnerKey` / `slotOwnerKey` (`src/grid/owners.ts`). **ONE decide rule:** `mayDecide` (`src/domain/approvals.ts`, the rule
   of `decide_payments`); `approvalsBadge` counts what waits for THIS viewer (vetting only for a global admin). **«אישורים»**
   (`src/screens/approvals/`, `/approvals` for `handlesLogistics`): request rows from ONE `transports()` read (`requestRows`;
   re-read when the pending set changes and after each decision; a failed read only drops the pickup), single or batch

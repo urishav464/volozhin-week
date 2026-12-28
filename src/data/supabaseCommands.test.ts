@@ -126,7 +126,7 @@ describe("the stage commands on the wire", () => {
     expect(await code(c.setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 99 }))).toBe("bad_value");
     expect(await code(c.setGridRules({ gender_tolerance: null, max_category_per_day: null, stale_days: 5 }))).toBe("forbidden");
     expect(await code(c.decidePayments([{ lesson_id: 41, version: 1 }], "approved"))).toBe("forbidden"); // a trainee, or staff of another edition
-    expect(errorMessage("transport_hidden")).toBe("פרטי ההסעה גלויים רק למי שמטפל/ת במרצה, למדריך/ה, ולצוות הלוגיסטיקה מרגע שהתבקשה הסעה.");
+    expect(errorMessage("transport_hidden")).toBe("פרטי ההסעה גלויים רק למי שמטפל/ת במרצה, לקבוצה של המשבצת, למדריך/ה, ולצוות הלוגיסטיקה מרגע שהתבקשה הסעה.");
     expect(errorMessage("transport_arranged")).toMatch(/^ההסעה כבר סודרה, ולכן רק צוות הלוגיסטיקה משנה או מבטל אותה/);
   });
 

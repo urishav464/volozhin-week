@@ -37,7 +37,9 @@
 // base64; the approval to show a speaker to guests (an approach's public_ok,
 // logged); and the guests' schedule (src/exports/publicSchedule.ts).
 import { rangesToSlots, type SlotKind } from "../domain/availability";
+import { inSlotGroup } from "../domain/contentGroups";
 import { dutyNotes } from "../domain/escorts";
+import { answersFor, answersForPitch } from "../domain/handler";
 import { kkSessions, offered } from "../domain/kk";
 import { addDays, israelDate } from "../domain/israelTime";
 import { earlierEdition, purgeAllowed, reviewWindow } from "../domain/reviews";
@@ -322,7 +324,7 @@ export class Engine {
       this.requireEditor();
       const p = this.pitch(pitchId);
       const a = this.approach(p.approach_id);
-      if (!(this.isAdmin() || a.owner_member_id === this.actor.memberId || p.proposed_by === this.actor.memberId)) fail("forbidden");
+      if (!(this.isAdmin() || this.answersForPitch(p, a) || p.proposed_by === this.actor.memberId)) fail("forbidden");
       if (!LIVE_PITCH.has(p.state)) return;
       p.state = "withdrawn";
       this.touch(a.speaker_id); // v26
@@ -336,7 +338,7 @@ export class Engine {
       this.requireEditor();
       const p = this.pitch(pitchId);
       const a = this.approach(p.approach_id);
-      this.requireOwner(a);
+      this.requirePitch(p, a);
       const l = this.lesson(p.lesson_id);
       if (l.state !== "draft") fail("cell_closed");
       if (!(LIVE_PITCH.has(p.state) || p.state === "declined")) return;
@@ -355,7 +357,7 @@ export class Engine {
       this.requireEditor();
       const p = this.pitch(pitchId);
       const a = this.approach(p.approach_id);
-      this.requireOwner(a);
+      this.requirePitch(p, a);
       const l = this.lesson(p.lesson_id);
       if (l.state !== "draft" || !LIVE_PITCH.has(p.state)) fail("cell_closed");
       const s = this.speakerOf(a);
@@ -383,9 +385,7 @@ export class Engine {
       this.requireEditor();
       const l = this.lesson(lessonId);
       if (l.state !== "closed") return;
-      const lead = this.week.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead");
-      const a = lead ? this.week.approaches.find((x) => x.speaker_id === lead.speaker_id) : undefined;
-      if (!this.isAdmin() && !(a && a.owner_member_id === this.actor.memberId)) fail("forbidden");
+      this.requireAnswers(l);
       if (l.approval === "approved" && !this.isAdmin()) fail("approved_locked");
       if (l.transport_arranged && !this.isAdmin()) fail("transport_arranged"); // v25: logistics arranged it
       if (l.paid_at != null) fail("paid_locked"); // money that went out is not erased with the speaker
@@ -406,7 +406,7 @@ export class Engine {
       const l = this.lesson(lessonId);
       if (l.state === "cancelled") fail("cell_closed");
       if (l.kind === "memorial") fail("memorial_slot"); // a plan moves between slots instead
-      if (l.state === "closed") this.requireLeadOwner(l);
+      if (l.state === "closed") this.requireAnswers(l);
       // the second review: the lock holds on a move — the handler's drag to another day or start is refused (an admin's
       // un-arranges, below); another room alone is anyone's — before any other check, as move_lesson
       if (l.state === "closed" && !this.isAdmin() && l.transport_arranged && (to.day !== l.day || to.start_min !== l.start_min)) fail("transport_arranged");
@@ -998,7 +998,7 @@ export class Engine {
 
   /**
    * app.may_see_transport: a global admin; in a real edition that is not archived, an admin of the edition (v18), the
-   * lesson's handler — and its logistics members from the moment a transport is asked (v25: whatever the payment's
+   * lesson's handler or its slot's group (v28) — and its logistics members from the moment a transport is asked (v25: whatever the payment's
    * approval; v18–v24 while pending or approved). A practice, demo, archive or archived edition: the global admin alone.
    */
   mayTransport(lessonId: number): boolean {
@@ -1008,7 +1008,7 @@ export class Engine {
     if (!l || e.kind !== "real" || e.status === "archived") return false;
     if (this.actor.role === "admin") return true;
     if (isLogisticsRole(this.actor.role)) return l.transport !== "none";
-    return this.handlerOf(l) === this.actor.memberId;
+    return l.state === "closed" && answersFor(this.week, l, this.actor.memberId);
   }
 
   /** public.get_import_note: what last year's sheet said about an imported lesson — the transport details' rule (mayTransport). */
@@ -1633,7 +1633,7 @@ export class Engine {
       this.requireEditor();
       if (l!.state !== "closed" || l!.kind !== "lesson") fail("not_closed");
       if (!this.isAdmin()) {
-        if (this.handlerOf(l!) !== this.actor.memberId) fail("not_handler");
+        if (!answersFor(this.week, l!, this.actor.memberId)) fail("not_handler");
         if (reviewWindow(this.week.edition, l!, this.now()).state !== "open") fail("review_closed");
       }
       const ed = this.week.edition.id;
@@ -2497,14 +2497,20 @@ export class Engine {
     this.week.escortTicks = this.week.escortTicks.filter((t) => now.has(t.lesson_id) && now.get(t.lesson_id) === old.get(t.lesson_id));
   }
 
-  /** app.contacts_edition: the newest real, non-archived edition in which the actor handles the speaker. */
+  /** app.contacts_edition: the newest real, non-archived edition in which the actor handles the speaker — or (v28) is in the group
+   * of the slot of a closed lesson they lead. */
   private contactsEdition(speakerId: number): number | null {
     if (isLogisticsRole(this.actor.role)) return null;
     let found: number | null = null;
     for (const w of [this.week, ...this.elsewhere().filter((x) => x !== this.week)]) {
       const e = w.edition;
       if (e.kind !== "real" || e.status === "archived") continue;
-      if (!w.approaches.some((a) => a.speaker_id === speakerId && a.owner_member_id === this.actor.memberId)) continue;
+      const leads = () =>
+        w.lessonSpeakers.some((x) => {
+          const l = x.speaker_id === speakerId && x.role === "lead" ? w.lessons.find((y) => y.id === x.lesson_id) : undefined;
+          return l?.state === "closed" && inSlotGroup(w, l, this.actor.memberId);
+        });
+      if (!w.approaches.some((a) => a.speaker_id === speakerId && a.owner_member_id === this.actor.memberId) && !leads()) continue;
       if (found == null || e.id > found) found = e.id;
     }
     return found;
@@ -2589,16 +2595,10 @@ export class Engine {
     return l!;
   }
 
-  /** app.lesson_handler: the owner of the lead speaker's approach (a closed lesson has one). */
-  private handlerOf(l: Lesson): number | null {
-    const lead = this.week.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead");
-    return (lead && this.week.approaches.find((a) => a.speaker_id === lead.speaker_id)?.owner_member_id) ?? null;
-  }
-
-  /** app.require_handler: a closed lesson (`not_closed`), and its handler or an admin (`not_handler`). */
+  /** app.require_handler: a closed lesson (`not_closed`), and its handler, its slot's group (v28) or an admin (`not_handler`). */
   private requireHandler(l: Lesson) {
     if (l.state !== "closed") fail("not_closed");
-    if (!this.isAdmin() && this.handlerOf(l) !== this.actor.memberId) fail("not_handler");
+    if (!this.isAdmin() && !answersFor(this.week, l, this.actor.memberId)) fail("not_handler");
   }
 
   /** app.require_logistics: logistics (either role, v22) or an admin; content `forbidden`; an archive is an admin's only. */
@@ -2648,15 +2648,18 @@ export class Engine {
     return `${this.week.edition.id}:${lessonId}`;
   }
 
-  private requireOwner(a: Approach) {
-    if (!this.isAdmin() && a.owner_member_id !== this.actor.memberId) fail("forbidden");
+  /** app.answers_for_pitch (v28): the speaker's handler, or a groupmate of theirs in the group's slot. */
+  private answersForPitch(p: Pitch, a: Approach): boolean {
+    return answersForPitch(this.week, this.lesson(p.lesson_id), a.owner_member_id, this.actor.memberId);
   }
 
-  private requireLeadOwner(l: Lesson) {
-    if (this.isAdmin()) return;
-    const lead = this.week.lessonSpeakers.find((x) => x.lesson_id === l.id && x.role === "lead");
-    const a = lead && this.week.approaches.find((x) => x.speaker_id === lead.speaker_id);
-    if (!a || a.owner_member_id !== this.actor.memberId) fail("forbidden");
+  private requirePitch(p: Pitch, a: Approach) {
+    if (!this.isAdmin() && !this.answersForPitch(p, a)) fail("forbidden");
+  }
+
+  /** app.answers_for_lesson (v28): the lesson's handler, or a member of its slot's group. */
+  private requireAnswers(l: Lesson) {
+    if (!this.isAdmin() && !answersFor(this.week, l, this.actor.memberId)) fail("forbidden");
   }
 
   private nextId(rows: { id: number }[]) {

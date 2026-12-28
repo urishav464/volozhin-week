@@ -6,6 +6,7 @@
 // the xlsx are all this one list.
 import { memorialCard } from "../domain/memorial";
 import { teachMinutes } from "../domain/message";
+import { lessonGroup } from "../domain/contentGroups";
 import { lessonHandler } from "../domain/handler";
 import { displayName } from "../domain/names";
 import { lessonTone, PROGRESS_FILL, type ProgressTone } from "../domain/progress";
@@ -123,7 +124,7 @@ export function trackingRows(week: Week): TrackingRow[] {
       return {
         ...base,
         speakerId: lead?.id ?? null,
-        handlers: owner != null ? [owner] : [],
+        handlers: [...new Set([...(owner != null ? [owner] : []), ...(lessonGroup(week, l)?.members ?? [])])], // v28: the slot's group
         speaker: leads.map((x) => speakers.get(x.speaker_id)).filter((s) => !!s).map((s) => displayName(s!)).join(" · "),
         title: l.title ?? "TBD",
         sources: l.print_when === "none" ? SOURCES_LABEL[l.sources_kind] : `${SOURCES_LABEL[l.sources_kind]} · ${PRINT_WHEN_LABEL[l.print_when]}`,
