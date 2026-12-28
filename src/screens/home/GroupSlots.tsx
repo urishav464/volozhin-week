@@ -1,20 +1,34 @@
 // «המשבצות שלנו» on a trainee's home: the content group they are in (src/domain/contentGroups.ts) — who is in it, its
-// topics, and its slots by day: the hour, the topic to bring, and what is there now. To read only; hidden when the
+// topics, and its slots by day: the hour, the topic to bring, and what is there now — a lesson's state opens its page,
+// where the whole group works on it (v28). Hidden when the
 // edition has no groups, or the trainee is in none.
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { myGroup } from "../../domain/contentGroups";
+import { memberNames, myGroup } from "../../domain/contentGroups";
 import { DAYS, DAY_NAMES, fmtRange } from "../../domain/time";
-import type { Week } from "../../domain/types";
+import { lessonPath } from "../../domain/routes";
+import type { Lesson, Week } from "../../domain/types";
 import { CARD, LINK } from "./parts";
 
-const state = (lessons: { state: string }[]) => (lessons.length === 0 ? "פנוי" : lessons.some((l) => l.state === "closed") ? "נסגר" : "בתהליך");
+/** What is in the slot now: free, or each lesson there (two when it is split or parallel), to its page. */
+function State({ lessons }: { lessons: Lesson[] }) {
+  if (lessons.length === 0) return <span className="shrink-0 text-sm text-ink-soft">פנוי</span>;
+  return (
+    <span className="flex shrink-0 flex-col items-end">
+      {lessons.map((l) => (
+        <Link key={l.id} to={lessonPath(l.id)} className={LINK}>
+          {l.state === "closed" ? "נסגר" : "בתהליך"}
+        </Link>
+      ))}
+    </span>
+  );
+}
 
 export function GroupSlots({ week, memberId }: { week: Week; memberId: number }) {
   const mine = useMemo(() => myGroup(week, memberId), [week, memberId]);
   if (!mine) return null;
   const { group, slots } = mine;
-  const names = group.members.map((id) => week.team.find((t) => t.id === id)?.display_name).filter(Boolean);
+  const names = memberNames(group, week.team);
   return (
     <section aria-labelledby="home-group" data-home-part="group" className={`${CARD} space-y-3`}>
       <div>
@@ -40,7 +54,7 @@ export function GroupSlots({ week, memberId }: { week: Week; memberId: number })
                       {fmtRange(s.row.start_min, s.row.end_min)}
                     </bdi>
                     <span className="min-w-0 flex-1 text-ink">{s.topic ?? "נושא TBD"}</span>
-                    <span className="shrink-0 text-sm text-ink-soft">{state(s.lessons)}</span>
+                    <State lessons={s.lessons} />
                   </li>
                 ))}
               </ul>

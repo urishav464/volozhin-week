@@ -9,6 +9,7 @@ import { V21 } from "./scenariosV21";
 import { V22 } from "./scenariosV22";
 import { V25 } from "./scenariosV25";
 import { V26 } from "./scenariosV26";
+import { V28 } from "./scenariosV28";
 
 // Dates and instants relative to now, fixed once for both drivers: the links' rules count from today.
 const NOW = Date.now();
@@ -1799,4 +1800,5 @@ export const SCENARIOS: Record<string, Step[]> = {
   ...V22,
   ...V25,
   ...V26,
+  ...V28,
 };

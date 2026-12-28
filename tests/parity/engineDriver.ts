@@ -14,7 +14,7 @@ import { linkClient, type LinkScope } from "../../src/data/links";
 import {
   answers, APPROACHES, type At, CATEGORIES, CONTACTS, contactsLine, contactsRead, type Driver, EDITION, editionLines, fallenContactsLine, fallenLine, fileLine, filePath,
   archiveLessonLine, archivePayloadOf, FOREIGN_EDITION, FOREIGN_ROOM, FOREIGN_TRAINEE, importRead, lookupRead, planLine, purgeRead, reviewLine, speakerRows,
-  kkGroupLine, type KkStepFields, engineActor, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, approachLine, photoLine, photoTag, poolLine,
+  contentGroupsOf, kkGroupLine, type KkStepFields, engineActor, lessonKey, lessonLine, linkLine, logKindOf, logLine, matchesRead, MEMBERS, NO_SUCH_TOKEN, type Normal, approachLine, photoLine, photoTag, poolLine,
   publicRead, ROOMS, ROSTER, SPEAKERS, speakerLabel, prefsRow, slotLine, SLOTS, type Step, TOUCH_SENTINEL, transportRead, transportRowLine, transportsLine,
 } from "./fixture";
 
@@ -149,6 +149,10 @@ export function engineDriver(): Driver {
       }
       if ("firstDayFrom" in step) {
         week.edition.first_day_from = step.firstDayFrom;
+        return "ok";
+      }
+      if ("contentGroups" in step) {
+        week.edition.settings.content_groups = contentGroupsOf(step.contentGroups, memberId) as typeof week.edition.settings.content_groups;
         return "ok";
       }
       if ("coSpeaker" in step) {

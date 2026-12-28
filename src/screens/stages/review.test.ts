@@ -22,29 +22,29 @@ function fixture() {
 describe("reviewFormProps", () => {
   it("the handler writes from the day after the lesson; before it, only reads", () => {
     const { w, l } = fixture();
-    expect(reviewFormProps(w, l, actor({}), 2, null, "2027-02-15T20:00:00Z")).toMatchObject({ mayWrite: false, handlerHere: true, win: { state: "before", opensOn: "2027-02-16" } });
-    expect(reviewFormProps(w, l, actor({}), 2, null, "2027-02-16T08:00:00Z")).toMatchObject({ mayWrite: true, win: { state: "open" } });
+    expect(reviewFormProps(w, l, actor({}), null, "2027-02-15T20:00:00Z")).toMatchObject({ mayWrite: false, handlerHere: true, win: { state: "before", opensOn: "2027-02-16" } });
+    expect(reviewFormProps(w, l, actor({}), null, "2027-02-16T08:00:00Z")).toMatchObject({ mayWrite: true, win: { state: "open" } });
   });
 
   it("an edition admin writes any lesson any time; another trainee and logistics never", () => {
     const { w, l } = fixture();
     const before = "2027-02-10T10:00:00Z";
-    expect(reviewFormProps(w, l, actor({ memberId: 1, role: "admin", isAdmin: true }), 2, null, before)).toMatchObject({ mayWrite: true, isAdmin: true, handlerHere: false });
-    expect(reviewFormProps(w, l, actor({ memberId: 3 }), 2, null, "2027-02-20T10:00:00Z").mayWrite).toBe(false);
-    expect(reviewFormProps(w, l, actor({ memberId: 2, role: "logistics", canEdit: false }), 2, null, "2027-02-20T10:00:00Z").mayWrite).toBe(false);
+    expect(reviewFormProps(w, l, actor({ memberId: 1, role: "admin", isAdmin: true }), null, before)).toMatchObject({ mayWrite: true, isAdmin: true, handlerHere: false });
+    expect(reviewFormProps(w, l, actor({ memberId: 3 }), null, "2027-02-20T10:00:00Z").mayWrite).toBe(false);
+    expect(reviewFormProps(w, l, actor({ memberId: 2, role: "logistics", canEdit: false }), null, "2027-02-20T10:00:00Z").mayWrite).toBe(false);
     w.edition.start_date = null;
-    expect(reviewFormProps(w, l, actor({}), 2, null, "2027-02-20T10:00:00Z")).toMatchObject({ mayWrite: false, win: { state: "tbd" } });
+    expect(reviewFormProps(w, l, actor({}), null, "2027-02-20T10:00:00Z")).toMatchObject({ mayWrite: false, win: { state: "tbd" } });
   });
 
   it("the words: the lead's gender, an imported archive, a review about the previous lead", () => {
     const { w, s, l } = fixture();
     const now = "2027-02-20T10:00:00Z";
-    expect(reviewFormProps(w, l, actor({}), 2, null, now)).toMatchObject({ overranWord: "חרגה מהזמן", imported: false, speakerChanged: false });
-    expect(reviewFormProps(w, l, actor({}), 2, review(s.id), now).speakerChanged).toBe(false);
-    expect(reviewFormProps(w, l, actor({}), 2, review(s.id + 1), now).speakerChanged).toBe(true);
-    expect(reviewFormProps(w, l, actor({}), 2, review(null), now).speakerChanged).toBe(false);
+    expect(reviewFormProps(w, l, actor({}), null, now)).toMatchObject({ overranWord: "חרגה מהזמן", imported: false, speakerChanged: false });
+    expect(reviewFormProps(w, l, actor({}), review(s.id), now).speakerChanged).toBe(false);
+    expect(reviewFormProps(w, l, actor({}), review(s.id + 1), now).speakerChanged).toBe(true);
+    expect(reviewFormProps(w, l, actor({}), review(null), now).speakerChanged).toBe(false);
     w.edition.kind = "archive";
-    expect(reviewFormProps(w, l, actor({}), 2, null, now).imported).toBe(true);
+    expect(reviewFormProps(w, l, actor({}), null, now).imported).toBe(true);
   });
 
   it("dates as the site writes them", () => {

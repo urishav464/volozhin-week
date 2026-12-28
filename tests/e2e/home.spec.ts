@@ -204,13 +204,29 @@ test.describe("demo build — a trainee's home", () => {
   test("the content group's slots: listed on the home, and marked «שלנו» in the week", async ({ page }) => {
     const group = page.locator('[data-home-part="group"]');
     await expect(group.getByRole("heading", { name: /המשבצות שלנו: קבוצה 1/ })).toBeVisible();
-    await expect(group.locator("[data-group-slot]")).toHaveCount(6);
+    await expect(group.locator("[data-group-slot]")).toHaveCount(7);
     await expect(group.locator('[data-group-slot="1:1350"]')).toContainText("נושא TBD");
     await noSidewaysScroll(page);
     await group.getByRole("link", { name: "לראות אותן בלו״ז" }).click();
     await expect(page).toHaveURL(/\/week$/);
     await expect(page.locator('[data-cell-group="קבוצה 1"][data-mine]').first()).toContainText("(שלנו)");
     await expect(page.locator('[data-cell-group="קבוצה 2"][data-mine]')).toHaveCount(0);
+    await noSidewaysScroll(page);
+  });
+
+  test("v28: a closed lesson in the group's slot, another member's speaker: opened from the home, the trainee works on it", async ({ page }) => {
+    const group = page.locator('[data-home-part="group"]');
+    await group.locator('[data-group-slot="2:600"]').getByRole("link", { name: "נסגר" }).click();
+    const header = page.locator("[data-lesson-header]");
+    await expect(header).toContainText("קבוצה 1: חניך/ה א׳, חניך/ה ב׳");
+    await expect(header).toContainText("בטיפול: חניך/ה ג׳");
+    const pay = page.locator('[data-page-step="pay"]');
+    if ((await pay.locator("h3 button").getAttribute("aria-expanded")) !== "true") await pay.locator("h3 button").click();
+    const form = pay.getByRole("form", { name: "בקשת תשלום" });
+    await form.getByRole("radio", { name: "תשלום", exact: true }).check();
+    await form.getByLabel("סכום בשקלים").fill("250");
+    await form.getByRole("button", { name: "שליחה לאישור" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "בקשת התשלום נשלחה לאישור" })).toBeVisible();
     await noSidewaysScroll(page);
   });
 

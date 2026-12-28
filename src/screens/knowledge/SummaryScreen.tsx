@@ -15,7 +15,7 @@ import { download, fileName, israelDay } from "../../exports/download";
 import { editionSummary, INVITE_TITLE, NO_CATEGORY, type SummaryLesson, summaryTables, tally } from "../../exports/summary";
 import { israelDate } from "../../exports/tracking";
 import { toXlsx, XLSX_MIME } from "../../exports/xlsx";
-import { lessonHandler } from "../../domain/handler";
+import { answersFor } from "../../domain/handler";
 import { type InviteAgain, reviewsOpen } from "../../domain/reviews";
 import { afterPath, lessonPath } from "../../domain/routes";
 import type { Category } from "../../domain/types";
@@ -74,7 +74,7 @@ export function SummaryScreen({ port, me }: { port: DataPort; me: Me }) {
     navigate(
       actor.isAdmin
         ? afterPath({ all: true, lesson: id })
-        : lessonHandler(week, id) === actor.memberId && reviewsOpen(week.edition, new Date().toISOString())
+        : week.lessons.some((l) => l.id === id && answersFor(week, l, actor.memberId)) && reviewsOpen(week.edition, new Date().toISOString())
           ? afterPath({ lesson: id })
           : lessonPath(id),
     );

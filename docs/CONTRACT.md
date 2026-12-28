@@ -25,7 +25,8 @@ edition refuses every command from non-admins (`archived`).
 `actor` = the caller's `members.id`. "Owner or admin" = the approach's `owner_member_id` is the
 actor, or the actor is admin of the edition. An approach nobody holds (`owner_member_id` null — an
 admin sent the speaker back to the pool) is no one's: only an admin passes "owner or admin" for it
-(v6 made the SQL say so; the engine always did).
+(v6 made the SQL say so; the engine always did). **v28:** for a pitch, a groupmate of that owner in
+their group's slot passes too; for a closed lesson, the slot's whole group («v28», at the end).
 
 ## Invariants (enforced by the database itself, mirrored by the engine)
 
@@ -406,7 +407,7 @@ rules are `src/data/stageRules.ts` in the browser. `tests/parity` runs the same 
 
 "Handler" = the owner of the approach of the lesson's **lead** speaker in the edition
 (`app.lesson_handler`); a closed lesson has one. "Handler or admin" = that member, or an admin of
-the edition (`app.require_handler`: `not_closed` for a lesson that is not closed, then
+the edition — or, v28, a member of the slot's group (`app.require_handler`: `not_closed` for a lesson that is not closed, then
 `not_handler`). A lesson the command names that does not exist (or is cancelled) → `stale`.
 Every successful lesson write increments `version` and sets `updated_by`.
 
@@ -2979,3 +2980,23 @@ may call; two dropped:** the Security Advisor's count goes from 82 to **80**; an
 `tests/sql/upgrade.test.ts` on v23–v25 (v25 = `81b1410`: day owners seeded and dropped, the touch backfilled, what v26
 writes between the runs kept), `tests/parity/scenariosV26.ts` (every step pinned; the state compares each approach's
 `fu=` and whether the step touched it, `t=`, and each lesson's `tra=` / `paa=`).
+
+---
+
+# v28 — a slot's group answers for its lessons (schema v28)
+
+`settings.content_groups` — `[{name, topics[], members[members.id], slots: [{day, start, topic}]}]`, written by a global
+admin alone (RLS on `editions`) — gives permissions. **The slot's group:** the edition's active lesson row the lesson's
+start falls inside, and the first group with a name that lists (day, that row's start); a memorial slot is nobody's. A
+value of another shape is nobody's and never an error. `app.in_slot_group(edition, day, start, member)` ≡ `inSlotGroup`.
+
+| Who | What |
+|---|---|
+| **answers for a closed lesson** — its handler, or a member of its slot's group (`app.answers_for_lesson` ≡ `answersFor`) | `reopen_lesson`, `move_lesson` (`forbidden`); every «handler or admin» stage command (`not_handler`); `save_lesson_review`; the transport details (`app.may_see_transport`, the lesson closed) |
+| **answers for a pitch** — the approach's owner, or a member of the draft's slot's group when that owner is in the group too (`app.answers_for_pitch` ≡ `answersForPitch`) | `set_pitch`, `close_lesson`, `unpropose` (which its proposer may too) |
+| **reads and writes a speaker's contacts** (`app.contacts_edition`) | as before; and a content member or admin in the group of the slot of a CLOSED lesson the speaker leads, in a real edition that is not archived |
+
+Every other check of a command (role, archive, version, `approved_locked`, `transport_arranged`, …) is as it was. The
+handler's alone, as before: `set_approach_status`, `hand_over`, `set_public_ok`, `update_speaker`, the photo. No new
+command, table or error; the three helpers are executable by no API role: the Security Advisor's count stays **80**.
+Tests: `tests/sql/v28.test.ts` (every caller), `tests/parity/scenariosV28.ts` (every step pinned).

@@ -294,6 +294,7 @@ export function demoContentGroups(trainee: number): ContentGroup[] {
         slot(0, 1050, "נושא לדוגמה א׳"),
         slot(1, 960, "נושא לדוגמה א׳"),
         slot(1, 1350, null),
+        slot(2, 600, "נושא לדוגמה ב׳"), // v28: a closed lesson another member handles — the group's to work on
         slot(2, 1470, "נושא לדוגמה ב׳"),
         slot(3, 1200, "נושא לדוגמה ב׳"),
         slot(4, 870, "נושא לדוגמה א׳"),
