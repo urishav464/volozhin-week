@@ -1,6 +1,7 @@
 // Everything the grid screen derives from a loaded Week, computed once per load
 // (pure, so it is unit-testable and identical on every device).
 import { type SpeakerSlots, coveredRows, slotFit, slotsBySpeaker } from "../domain/availability";
+import { isHandler } from "../domain/handler";
 import { displayName } from "../domain/names";
 import { DAYS, type Day, overlaps } from "../domain/time";
 import type { Approach, ApproachStatus, Category, Lesson, Pitch, Speaker, Week, GridRow } from "../domain/types";
@@ -151,7 +152,7 @@ export function poolSection(m: GridModel, speakerId: number, me: number): PoolSe
   const a = m.approachBySpeaker.get(speakerId);
   if (!a || a.owner_member_id == null) return "free";
   if (a.status === "declined") return "declined";
-  return a.owner_member_id === me ? "mine" : "others";
+  return isHandler(m.week.edition, a, me) ? "mine" : "others";
 }
 
 /** Hebrew-insensitive search key: no gershayim/geresh differences, no title words. */

@@ -140,6 +140,8 @@ export interface SpeakerPort {
   setStatus(editionId: number, approachId: number, version: number, status: ApproachStatus, note?: string | null, followUp?: string | null): Promise<void>;
   /** The handler offers to `to` (null withdraws the offer); an admin reassigns at once (null: back to the pool). */
   handOver(editionId: number, approachId: number, to: number | null, note?: string | null): Promise<void>;
+  /** v29: names, changes or removes (null) the speaker's second handler, at once — the handler's or an admin's; the second may only step down. */
+  setSecondHandler(editionId: number, approachId: number, version: number, member: number | null): Promise<void>;
   /** The member an offer waits for takes the speaker (accept) or gives it back. */
   answerHandOver(editionId: number, approachId: number, accept: boolean, note?: string | null): Promise<void>;
   /**

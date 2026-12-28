@@ -12,6 +12,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import type { DataPort } from "../../data/port";
 import type { Me } from "../../data/types";
 import { activeLessonRows } from "../../domain/availability";
+import { handlerNames } from "../../domain/handler";
 import { teamBoard } from "../../domain/mine";
 import { offeredTo } from "../../domain/myDay";
 import { stageLabel } from "../../domain/pipeline";
@@ -310,7 +311,7 @@ function SpeakerList({
     if (!slot) return;
     const mode = proposeMode(model, r.speaker.id, actor.memberId);
     const s = r.speaker;
-    const handlerName = r.handler != null ? (model.memberName.get(r.handler) ?? "חבר/ת צוות") : "";
+    const handlerName = handlerNames(week, r.approach) ?? "";
     const text = mode === "offer" ? `${displayName(s)} ${byGender(s.gender, "הוצע", "הוצעה")} ל${handlerName}` : `${displayName(s)} ${byGender(s.gender, "הוצע", "הוצעה")} למשבצת`;
     const ok = await run(`p:${s.id}`, () => port.commands(week.edition.id).propose(s.id, targetOf(slot), mode), mode === "offer" ? text : null);
     await reload();
@@ -330,7 +331,7 @@ function SpeakerList({
     if (!mayPropose || r.speaker.retired) return null;
     if (already.has(r.speaker.id)) return <span className="text-sm text-ink-soft">{byGender(r.speaker.gender, "כבר מוצע", "כבר מוצעת")} כאן</span>;
     const mode = proposeMode(model, r.speaker.id, actor.memberId);
-    const label = mode === "offer" ? `להציע ל-${model.memberName.get(r.handler ?? -1) ?? "מטפל/ת"}` : "להציע כאן";
+    const label = mode === "offer" ? `להציע ל-${handlerNames(week, r.approach) ?? "מטפל/ת"}` : "להציע כאן";
     return (
       <Button kind={r.fit === "can" ? "primary" : "secondary"} busy={busy === `p:${r.speaker.id}`} onClick={() => void propose(r)}>
         {label}
@@ -351,7 +352,7 @@ function SpeakerList({
                 {[
                   r.speaker.affiliation,
                   r.approach && statusOf(r),
-                  r.handler != null && (r.handler === actor.memberId ? "בטיפולך" : `בטיפול ${handlerOf(model, r, actor.memberId)}`),
+                  r.handlers.length > 0 && (r.handlers.includes(actor.memberId) ? "בטיפולך" : `בטיפול ${handlerNames(week, r.approach)}`),
                   r.closed > 0 && (r.closed === 1 ? "שיעור אחד" : `${r.closed} שיעורים`),
                 ]
                   .filter(Boolean)
@@ -475,6 +476,5 @@ function statusOf(r: SpeakerRow): string {
 }
 
 function handlerOf(model: GridModel, r: SpeakerRow, me: number): string {
-  if (r.handler == null) return "—";
-  return r.handler === me ? "אני" : (model.memberName.get(r.handler) ?? "חבר/ת צוות");
+  return r.handlers.map((id) => (id === me ? "אני" : (model.memberName.get(id) ?? "חבר/ת צוות"))).join(", ") || "—";
 }

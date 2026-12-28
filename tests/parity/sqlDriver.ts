@@ -464,6 +464,10 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
           return p == null ? "none" : `${photoTag(p.photo)}|at=${p.uploaded_at ? "y" : "-"}`;
         });
       }
+      if ("second" in step) {
+        const a = await approachOf(step.second);
+        return call(step.as, "select public.set_second_handler($1, $2, $3)", [a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.to == null ? null : memberId(step.to)]);
+      }
       if ("publicOk" in step) {
         const a = await approachOf(step.publicOk);
         return call(step.as, "select public.set_public_ok($1, $2, $3)", [a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.ok]);
@@ -705,7 +709,7 @@ export async function sqlDriver(dbName: string): Promise<Driver> {
           .map((l) => lessonLine(lessonKey(l), l, l.cat ?? "-", member, l.escort_roster_id == null ? "-" : (l.trainee ?? `#${l.escort_roster_id}`)))
           .sort(),
         pitches: pitches.map((p) => `${byId.get(Number(p.lesson_id))}|${speakerLabel(p)}|${p.state}|by=${member(p.proposed_by)}`).sort(),
-        approaches: approaches.map((a) => approachLine(speakerLabel(a), { ...a, follow_up_on: a.fu }, member(a.owner_member_id), member(a.offered_to), a.touched === true)).sort(),
+        approaches: approaches.map((a) => approachLine(speakerLabel(a), { ...a, follow_up_on: a.fu }, member(a.owner_member_id), member(a.offered_to), a.touched === true, member(a.second_member_id))).sort(),
         speakers: speakers.map((x) => `${byId.get(Number(x.lesson_id))}|${speakerLabel(x)}|${x.role}`).sort(),
         pool: pool.map((s) => poolLine(s, member(s.vetted_by))).sort(),
         contacts: contacts.map((c) => contactsLine(speakerLabel(c), c)).sort(),

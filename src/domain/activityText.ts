@@ -112,6 +112,8 @@ export function timeline(entries: ActivityEntry[], ctx: TimelineContext): Timeli
           if (offered == null && pOffered != null && owner === pOwner) parts.push("ההצעה להעביר לא התקבלה או בוטלה");
           if (status !== p.status) parts.push(statusLabel(status, g));
         }
+        // v29: the second handler — in the detail only when it changed
+        if ("second" in d) parts.push(num(d.second) == null ? "בלי מטפל/ת שני/ה" : `מטפל/ת שני/ה: ${member(num(d.second)!)}`);
         // v26: «לחזור ב-» — the detail carries follow_up_on only when the date changed (set, moved or cleared)
         if ("follow_up_on" in d) parts.push(followUpPart(d.follow_up_on));
         text = parts.length ? parts.join(" · ") : "הערה";

@@ -341,6 +341,9 @@ export function engineDriver(): Driver {
         else if ("readPhoto" in step) {
           const p = e.speakerPhoto(speakerId(step.readPhoto));
           return p == null ? "none" : `${photoTag(p.photo)}|at=${p.uploaded_at ? "y" : "-"}`;
+        } else if ("second" in step) {
+          const a = approachOf(step.second);
+          e.setSecondHandler(a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.to == null ? null : memberId(step.to));
         } else if ("publicOk" in step) {
           const a = approachOf(step.publicOk);
           e.setPublicOk(a?.id ?? -1, (a?.version ?? 0) - (step.staleBy ?? 0), step.ok);
@@ -432,7 +435,7 @@ export function engineDriver(): Driver {
           .map((l) => lessonLine(key(l.id), l, cat(l.category_id), memberOf, trainee(l.escort_roster_id)))
           .sort(),
         pitches: week.pitches.map((p) => `${key(p.lesson_id)}|${approachSpeaker(p.approach_id)}|${p.state}|by=${member(p.proposed_by)}`).sort(),
-        approaches: week.approaches.map((a) => approachLine(sp(a.speaker_id), a, member(a.owner_member_id), member(a.offered_to), a.touched_at !== TOUCH_SENTINEL)).sort(),
+        approaches: week.approaches.map((a) => approachLine(sp(a.speaker_id), a, member(a.owner_member_id), member(a.offered_to), a.touched_at !== TOUCH_SENTINEL, member(a.second_member_id ?? null))).sort(),
         speakers: week.lessonSpeakers.map((x) => `${key(x.lesson_id)}|${sp(x.speaker_id)}|${x.role}`).sort(),
         pool: week.speakers.map((s) => poolLine(s, member(s.vetted_by))).sort(),
         contacts: Object.entries(shared.contacts).map(([id, c]) => contactsLine(sp(Number(id)), c)).sort(),

@@ -578,7 +578,7 @@ describe("the speaker pool", () => {
         "vetted", "vetted_by", "vetted_note",
       ]);
       // v26: «לחזור ב-» and when the speaker was last touched
-      expect(Object.keys(w.approaches[0]).sort()).toEqual(["avail_note", "follow_up_on", "id", "offered_to", "owner_member_id", "public_ok", "speaker_id", "status", "touched_at", "version"]);
+      expect(Object.keys(w.approaches[0]).sort()).toEqual(["avail_note", "follow_up_on", "id", "offered_to", "owner_member_id", "public_ok", "second_member_id", "speaker_id", "status", "touched_at", "version"]);
       expect(JSON.stringify(w)).not.toMatch(/synthetic|555 0100|speaker@example/);
     });
   });

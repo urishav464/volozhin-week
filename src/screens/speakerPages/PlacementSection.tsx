@@ -3,6 +3,7 @@
 // grid's `propose` («הבית לפי מרצים»: a day has no pair, so nothing is asked first).
 import { useRef } from "react";
 import type { DataPort } from "../../data/port";
+import { handlerNames } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { type PlaceOption, placementFor, proposeMode, targetOf } from "../../domain/placement";
 import { DAY_NAMES, fmtRange } from "../../domain/time";
@@ -40,8 +41,7 @@ export function PlacementSection({
   const root = useRef<HTMLDivElement>(null);
   const days = placementFor(model, s.id);
   const mode = proposeMode(model, s.id, actor.memberId);
-  const handler = model.approachBySpeaker.get(s.id)?.owner_member_id ?? null;
-  const handlerName = handler != null ? (model.memberName.get(handler) ?? "חבר/ת צוות") : null;
+  const handlerName = handlerNames(week, model.approachBySpeaker.get(s.id));
   const mayPropose = actor.canEdit && !s.retired;
   const label = mode === "offer" ? `להציע ל-${handlerName}` : "להציע כאן";
   const canOn = (d: (typeof days)[number]) => d.options.filter((o) => o.fit === "can").length;

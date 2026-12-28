@@ -17,6 +17,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { TransportDriverPatch } from "../../data/commands";
 import { mayArrangeTransport } from "../../domain/approvals";
+import { lessonHandlerNames } from "../../domain/handler";
 import { lessonPath } from "../../domain/routes";
 import { DAY_NAMES, DAYS, type Day, fmt, fmtRange } from "../../domain/time";
 import { NOT_ARRANGED, type ScheduleView, transportRows, transportScheduleByDay, transportScheduleByDriver, transportStaffTable, transportTable } from "../../exports/logistics";
@@ -24,7 +25,7 @@ import { teachingWhen } from "../../exports/tracking";
 import { Chip } from "../../grid/bits";
 import { maySeeRotaContacts, useRota } from "../rota/shared";
 import { Button, Confirm, useFocusBack, useFocusRescue, useRunner } from "../settings/kit";
-import { LINK_BUTTON, memberName } from "../stages/parts";
+import { LINK_BUTTON } from "../stages/parts";
 import { BoardAxis } from "./BoardAxis";
 import { ArrangeForm, type DriverSuggest, useCohortPhone } from "./DriverForm";
 import {
@@ -287,7 +288,7 @@ function TransportItem({
   const d = t.details;
   const state = BOARD_STATE[t.state];
   const when = teachingWhen(l, week.edition.settings?.lesson_minutes);
-  const handler = memberName(week, t.handler);
+  const handler = lessonHandlerNames(week, l.id);
   const name = t.speaker || t.title;
   // this row's own busy key: «<lesson>|<what>»
   const prefix = `${l.id}|`;

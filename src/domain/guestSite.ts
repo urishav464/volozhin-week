@@ -9,7 +9,7 @@
 import type { PublicPerson, PublicScheduleRow } from "../data/publicPort";
 import { scheduleEntries } from "../exports/designer";
 import { publicSchedule } from "../exports/publicSchedule";
-import { lessonHandler } from "./handler";
+import { isHandler, lessonHandlers } from "./handler";
 import type { Day } from "./time";
 import type { Approach, Edition, Week } from "./types";
 
@@ -50,8 +50,8 @@ export interface GuestRow {
   start_min: number;
   end_min: number;
   title: string | null;
-  /** lessonHandler: the lead's approach's owner. */
-  handler: number | null;
+  /** lessonHandlers: who handles the lead speaker, the first one first (v29: up to two); empty: nobody. */
+  handlers: number[];
   /** A description for guests (public_note, not blank). */
   note: boolean;
   /** The lead first, then by speaker id — publicSchedule's order. */
@@ -88,7 +88,7 @@ export function guestRows(week: Week): GuestRow[] {
         if (!p.photo) lacks.add("photo");
       }
       return {
-        lessonId: l.id, day: l.day, start_min: e.start_min, end_min: e.end_min, title: l.title, handler: lessonHandler(week, l.id), note, people,
+        lessonId: l.id, day: l.day, start_min: e.start_min, end_min: e.end_min, title: l.title, handlers: lessonHandlers(week, l.id), note, people,
         missing: GUEST_ITEMS.filter((i) => lacks.has(i)),
       };
     });
@@ -131,7 +131,7 @@ export interface GuestFilter {
 }
 
 export function filterGuests(rows: readonly GuestRow[], f: GuestFilter): GuestRow[] {
-  return rows.filter((r) => (f.day == null || r.day === f.day) && (f.handler == null || r.handler === f.handler) && (!f.missing || r.missing.length > 0));
+  return rows.filter((r) => (f.day == null || r.day === f.day) && (f.handler == null || r.handlers.includes(f.handler)) && (!f.missing || r.missing.length > 0));
 }
 
 /**
@@ -148,17 +148,17 @@ export function mayEditSpeaker(actor: GuestActor, edition: Pick<Edition, "kind" 
 
 /**
  * May this viewer MARK the speaker «מאושר/ת להופיע» — set_public_ok's rule for `true`: an editor; the edition's admin or
- * the approach's owner; and app.may_edit_speaker (a real live edition, or a global admin), so a practice week's claim
+ * a handler of the approach; and app.may_edit_speaker (a real live edition, or a global admin), so a practice week's claim
  * publishes nothing.
  */
-export function mayMarkPublic(actor: GuestActor, edition: Pick<Edition, "kind" | "status">, a: Pick<Approach, "owner_member_id">): boolean {
-  const owner = a.owner_member_id != null && a.owner_member_id === actor.memberId;
-  return actor.canEdit && (actor.isAdmin || owner) && mayEditSpeaker(actor, edition, owner);
+export function mayMarkPublic(actor: GuestActor, edition: Pick<Edition, "kind" | "status" | "settings">, a: Pick<Approach, "owner_member_id" | "second_member_id">): boolean {
+  const handler = isHandler(edition, a, actor.memberId);
+  return actor.canEdit && (actor.isAdmin || handler) && mayEditSpeaker(actor, edition, handler);
 }
 
-/** May this viewer take a mark back — set_public_ok's rule for `false`: an editor, and the edition's admin or the approach's owner. */
-export function mayUnmarkPublic(actor: GuestActor, a: Pick<Approach, "owner_member_id">): boolean {
-  return actor.canEdit && (actor.isAdmin || (a.owner_member_id != null && a.owner_member_id === actor.memberId));
+/** May this viewer take a mark back — set_public_ok's rule for `false`: an editor, and the edition's admin or a handler of the approach. */
+export function mayUnmarkPublic(actor: GuestActor, edition: Pick<Edition, "settings">, a: Pick<Approach, "owner_member_id" | "second_member_id">): boolean {
+  return actor.canEdit && (actor.isAdmin || isHandler(edition, a, actor.memberId));
 }
 
 /**
@@ -175,8 +175,8 @@ export function publicOkOffered(a: Pick<Approach, "status" | "public_ok">): bool
  * refuses a practice week's non-global member) or to take back (marked: mayUnmarkPublic, in any edition, as set_public_ok
  * allows `false`). The switch is enabled exactly then; the lesson page says its hint only to such a viewer.
  */
-export function mayChangePublicOk(actor: GuestActor, edition: Pick<Edition, "kind" | "status">, a: Pick<Approach, "status" | "public_ok" | "owner_member_id">): boolean {
-  return publicOkOffered(a) && (a.public_ok === true ? mayUnmarkPublic(actor, a) : mayMarkPublic(actor, edition, a));
+export function mayChangePublicOk(actor: GuestActor, edition: Pick<Edition, "kind" | "status" | "settings">, a: Pick<Approach, "status" | "public_ok" | "owner_member_id" | "second_member_id">): boolean {
+  return publicOkOffered(a) && (a.public_ok === true ? mayUnmarkPublic(actor, edition, a) : mayMarkPublic(actor, edition, a));
 }
 
 /**

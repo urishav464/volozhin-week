@@ -110,8 +110,8 @@ describe("v27 — תשפ״ז's mornings by topic, on a v26 database", () => {
     if (db) await dropDatabase(db, dbName);
   });
 
-  it("is v27 or later (v28 now); the grid's day opens at 06:15 — a row and a lesson may start at 375, never before; the staff's clock still 06:30", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(28);
+  it("is v27 or later (v29 now); the grid's day opens at 06:15 — a row and a lesson may start at 375, never before; the staff's clock still 06:30", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(29);
     const checks = (await db.query(
       "select conname, pg_get_constraintdef(oid) as d from pg_constraint where conname in ('grid_rows_start_min_check', 'lessons_check', 'editions_first_day_from_check', 'rota_staff_shifts_start_min_check') order by conname",
     )).rows.map((r) => [r.conname, /\b375\b/.test(r.d), /\b390\b/.test(r.d)]);

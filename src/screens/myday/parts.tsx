@@ -80,7 +80,8 @@ export function SlotRow({ model, card: c, viewer, nameOf }: { model: GridModel; 
   const { week } = model;
   const lesson = c.lessonId != null ? week.lessons.find((l) => l.id === c.lessonId) : undefined;
   const lead = c.leadId != null ? model.speakerById.get(c.leadId) : undefined;
-  const closedHandler = c.state === "closed" ? (c.handlers[0] ?? null) : null;
+
+  const handledBy = (ids: readonly number[]) => (ids.length > 0 ? `בטיפול ${ids.map(nameOf).join(" ו")}` : "בלי אחראי/ת");
 
   let body: ReactNode;
   if (c.state === "closed" && lesson) {
@@ -93,9 +94,9 @@ export function SlotRow({ model, card: c, viewer, nameOf }: { model: GridModel; 
           {lesson.needs_reconfirm && <ReconfirmDot />}
         </span>
         <span className="block truncate text-sm text-ink-soft">{lesson.title ?? "כותרת: TBD"}</span>
-        {closedHandler !== viewer && (
+        {!c.handlers.includes(viewer) && (
           <span data-slot-handler className="block text-sm text-ink-faint">
-            {closedHandler != null ? `בטיפול ${nameOf(closedHandler)}` : "בלי אחראי/ת"}
+            {handledBy(c.handlers)}
           </span>
         )}
       </>
@@ -111,7 +112,7 @@ export function SlotRow({ model, card: c, viewer, nameOf }: { model: GridModel; 
                 <GenderDot gender={s?.gender ?? null} />
                 <span className="font-bold text-ink">{s ? displayName(s) : "מרצה"}</span>
                 <span className="text-ink-soft">{statusLabel(x.status, s?.gender ?? null)}</span>
-                {x.handler !== viewer && <span className="text-ink-faint">· {x.handler != null ? `בטיפול ${nameOf(x.handler)}` : "בלי אחראי/ת"}</span>}
+                {!x.handlers.includes(viewer) && <span className="text-ink-faint">· {handledBy(x.handlers)}</span>}
               </li>
             );
           })}

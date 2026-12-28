@@ -14,6 +14,7 @@ import type { DataPort } from "../../data/port";
 import type { Me } from "../../data/types";
 import { curate, timeline } from "../../domain/activityText";
 import { telHref, waHref } from "../../domain/contactLinks";
+import { isHandler } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { lessonPath, pageStepOf, parseSpeakerSection } from "../../domain/routes";
 import { nextLessonStep, readerFilesOf } from "../../domain/stages";
@@ -38,6 +39,7 @@ import {
   LINK_PREFERRED,
   mayEditSpeaker,
   ProfileEdit,
+  SecondHandler,
   Timeline,
   useSpeakerSide,
   vetText,
@@ -84,7 +86,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
   const names = useMemo(() => new Map(week.team.map((t) => [t.id, t.display_name])), [week.team]);
   const nameOf = (mid: number | null | undefined) => (mid == null ? "—" : (names.get(mid) ?? "חבר/ת צוות"));
   const { busy, run } = useRunner(notify, clear);
-  const side = useSpeakerSide(port, s.id, [s.version, a?.version, a?.owner_member_id]);
+  const side = useSpeakerSide(port, s.id, [s.version, a?.version, a?.owner_member_id, a?.second_member_id]);
   const [editing, setEditing] = useState(false);
 
   // Opened at a section (`#call` from «המרצים שלי», `#placement` from an old screen's «שבץ»): scrolled there, the focus on it.
@@ -123,7 +125,8 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
     rescue(() => (on ? header.current?.querySelector<HTMLElement>("form select, form input") : editButton.current));
   };
 
-  const handler = !!a && a.owner_member_id != null && a.owner_member_id === actor.memberId;
+  const handler = isHandler(edition, a, actor.memberId); // v29: the first, their content group, or the second
+  const mayChoose = actor.canEdit && a?.owner_member_id != null && (actor.isAdmin || a.owner_member_id === actor.memberId); // who handles them: the first handler's
   const mayManage = actor.canEdit && !!a && (actor.isAdmin || handler);
   const mayClaim = actor.canEdit && !s.retired && (!a || a.owner_member_id == null);
   const mayEdit = mayEditSpeaker(actor, edition, handler);
@@ -200,7 +203,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
 
       <PageSection id="call" title="הפנייה">
         <div className="space-y-3">
-          <ApproachView s={s} a={a} actor={actor} handler={handler} nameOf={nameOf} />
+          <ApproachView week={week} s={s} a={a} actor={actor} handler={handler} nameOf={nameOf} />
           {lastNote && (
             <p className="break-words text-sm">
               <span className="text-ink-soft">
@@ -213,7 +216,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
             <HandOverOffer
               a={a}
               actor={actor}
-              handler={handler}
+              handler={mayChoose}
               busy={busy}
               nameOf={nameOf}
               onAnswer={(accept) => void inCall(accept ? "accept" : "decline", () => port.speakers.answerHandOver(edition.id, a.id, accept), accept ? "הטיפול עבר אליך" : "ההצעה נדחתה")}
@@ -268,7 +271,24 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
             />
           )}
           {mayManage && closedHere.length > 0 && <p className="text-xs text-ink-soft">יש שיעור סגור במחזור. כדי לשנות את המצב, קודם פותחים אותו מחדש.</p>}
-          {mayManage && a && <HandOver key={`${a.id}:${a.owner_member_id}`} team={week.team} a={a} actor={actor} busy={busy} onGo={(to, note) => inCall("handover", () => port.speakers.handOver(edition.id, a.id, to, note), handOverText(s, to, actor, nameOf))} />}
+          {a && (
+            <SecondHandler
+              key={`${a.id}:${a.owner_member_id}:${a.second_member_id ?? ""}:second`}
+              week={week}
+              a={a}
+              actor={actor}
+              mayChoose={mayChoose}
+              busy={busy}
+              onSet={(member) =>
+                inCall(
+                  "second",
+                  () => port.speakers.setSecondHandler(edition.id, a.id, a.version, member),
+                  member != null ? `${nameOf(member)} מטפל/ת יחד ${a.owner_member_id === actor.memberId ? "איתך" : `עם ${nameOf(a.owner_member_id)}`}` : a.second_member_id === actor.memberId ? "יצאת מהטיפול" : "אין יותר מטפל/ת שני/ה",
+                )
+              }
+            />
+          )}
+          {(mayChoose || (actor.isAdmin && mayManage)) && a && <HandOver key={`${a.id}:${a.owner_member_id}`} team={week.team} a={a} actor={actor} busy={busy} onGo={(to, note) => inCall("handover", () => port.speakers.handOver(edition.id, a.id, to, note), handOverText(s, to, actor, nameOf))} />}
 
           <div className="space-y-2 border-t border-line/70 pt-3">
             <h4 className="font-bold text-navy">פרטי קשר</h4>

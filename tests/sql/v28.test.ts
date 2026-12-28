@@ -218,7 +218,7 @@ describe("v28 — the slot's group answers for the lesson", () => {
 
   it("the helpers are nobody's to call from a browser", async () => {
     for (const who of [G1, "anon"]) {
-      for (const f of ["app.in_slot_group(1, 2, 510, 1)", "app.answers_for_lesson(1, 1)", "app.answers_for_pitch(1, 1, 1)"]) {
+      for (const f of ["app.in_slot_group(1, 2, 510, 1)", "app.answers_for_lesson(1, 1)", "app.answers_for_pitch(1, 1, 1, 1)", "app.is_handler(1, 1, 1, 1)", "app.same_group(1, 1, 1)"]) {
         expect(await inTx((q) => code(q(who, `select ${f}`))), `${who} ${f}`).toBe("42501");
       }
     }

@@ -93,6 +93,7 @@ const PEER_ADMIN = "peer.admin@example.org";
 // app.touch_lesson run inside definer functions only, and the guards' functions are no API role's. Two definer
 // functions fewer for the signed-in roles (tests/sql/v26.test.ts).
 const ANON_FUNCTIONS = ["escort_pickup", "escort_tick", "escort_view", "kk_form", "kk_signup", "ping", "schedule_view"];
+// v29 added one definer function: set_second_handler (a second handler beside the first; it asks who calls).
 const AUTH_PUBLIC_FUNCTIONS = [
   "add_memorial_plan", "add_memorial_slot", "answer_handover", "claim_speaker", "close_lesson", "create_speaker", "decide_payments", "delete_fallen",
   "delete_memorial_plan", "edition_returning", "get_contacts_for", "get_fallen_contacts", "get_import_note", "get_rota_contacts", "get_speaker_contacts", "get_speaker_photo", "get_transport_details", "get_transports_for", "hand_over",
@@ -103,7 +104,7 @@ const AUTH_PUBLIC_FUNCTIONS = [
   "set_availability_ranges",
   "set_book_order", "set_call_template", "set_confirm_template", "set_default_room", "set_duty_phrases", "set_escort", "set_fallen_contacts",
   "set_grid_rules", "set_memorial_policy", "set_my_profile", "set_paid", "set_payment", "set_pitch", "set_public_ok", "set_reader_cover", "set_reader_headers", "set_reader_sent",
-  "set_rota_contact", "set_rota_shifts", "set_slot_availability", "set_sources", "set_speaker_contacts", "set_speaker_photo", "set_transport_driver", "set_transport_request",
+  "set_rota_contact", "set_rota_shifts", "set_second_handler", "set_slot_availability", "set_sources", "set_speaker_contacts", "set_speaker_photo", "set_transport_driver", "set_transport_request",
   "speaker_activity", "speaker_history",
   "speaker_matches", "speaker_reviews", "start_edition", "start_edition_preview", "team", "unpropose", "update_lesson", "update_memorial_plan", "update_speaker", "vet_speakers", "whoami",
 ];
@@ -318,6 +319,8 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
                          "public.set_transport_request(1, '{}')", "public.set_transport_driver(1, '{}')", "public.get_transports_for(1)", "app.may_see_transport(1)",
                          // v19: nothing of a photo, the approval to appear or «נשלח לדפוס» — the guests read schedule_view alone
                          "public.get_speaker_photo(1)", "public.set_speaker_photo(1, 1, null)", "public.set_public_ok(1, 1, true)", "public.set_reader_sent(1, true)",
+                         // v29: nothing of a speaker's second handler
+                         "public.set_second_handler(1, 1, null)", "app.is_handler(1, 1, 1)", "app.answers_for_pitch(1, 1, 1, 1)",
                          "app.photo_ok('\\x00'::bytea)"]) {
           expect(await sqlstate(q(`select ${f}`)), f).toBe("42501");
         }
@@ -354,7 +357,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(28);
+        expect(w.schema_version).toBe(29);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );

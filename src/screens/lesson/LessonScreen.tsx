@@ -17,7 +17,7 @@ import type { DataPort } from "../../data/port";
 import { isLogisticsRole, type Me } from "../../data/types";
 import { decideNote, mayArrangeTransport, mayDecide } from "../../domain/approvals";
 import { lessonGroup, memberNames } from "../../domain/contentGroups";
-import { answersFor, lessonHandler } from "../../domain/handler";
+import { answersFor, handlerNames, lessonHandlerNames } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { type PageStep, parseLessonSection, parsePageStep, speakerPath, speakersPath } from "../../domain/routes";
 import { IMPORTED_PAY, type StageState, TRANSPORT_LABEL } from "../../domain/stages";
@@ -88,7 +88,7 @@ function Body({ port, me, week, lesson: l, reload, notify, clear }: { port: Data
     await reload();
     return done;
   };
-  const handler = lessonHandler(week, l.id);
+  const handler = lessonHandlerNames(week, l.id);
   const mine = actor.canEdit && (actor.isAdmin || answersFor(week, l, actor.memberId));
   const ctx: StageCtx = { week, lesson: l, actor, cmds, busy, act, handler, mine };
   const steps = pageSteps(model, l);
@@ -143,7 +143,7 @@ function Body({ port, me, week, lesson: l, reload, notify, clear }: { port: Data
 
 // ------------------------------------------------------------------ the header
 
-function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson: Lesson; handler: number | null }) {
+function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson: Lesson; handler: string | null }) {
   const { week } = model;
   const room = week.rooms.find((r) => r.id === l.room_id);
   const group = lessonGroup(week, l); // v28: who answers for the slot
@@ -201,7 +201,7 @@ function LessonHeader({ model, lesson: l, handler }: { model: GridModel; lesson:
           {l.kind === "lesson" && <TopicPill category={topic} />}
           {row?.label && <Meta>{row.label}</Meta>}
           {group && <Meta>{[group.name, memberNames(group, week.team).join(", ")].filter(Boolean).join(": ")}</Meta>}
-          {handler != null && <Meta>בטיפול: {model.memberName.get(handler) ?? "חבר/ת צוות"}</Meta>}
+          {handler != null && <Meta>בטיפול: {handler}</Meta>}
           {l.audience && <Meta>{l.audience}</Meta>}
           {l.parallel_reason && <Meta>∥ {l.parallel_reason}</Meta>}
         </div>
@@ -421,14 +421,14 @@ function PlaceClosed({ model, ctx }: StepBodyProps) {
       {rows.map((x) => {
         const s = model.speakerById.get(x.speaker_id);
         if (!s) return null;
-        const owner = model.approachBySpeaker.get(s.id)?.owner_member_id;
+        const owner = handlerNames(week, model.approachBySpeaker.get(s.id));
         return (
           <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-paper-light px-3 py-2">
             <GenderDot gender={s.gender} />
             <span className="font-bold text-navy">{displayName(s)}</span>
             <span className="text-sm text-ink-soft">
               {x.role === "lead" ? "מרצה" : byGender(s.gender, "מרצה נוסף", "מרצה נוספת")}
-              {owner != null && ` · בטיפול: ${model.memberName.get(owner) ?? "חבר/ת צוות"}`}
+              {owner != null && ` · בטיפול: ${owner}`}
             </span>
             <Link to={speakerPath(s.id)} className={`ms-auto ${LINK_BUTTON}`}>
               לעמוד המרצה ‹

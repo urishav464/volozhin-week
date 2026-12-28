@@ -1,7 +1,7 @@
 // v26: the staff's recommendations as the screens read them (src/domain/recommend.ts).
 import { describe, expect, it } from "vitest";
 import { addApproach, addSpeaker, emptyWeek } from "../testing/week";
-import { filterRecommendations, openRecommendations, openSuggestedTo, recommendationRows, recommendedFor, suggestable, suggestedLabel, takenBy } from "./recommend";
+import { filterRecommendations, openRecommendations, openSuggestedTo, recommendationRows, recommendedFor, suggestable, suggestedLabel } from "./recommend";
 import type { Recommendation, Week } from "./types";
 
 function week(): Week {
@@ -38,8 +38,6 @@ describe("recommendations", () => {
     expect(recommendationRows(w).map((r) => [r.speaker.name, r.taken])).toEqual([
       ["מרצה ב", false], ["מרצה ד", false], ["מרצה א", false], ["מרצה ג", false], ["מרצה ו", false], ["מרצה ה", true],
     ]);
-    expect(takenBy(w, w.speakers[4].id)).toBe(3);
-    expect(takenBy(w, w.speakers[5].id)).toBeNull();
   });
 
   it("a trainee's home: suggested to me first, then to nobody — «בעדיפות» first in each; another's suggestion and the taken never", () => {

@@ -10,6 +10,7 @@ import { NavLink } from "react-router";
 import type { LessonPhone } from "../../data/outputs";
 import type { DataPort } from "../../data/port";
 import { inSlotGroup } from "../../domain/contentGroups";
+import { isHandler } from "../../domain/handler";
 import { PROGRESS_LABEL, PROGRESS_TONE, type ProgressTone } from "../../domain/progress";
 import type { Week } from "../../domain/types";
 import type { Actor } from "../weekStore";
@@ -20,7 +21,7 @@ export function maySeeSomeContacts(actor: Actor, week: Week): boolean {
   const e = week.edition;
   if (e.kind !== "real" || e.status === "archived" || isLogisticsRole(actor.role)) return false;
   return (
-    week.approaches.some((a) => a.owner_member_id === actor.memberId) ||
+    week.approaches.some((a) => isHandler(e, a, actor.memberId)) ||
     week.lessons.some((l) => l.state === "closed" && inSlotGroup(week, l, actor.memberId)) // v28
   );
 }

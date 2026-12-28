@@ -22,8 +22,8 @@ export interface ComposerProps {
   /** The lead speaker. */
   speaker: Speaker | null;
   actor: Actor;
-  /** The lesson's handler (members.id). */
-  handler: number | null;
+  /** Who handles the lesson, by name. */
+  handler: string | null;
   /** The handler or an admin: may copy, open and mark it sent. */
   mine: boolean;
   /** The speaker's contacts when the caller may see them; null when not theirs to see; undefined while loading. */
@@ -152,7 +152,7 @@ export function MessageComposer({ week, lesson: l, speaker, actor, handler, mine
       )}
       {!mine && (
         <p className="text-xs text-ink-soft">
-          את ההודעה שולחים מי שמטפל/ת במרצה{handler != null && memberName(week, handler) ? ` (${memberName(week, handler)})` : ""}, הקבוצה של המשבצת, או המדריך/ה.
+          את ההודעה שולחים מי שמטפל/ת במרצה{handler ? ` (${handler})` : ""}, הקבוצה של המשבצת, או המדריך/ה.
         </p>
       )}
     </div>

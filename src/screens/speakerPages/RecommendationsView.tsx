@@ -8,6 +8,7 @@ import { Link, useNavigate } from "react-router";
 import { CommandError } from "../../data/commands";
 import type { DataPort } from "../../data/port";
 import { cleanRecommendation, mayRecommend, PRIORITIES, PRIORITY_LABEL, RECOMMENDATION_NOTE_MAX, type RecommendationFields } from "../../data/recommendations";
+import { handlerNames } from "../../domain/handler";
 import { displayName } from "../../domain/names";
 import { filterRecommendations, type RecRow, recommendationRows, suggestable, suggestedLabel } from "../../domain/recommend";
 import { recommendedPath, speakerPath, type SpeakersQuery } from "../../domain/routes";
@@ -34,7 +35,6 @@ export function RecommendationsView({ port, week, actor, q, wide, notify, clear,
   const all = useMemo(() => recommendationRows(week), [week]);
   const rows = filterRecommendations(all, { to: q.to, open: q.open });
   const members = suggestable(week.team);
-  const name = (mid: number | null) => (mid == null ? null : (week.team.find((t) => t.id === mid)?.display_name ?? "חבר/ת צוות"));
   const { busy, run } = useRunner(notify, clear);
   const act = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     const done = await run(key, fn, ok);
@@ -95,7 +95,7 @@ export function RecommendationsView({ port, week, actor, q, wide, notify, clear,
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <RecRowView key={`${r.rec.id}:${r.rec.priority}:${r.rec.note}:${r.rec.suggested_to}`} r={r} week={week} port={port} may={may} busy={busy} act={act} name={name} table />
+                  <RecRowView key={`${r.rec.id}:${r.rec.priority}:${r.rec.note}:${r.rec.suggested_to}`} r={r} week={week} port={port} may={may} busy={busy} act={act} table />
                 ))}
               </tbody>
             </table>
@@ -103,7 +103,7 @@ export function RecommendationsView({ port, week, actor, q, wide, notify, clear,
         ) : (
           <ul aria-label="המלצות" className="space-y-2">
             {rows.map((r) => (
-              <RecRowView key={`${r.rec.id}:${r.rec.priority}:${r.rec.note}:${r.rec.suggested_to}`} r={r} week={week} port={port} may={may} busy={busy} act={act} name={name} table={false} />
+              <RecRowView key={`${r.rec.id}:${r.rec.priority}:${r.rec.note}:${r.rec.suggested_to}`} r={r} week={week} port={port} may={may} busy={busy} act={act} table={false} />
             ))}
           </ul>
         ))}
@@ -114,14 +114,13 @@ export function RecommendationsView({ port, week, actor, q, wide, notify, clear,
 type Act = (key: string, fn: () => Promise<unknown>, ok: string) => Promise<boolean>;
 
 /** One recommendation — the staff's controls inline (saved by «שמירה»), or read-only. A table row, or a phone's card. */
-function RecRowView({ r, week, port, may, busy, act, name, table }: {
+function RecRowView({ r, week, port, may, busy, act, table }: {
   r: RecRow;
   week: Week;
   port: DataPort;
   may: boolean;
   busy: string | null;
   act: Act;
-  name: (mid: number | null) => string | null;
   table: boolean;
 }) {
   const id = useId();
@@ -153,7 +152,7 @@ function RecRowView({ r, week, port, may, busy, act, name, table }: {
       </Link>
     </span>
   );
-  const taken = r.taken ? <Chip tone="ok">{`בטיפול ${name(r.handler) ?? ""}`.trim()}</Chip> : <span className="text-ink-soft">עוד לא</span>;
+  const taken = r.taken ? <Chip tone="ok">{`בטיפול ${handlerNames(week, r.approach) ?? ""}`.trim()}</Chip> : <span className="text-ink-soft">עוד לא</span>;
   const prioritySel = may ? (
     <select aria-label={`עדיפות: ${displayName(s)}`} value={priority} onChange={(e) => setPriority(e.target.value as RecommendationPriority)} className={INPUT}>
       {PRIORITIES.map((p) => (

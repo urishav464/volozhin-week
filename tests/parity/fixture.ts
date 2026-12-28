@@ -260,6 +260,8 @@ type Command =
   | { as: ActorKey; photo: string; bytes?: PhotoFixture | null; raw?: string }
   /** get_speaker_photo: «none», or the photo's tag (photoTag) and whether it has a time («at=y»). */
   | { as: ActorKey; readPhoto: string }
+  /** v29: set_second_handler on the speaker's approach (none: an id no approach has), at its version less `staleBy`. */
+  | { as: ActorKey; second: string; to: ActorKey | null; staleBy?: number }
   /** set_public_ok on the speaker's approach (none: an id no approach has), at its version less `staleBy`. */
   | { as: ActorKey; publicOk: string; ok: boolean | null; staleBy?: number }
   /** update_lesson with {public_note} alone. */
@@ -277,11 +279,12 @@ type Command =
  * The kinds of log line a `log` step compares: a speaker's availability, a lesson's transport details, a day's owners;
  * v19 a speaker's photo set or removed, and an approach's public_ok changed (an approaches update whose detail has it).
  */
-export type LogKind = "availability" | "transport" | "day_owners" | "photo" | "public_ok" | "follow_up";
+export type LogKind = "availability" | "transport" | "day_owners" | "photo" | "public_ok" | "follow_up" | "second";
 
 /** Which LogKind an activity row is, if any (the same filter on both sides). */
 export function logKindOf(r: { entity: string; kind: string; detail: Record<string, unknown> | null }): LogKind | null {
   if (r.entity === "approaches" && r.kind === "update" && r.detail != null && "public_ok" in r.detail) return "public_ok";
+  if (r.entity === "approaches" && r.kind === "update" && r.detail != null && "second" in r.detail) return "second";
   // v26: «לחזור ב-» written (set_approach_status, with the result or on its own)
   if (r.entity === "approaches" && r.kind === "update" && r.detail != null && "follow_up_on" in r.detail) return "follow_up";
   return r.kind === "availability" || r.kind === "transport" || r.kind === "day_owners" || r.kind === "photo" ? r.kind : null;
@@ -598,9 +601,10 @@ export function transportsLine(label: string, t: Parameters<typeof transportLine
  * v26: an approach's line — the owner by key, the status, the offer, the guests' approval, «לחזור ב-» and whether the
  * step touched it (`t=y`: touched_at moved off the sentinel the drivers set before each step), its version.
  */
-export function approachLine(label: string, a: { status: string; public_ok?: boolean; follow_up_on?: unknown; version: number }, owner: string, offer: string, touched: boolean): string {
+export function approachLine(label: string, a: { status: string; public_ok?: boolean; follow_up_on?: unknown; version: number }, owner: string, offer: string, touched: boolean, second = "-"): string {
   const fu = a.follow_up_on == null ? "-" : String(a.follow_up_on).slice(0, 10);
-  return `${label}|owner=${owner}|${a.status}|offer=${offer}|pub=${a.public_ok === true}|fu=${fu}|t=${touched ? "y" : "-"}|v=${a.version}`;
+  // v29: the second handler, named only when there is one
+  return `${label}|owner=${owner}|${second === "-" ? "" : `second=${second}|`}${a.status}|offer=${offer}|pub=${a.public_ok === true}|fu=${fu}|t=${touched ? "y" : "-"}|v=${a.version}`;
 }
 
 /** v26: what the drivers set every approach's touched_at to before a step (a time no command writes). */
@@ -628,6 +632,10 @@ export function logLine(
   if (logKindOf({ ...r, detail }) === "public_ok") {
     const who = (k: string) => (detail[k] === undefined ? {} : { [k]: detail[k] == null ? null : names.member(detail[k]) });
     return `public_ok|${r.entity}|${names.speaker(Number(detail.speaker))}|by=${by}|${stable({ ...detail, speaker: names.speaker(Number(detail.speaker)), ...who("owner"), ...who("offered_to") })}`;
+  }
+  if (logKindOf({ ...r, detail }) === "second") {
+    const key = (v: unknown) => (v == null ? "-" : names.member(v));
+    return `second|${names.speaker(Number(detail.speaker))}|by=${by}|owner=${key(detail.owner)}|second=${key(detail.second)}`;
   }
   const members = Array.isArray(detail.members) ? detail.members.map((m) => names.member(m)) : detail.members;
   return `${r.kind}|${r.entity}|${names.edition(r.entity_id)}|by=${by}|${stable({ ...detail, members })}`;

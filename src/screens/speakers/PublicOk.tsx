@@ -45,7 +45,7 @@ export function PublicOkSwitch({
   speaker: Pick<Speaker, "gender">;
   approach: Approach;
   actor: GuestActor;
-  edition: Pick<Edition, "kind" | "status">;
+  edition: Pick<Edition, "kind" | "status" | "settings">;
   busy: boolean;
   onSet: (ok: boolean) => Promise<unknown>;
   hint?: boolean;

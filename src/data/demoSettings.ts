@@ -338,7 +338,7 @@ export class DemoSettings implements SettingsPort {
       this.s.shared.log.some((r) => r.actor === id) ||
       this.weeks().some(
         (w) =>
-          w.approaches.some((a) => a.owner_member_id === id) ||
+          w.approaches.some((a) => a.owner_member_id === id || a.second_member_id === id) ||
           w.pitches.some((p) => p.proposed_by === id) ||
           w.lessons.some((l) => l.updated_by === id || l.approved_by === id || l.confirm_sent_by === id) ||
           w.speakers.some((s) => s.vetted_by === id) ||

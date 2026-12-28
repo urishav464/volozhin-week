@@ -10,6 +10,7 @@ import type { DataPort } from "../../data/port";
 import type { Me } from "../../data/types";
 import { publicSchedule } from "../../exports/publicSchedule";
 import { filterGuests, type GuestPerson, type GuestRow, guestPhotoIds, guestRows, guestSummary, mayUnmarkPublic } from "../../domain/guestSite";
+import { lessonHandlerNames } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { type GuestsQuery, guestsPath, lessonPath, parseGuestsQuery, speakerPath } from "../../domain/routes";
 import { DAYS, DAY_NAMES, type Day, dateOf, fmtRange, shortDate } from "../../domain/time";
@@ -177,7 +178,7 @@ export function GuestsScreen({ port, me }: { port: DataPort; me: Me }) {
                     {i === 0 && (
                       <>
                         <td rowSpan={span} className="max-w-40 truncate px-3 py-1 align-top">
-                          <span className="inline-flex min-h-11 items-center">{nameOf(r.handler)}</span>
+                          <span className="inline-flex min-h-11 items-center">{lessonHandlerNames(week, r.lessonId) ?? nameOf(null)}</span>
                         </td>
                         <td rowSpan={span} className="px-2 py-1 align-top" data-guests-cell="note" data-has={r.note ? "y" : "-"}>
                           <NoteCell r={r} />
@@ -220,7 +221,7 @@ export function GuestsScreen({ port, me }: { port: DataPort; me: Me }) {
                       </Link>
                     </div>
                     <p className="text-sm text-ink-soft">
-                      {leadSpeaker ? displayName(leadSpeaker) : "—"} · בטיפול: {nameOf(r.handler)}
+                      {leadSpeaker ? displayName(leadSpeaker) : "—"} · בטיפול: {lessonHandlerNames(week, r.lessonId) ?? nameOf(null)}
                     </p>
                     <ul className="mt-1 space-y-0.5 text-sm">
                       <li data-guests-cell="note" data-has={r.note ? "y" : "-"}>
@@ -406,7 +407,7 @@ function PersonCells({ ctx, r, p, as: Tag }: { ctx: CellsCtx; r: GuestRow; p: Gu
     </Link>
   );
   const okWord = approvedWord(s.gender);
-  const may = mayUnmarkPublic(ctx.actor, a);
+  const may = mayUnmarkPublic(ctx.actor, ctx.model.week.edition, a);
   return (
     <>
       <Tag className={cls} data-guests-cell="ok" data-has={p.ok ? "y" : "-"} data-guests-person={`${r.lessonId}:${s.id}`}>

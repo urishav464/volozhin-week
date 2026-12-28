@@ -113,8 +113,8 @@ export function ProgressTable({ model, wide }: { model: GridModel; wide: boolean
 
   const handlerCell = (r: ProgressRow) => (
     <span className="inline-flex min-w-0 items-center gap-1.5">
-      {r.handler != null && colorOf.has(r.handler) && <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorOf.get(r.handler) }} />}
-      <span className={`truncate ${r.handler == null ? "text-ink-faint" : ""}`}>{nameOf(r.handler)}</span>
+      {r.handlers.map((h) => colorOf.has(h) && <span key={h} aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorOf.get(h) }} />)}
+      <span className={`truncate ${r.handlers.length === 0 ? "text-ink-faint" : ""}`}>{r.handlers.length === 0 ? nameOf(null) : r.handlers.map(nameOf).join(" ו")}</span>
     </span>
   );
 

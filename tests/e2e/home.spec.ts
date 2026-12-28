@@ -42,10 +42,10 @@ test.describe("demo build — a trainee's home", () => {
     // first («מרצה 45», to try again today; «מרצה 37», to call, a day late), each row saying its own step
     const queue = page.getByRole("region", { name: /^התור שלי/ });
     expect(await queue.locator("[data-home-group]").evaluateAll((els) => els.map((e) => e.getAttribute("data-home-group")))).toEqual([
-      "today", "late", "availability", "schedule", "pay_refused", "pay_ask", "send", "escort",
+      "today", "late", "call", "availability", "schedule", "pay_refused", "pay_ask", "send", "escort",
     ]);
     await expect(queue.locator("[data-home-group] h4")).toHaveText([
-      /^להיום/, /^באיחור/, /^לעדכן זמינות/, /^לשבץ ולסגור שעה/, /^התשלום לא אושר: לעדכן את הבקשה/, /^לקבוע תשלום והסעה/, /^לשלוח סיכום/, /^חסר מלווה/,
+      /^להיום/, /^באיחור/, /^להתקשר/, /^לעדכן זמינות/, /^לשבץ ולסגור שעה/, /^התשלום לא אושר: לעדכן את הבקשה/, /^לקבוע תשלום והסעה/, /^לשלוח סיכום/, /^חסר מלווה/,
     ]);
     await expect(group(page, "late").locator("[data-pipe-row]")).toHaveText([/מרצה 37/]);
     await expect(row(page, 37).locator("[data-row-note]")).toHaveText(/^להתקשר · לחזור ב-\d{1,2}\.\d{1,2} \(באיחור\)$/);
@@ -53,7 +53,11 @@ test.describe("demo build — a trainee's home", () => {
     await expect(row(page, 45).locator("[data-row-note]")).toHaveText("לנסות שוב · לחזור היום");
     // v26 «תקוע»: «מרצה 49» — nothing done for ten days (the «הצעה» of 7)
     await expect(row(page, 49).locator("[data-row-stale]")).toHaveText("תקוע — 10 ימים בלי תזוזה");
-    await expect(page.locator("[data-row-stale]")).toHaveCount(1);
+    await expect(page.locator("[data-row-stale]")).toHaveCount(2); // and «מרצה 30»
+    // v29: a groupmate's speaker is mine too, and the row says who took them; my own says nothing of the group
+    await expect(group(page, "call").locator("[data-pipe-row]")).toHaveText([/מרצה 30/]);
+    await expect(row(page, 30).locator("[data-row-note]")).toHaveText("מטפל/ת ראשי/ת: חניך/ה ב׳");
+    await expect(row(page, 49)).not.toContainText("יחד עם");
     await expect(group(page, "availability").locator("[data-pipe-row]")).toHaveText([/מרצה 13/]);
     // waiting: grouped by whom, and saying so — and what each waits for
     const waiting = page.getByRole("region", { name: /^מחכה לאחרים/ });
@@ -151,14 +155,14 @@ test.describe("demo build — a trainee's home", () => {
 
   test("the status line: my speakers per stage and the week's slots closed — both links; «לקחת מרצה» the pool; «הוצעו לך» above", async ({ page }) => {
     const status = page.getByRole("region", { name: "איפה אני" });
-    await expect(status.locator("[data-status-stage]")).toHaveText([/^שיחה\s*4$/, /^זמינות ושיבוץ\s*2$/, /^אחרי סגירה\s*5$/, /^נסגר\s*1$/]);
+    await expect(status.locator("[data-status-stage]")).toHaveText([/^שיחה\s*5$/, /^זמינות ושיבוץ\s*2$/, /^אחרי סגירה\s*6$/, /^נסגר\s*1$/]);
     await expect(status.locator("[data-status-week]")).toHaveText(/^בשבוע כולו נסגרו \d+ מתוך \d+ משבצות שיעור$/);
     await noSidewaysScroll(page);
     // a stage: «מרצים ← כל הצוות» at that stage, opened at my block
     await status.locator('[data-status-stage="call"]').click();
     await expect(page).toHaveURL(/\/speakers\?view=team&stage=call#team-2$/);
     await expect(page.locator("[data-stage-chip]")).toHaveText(/שלב: שיחה/);
-    await expect(page.locator('[data-team-block="2"] [data-speaker-id]')).toHaveCount(4);
+    await expect(page.locator('[data-team-block="2"] [data-speaker-id]')).toHaveCount(5);
     await expect(page.locator("#team-2")).toBeFocused();
     await noSidewaysScroll(page);
     await page.goBack();

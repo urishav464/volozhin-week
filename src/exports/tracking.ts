@@ -7,7 +7,7 @@
 import { memorialCard } from "../domain/memorial";
 import { teachMinutes } from "../domain/message";
 import { lessonGroup } from "../domain/contentGroups";
-import { lessonHandler } from "../domain/handler";
+import { handlersOf, lessonHandlers } from "../domain/handler";
 import { displayName } from "../domain/names";
 import { lessonTone, PROGRESS_FILL, type ProgressTone } from "../domain/progress";
 import { type LessonStep, nextLessonStep, PRINT_WHEN_LABEL, readerFilesOf, requestStatusText, SOURCES_LABEL } from "../domain/stages";
@@ -95,7 +95,7 @@ export function trackingRows(week: Week): TrackingRow[] {
       if (l.state !== "closed") {
         const live = week.pitches.filter((p) => p.lesson_id === l.id && LIVE_PITCH.has(p.state)).sort((a, b) => a.id - b.id);
         const names = live.map((p) => speakers.get(approachById.get(p.approach_id)?.speaker_id ?? -1)).filter((s) => !!s).map((s) => displayName(s!));
-        const handlers = [...new Set(live.flatMap((p) => [approachById.get(p.approach_id)?.owner_member_id, p.proposed_by]).filter((m): m is number => m != null))];
+        const handlers = [...new Set(live.flatMap((p) => [...handlersOf(week, approachById.get(p.approach_id)), p.proposed_by]).filter((m): m is number => m != null))];
         return {
           ...base,
           speakerId: null,
@@ -111,7 +111,6 @@ export function trackingRows(week: Week): TrackingRow[] {
       }
       const leads = week.lessonSpeakers.filter((x) => x.lesson_id === l.id).sort((a, b) => Number(a.role !== "lead") - Number(b.role !== "lead"));
       const lead = leads[0] ? speakers.get(leads[0].speaker_id) : undefined;
-      const owner = lessonHandler(week, l.id);
       // v25: the payment and the transport, each its own state
       const payment = requestStatusText(l);
       const escortName = l.escort_roster_id != null ? roster.get(l.escort_roster_id) ?? "מלווה" : null;
@@ -124,7 +123,7 @@ export function trackingRows(week: Week): TrackingRow[] {
       return {
         ...base,
         speakerId: lead?.id ?? null,
-        handlers: [...new Set([...(owner != null ? [owner] : []), ...(lessonGroup(week, l)?.members ?? [])])], // v28: the slot's group
+        handlers: [...new Set([...lessonHandlers(week, l.id), ...(lessonGroup(week, l)?.members ?? [])])], // v28: the slot's group
         speaker: leads.map((x) => speakers.get(x.speaker_id)).filter((s) => !!s).map((s) => displayName(s!)).join(" · "),
         title: l.title ?? "TBD",
         sources: l.print_when === "none" ? SOURCES_LABEL[l.sources_kind] : `${SOURCES_LABEL[l.sources_kind]} · ${PRINT_WHEN_LABEL[l.print_when]}`,

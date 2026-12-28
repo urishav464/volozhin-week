@@ -91,6 +91,10 @@ export class SupabaseSpeakers implements SpeakerPort {
     await this.rpc("hand_over", { p_approach: approachId, p_to: to, p_note: note });
   }
 
+  async setSecondHandler(_editionId: number, approachId: number, version: number, member: number | null): Promise<void> {
+    await this.rpc("set_second_handler", { p_approach: approachId, p_version: version, p_member: member });
+  }
+
   async answerHandOver(_editionId: number, approachId: number, accept: boolean, note: string | null = null): Promise<void> {
     await this.rpc("answer_handover", { p_approach: approachId, p_accept: accept, p_note: note });
   }

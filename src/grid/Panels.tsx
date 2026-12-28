@@ -7,7 +7,7 @@
 // the stages themselves are worked on the lesson page.
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { answersFor, answersForPitch, lessonHandler } from "../domain/handler";
+import { answersFor, answersForPitch, handlerNames, isHandler, lessonHandlerNames } from "../domain/handler";
 import { byGender, displayName } from "../domain/names";
 import { lessonPath } from "../domain/routes";
 import { DAY_NAMES, type Day, fmt, fmtRange, overlaps } from "../domain/time";
@@ -228,7 +228,7 @@ export function LessonPanel(props: LessonPanelProps) {
   const free = recruiting && live.length === 0;
   const name = l.kind === "memorial" ? "זמן זיכרון" : l.state === "closed" ? "שיעור סגור" : free ? "משבצת פנויה" : "משבצת בתהליך";
   const lead = l.state === "closed" ? model.leadOf.get(l.id) : undefined;
-  const owner = l.state === "closed" ? lessonHandler(model.week, l.id) : null;
+  const owner = l.state === "closed" ? lessonHandlerNames(model.week, l.id) : null;
   const topic = l.kind === "lesson" && l.category_id != null ? model.categoryById.get(l.category_id) : undefined;
   const merged = l.kind === "lesson" && row != null && cellOf(model, l.day, row).merged;
   const { need, deficit } = model.days[l.day].balance;
@@ -260,7 +260,7 @@ export function LessonPanel(props: LessonPanelProps) {
           {recruiting && row?.label && <Meta>{row.label}</Meta>}
           {room && <Meta>{room.name}</Meta>}
           {l.kind === "lesson" && (l.state === "closed" || topic) && <TopicPill category={topic} />}
-          {owner != null && <Meta>בטיפול: {model.memberName.get(owner)}</Meta>}
+          {owner != null && <Meta>בטיפול: {owner}</Meta>}
           {l.parallel_reason && <Meta>∥ {l.parallel_reason}</Meta>}
           {merged && <Meta>מאוחדת</Meta>}
           {recruiting && need && <Meta tone="warn">{needText(need, deficit)}</Meta>}
@@ -430,12 +430,12 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
   const live = LIVE_PITCH.has(p.state);
   // a pitch declined on its own (before v14, the per-pitch «סירב/ה») reads as declined whatever the approach says
   const status: ApproachStatus = p.state === "declined" ? "declined" : (a?.status ?? "claimed");
-  const mine = isAdmin || a?.owner_member_id === me;
+  const mine = isAdmin || isHandler(model.week.edition, a, me);
   // v28: in their group's slot, a groupmate of the handler acts on the pitch too — the call stays the handler's
   const lesson = model.week.lessons.find((x) => x.id === p.lesson_id);
-  const acts = isAdmin || (!!lesson && answersForPitch(model.week, lesson, a?.owner_member_id ?? null, me));
-  const owner = a?.owner_member_id != null ? model.memberName.get(a.owner_member_id) : undefined;
-  const proposer = p.proposed_by != null && p.proposed_by !== a?.owner_member_id ? model.memberName.get(p.proposed_by) : undefined;
+  const acts = isAdmin || (!!lesson && answersForPitch(model.week, lesson, a, me));
+  const owner = handlerNames(model.week, a);
+  const proposer = p.proposed_by != null && !isHandler(model.week.edition, a, p.proposed_by) ? model.memberName.get(p.proposed_by) : undefined;
   const calling = live && (status === "claimed" || status === "no_answer" || status === "approached");
   const agreed = live && status === "positive";
   const elsewhere = model.week.pitches
@@ -901,7 +901,7 @@ function ChooserRow({
   limit: { max: number; rule: string };
   onPick: (id: number, mode: "self" | "offer") => void;
 }) {
-  const owner = model.memberName.get(model.approachBySpeaker.get(s.id)?.owner_member_id ?? -1);
+  const owner = handlerNames(model.week, model.approachBySpeaker.get(s.id));
   const guess = guessedCategory(model, s);
   const topic = guess != null ? model.categoryById.get(guess) : undefined;
   const shown = topic?.active ? topic : undefined;

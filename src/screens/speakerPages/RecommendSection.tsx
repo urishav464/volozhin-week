@@ -5,8 +5,9 @@
 import { useId, useState } from "react";
 import { cleanRecommendation, mayRecommend, PRIORITIES, PRIORITY_LABEL, RECOMMENDATION_NOTE_MAX, type RecommendationFields } from "../../data/recommendations";
 import type { DataPort } from "../../data/port";
+import { handlerNames } from "../../domain/handler";
 import { followUpText } from "../../domain/pipeline";
-import { liveSuggestion, recommendationOf, suggestable, suggestedLabel, takenBy } from "../../domain/recommend";
+import { liveSuggestion, recommendationOf, suggestable, suggestedLabel } from "../../domain/recommend";
 import type { Approach, RecommendationPriority, Speaker, Week } from "../../domain/types";
 import { CommandError } from "../../data/commands";
 import { errorMessage } from "../../errors";
@@ -38,8 +39,7 @@ export function RecommendSection({ port, week, speaker, actor, busy, act }: { po
   const r = recommendationOf(week, speaker.id);
   const may = mayRecommend(actor, week.edition) && !speaker.retired;
   if (!may && !r) return null;
-  const handler = takenBy(week, speaker.id);
-  const handlerName = handler != null ? (week.team.find((t) => t.id === handler)?.display_name ?? "חבר/ת צוות") : null;
+  const handlerName = handlerNames(week, week.approaches.find((a) => a.speaker_id === speaker.id));
   return (
     <PageSection id="recommend" title="המלצה" aside={r ? (handlerName ? `נלקח/ה: בטיפול ${handlerName}` : "עוד לא נלקח/ה") : undefined}>
       {may ? (

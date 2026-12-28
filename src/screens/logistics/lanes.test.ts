@@ -89,16 +89,16 @@ describe("which lessons get a lane", () => {
     expect(transportLanes(weekOf([]), [], { staff: [], cohorts: [], presence: [] }, 0)).toEqual({ day: 0, transports: [], shifts: [], drivers: [] });
   });
 
-  it("names the speakers (lead first), the title (TBD when none) and the handler — the lead speaker's approach's owner", () => {
+  it("names the speakers (lead first), the title (TBD when none)", () => {
     const w = weekOf([lesson(1), lesson(2, { start_min: 600, end_min: 690, title: null })], [
       [1, 1, 2],
       [2, 3, null],
     ]);
     const [a, b] = transportLanes(w, null, null, 0).transports;
-    expect(a).toMatchObject({ speaker: "ד״ר מרצה לדוגמה 1", title: "שיעור לדוגמה 1", handler: 2 });
-    expect(b).toMatchObject({ speaker: "מרצה לדוגמה 3", title: "TBD", handler: null });
-    // a lesson whose speaker is not in the Week: no name, no handler
-    expect(transportLanes(weekOf([lesson(3)]), null, null, 0).transports[0]).toMatchObject({ speaker: "", handler: null });
+    expect(a).toMatchObject({ speaker: "ד״ר מרצה לדוגמה 1", title: "שיעור לדוגמה 1" });
+    expect(b).toMatchObject({ speaker: "מרצה לדוגמה 3", title: "TBD" });
+    // a lesson whose speaker is not in the Week: no name
+    expect(transportLanes(weekOf([lesson(3)]), null, null, 0).transports[0]).toMatchObject({ speaker: "" });
   });
 });
 

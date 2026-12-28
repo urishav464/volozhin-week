@@ -21,8 +21,8 @@ export interface StageCtx {
   cmds: WeekCommands;
   busy: string | null;
   act: Act;
-  /** The lesson's handler (members.id): who owns the lead speaker's approach. */
-  handler: number | null;
+  /** Who handles the lesson, by name (lessonHandlerNames: up to two). */
+  handler: string | null;
   /** The handler or an admin of the edition, able to edit here: asks for payment, sends the message (app.require_handler). */
   mine: boolean;
 }

@@ -21,7 +21,6 @@
 import type { LessonTransport, TransportDriverPatch } from "../../data/commands";
 import type { RotaCohort, RotaData, RotaStaffShift } from "../../data/rota";
 import { STAGE_LIMITS } from "../../data/stageRules";
-import { lessonHandler } from "../../domain/handler";
 import { teachMinutes } from "../../domain/message";
 import { pickupInput, pickupMin, typedPickupMin } from "../../domain/pickup";
 import { byCohortOrder, canDrive, presentAt } from "../../domain/rota";
@@ -50,8 +49,6 @@ export interface TransportLane {
   /** The lesson's speakers, lead first («» when none is named). */
   speaker: string;
   title: string;
-  /** members.id of the lesson's handler (the lead speaker's approach's owner), or null. */
-  handler: number | null;
   /** What the transports read returned for the lesson; null: nothing came back (not the viewer's to see, or no read yet). */
   details: LessonTransport | null;
   outbound: Outbound;
@@ -119,7 +116,6 @@ function laneOf(week: BoardWeek, l: Lesson, details: Map<number, LessonTransport
     roundTrip: l.transport === "round_trip",
     speaker: speakersOf(week, l.id),
     title: l.title ?? "TBD",
-    handler: lessonHandler(week, l.id),
     details: d,
     outbound: outboundOf(l.start_min, boardPickupMin(l.start_min, d)),
     teachEnd,

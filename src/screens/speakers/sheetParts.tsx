@@ -9,6 +9,7 @@ import { LIMITS, titlesOf } from "../../data/speakerRules";
 import type { ActivityEntry, HistoryLesson, SpeakerPatch } from "../../data/speakers";
 import type { timeline } from "../../domain/activityText";
 import { mailHref, telHref, waHref } from "../../domain/contactLinks";
+import { handlersOf, joinNames, sameGroup } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { nameKey } from "../../domain/nameKey";
 import type { Approach, ApproachStatus, ContactPref, Speaker, SpeakerContacts, TeamMember, Week } from "../../domain/types";
@@ -175,7 +176,7 @@ export function ProfileEdit({
 
 // ------------------------------------------------------------------ the approach
 
-export function ApproachView({ s, a, actor, handler, nameOf }: { s: Speaker; a: Approach | null; actor: Actor; handler: boolean; nameOf: (id: number | null) => string }) {
+export function ApproachView({ week, s, a, actor, handler, nameOf }: { week: Week; s: Speaker; a: Approach | null; actor: Actor; handler: boolean; nameOf: (id: number | null) => string }) {
   if (!a || a.owner_member_id == null) {
     return (
       <p className="text-sm">
@@ -184,9 +185,12 @@ export function ApproachView({ s, a, actor, handler, nameOf }: { s: Speaker; a: 
       </p>
     );
   }
+  // v29: every handler — mine first, the others beside me
+  const others = joinNames(handlersOf(week, a).filter((m) => !handler || m !== actor.memberId).map(nameOf));
   return (
-    <p className="text-sm">
-      <b>{handler ? "בטיפולך" : `בטיפול ${nameOf(a.owner_member_id)}`}</b> · {statusLabel(a.status, s.gender)}
+    <p className="text-sm" data-handlers>
+      <b>{handler ? "בטיפולך" : `בטיפול ${others}`}</b>
+      {handler && others && ` יחד עם ${others}`} · {statusLabel(a.status, s.gender)}
     </p>
   );
 }
@@ -300,6 +304,65 @@ export function HandOver({ team, a, actor, busy, onGo }: { team: TeamMember[]; a
         <Button kind="primary" disabled={!to} busy={busy === "handover"} onClick={() => void go()}>
           {actor.isAdmin ? "העברה" : "הצעה להעביר"}
         </Button>
+        <Button onClick={() => setOpen(false)}>ביטול</Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * v29: «מטפל/ת שני/ה». The first handler (or an admin of the edition) names one more member who handles the speaker
+ * with them — at once, the contacts included —, changes them or takes them out; the second may only step down. The
+ * first's content group handles the speaker already: it is not offered, and one of it has nothing to step down from.
+ */
+export function SecondHandler({ week, a, actor, mayChoose, busy, onSet }: { week: Week; a: Approach; actor: Actor; mayChoose: boolean; busy: string | null; onSet: (member: number | null) => Promise<boolean> }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState("");
+  const second = a.second_member_id ?? null;
+  const inGroup = (id: number) => sameGroup(week.edition, a.owner_member_id, id);
+  const grouped = a.owner_member_id != null && inGroup(a.owner_member_id);
+  if (!mayChoose) {
+    if (second !== actor.memberId || inGroup(actor.memberId) || !actor.canEdit) return null;
+    return (
+      <Button kind="quiet" busy={busy === "second"} onClick={() => void onSet(null)}>
+        יציאה מהטיפול
+      </Button>
+    );
+  }
+  if (!open) {
+    return (
+      <Button kind="quiet" onClick={() => setOpen(true)} aria-expanded={false}>
+        {second != null ? "שינוי מטפל/ת שני/ה" : grouped ? "הוספת מטפל/ת מחוץ לקבוצה" : "הוספת מטפל/ת שני/ה"} <span aria-hidden>▾</span>
+      </Button>
+    );
+  }
+  const options = week.team.filter((t) => (t.role === "content" || t.role === "admin") && t.id !== a.owner_member_id && t.id !== second && !inGroup(t.id));
+  const set = async (member: number | null) => {
+    if (await onSet(member)) setOpen(false);
+  };
+  return (
+    <div role="group" aria-label="מטפל/ת שני/ה" className="space-y-2 rounded-xl bg-sand-soft p-3">
+      <Field id={`${id}-second`} label="מי מטפל/ת יחד">
+        <select id={`${id}-second`} value={to} onChange={(e) => setTo(e.target.value)} className={INPUT}>
+          <option value="">בחירה</option>
+          {options.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.display_name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="text-xs text-ink-soft">מיד אחרי השמירה הוא או היא רואים את פרטי הקשר, מעדכנים את השיחה, משבצים וסוגרים.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button kind="primary" disabled={!to} busy={busy === "second"} onClick={() => void set(Number(to))}>
+          שמירה
+        </Button>
+        {second != null && (
+          <Button busy={busy === "second"} onClick={() => void set(null)}>
+            הסרה
+          </Button>
+        )}
         <Button onClick={() => setOpen(false)}>ביטול</Button>
       </div>
     </div>
