@@ -1,8 +1,8 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v25 (81b1410), v26 (ed9aa85) and
-// v27 (481e94d, what production runs); each new version adds the commit production runs and drops the oldest
-// (CLAUDE.md; v13–v24 were dropped once production ran v27 and v28 came, and their branches below stay as the
+// that, from the last three versions' bases read from git history — v26 (ed9aa85), v27 (481e94d) and
+// v28 (847536c, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v25 were dropped once production ran v28 and v29 came, and their branches below stay as the
 // record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
@@ -57,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "81b1410", version: 25 }, // transports logistics' own, apart from the payment
   { commit: "ed9aa85", version: 26 }, // the week built speaker-first
-  { commit: "481e94d", version: 27 }, // תשפ"ז's mornings by topic — what production runs before v28
+  { commit: "481e94d", version: 27 }, // תשפ"ז's mornings by topic
+  { commit: "847536c", version: 28 }, // a slot's group answers for its lessons — what production runs before v29
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -355,6 +355,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
           await db.query("select public.set_speaker_photo($1, $2, $3)", [ed, s3, photoBase64("clean")]);
           await db.query("select public.set_reader_sent($1, true)", [ed]);
         });
+        // what v29 itself writes: a second handler
+        await db.query("update public.approaches a set second_member_id = (select min(m.id) from public.members m where m.id <> a.owner_member_id) where edition_id = $1 and speaker_id = $2", [ed, s3]);
         // what v20 itself writes, between the two runs: a cohort with its numbers and staff contact, its phone, the duty it
         // helps in — the second run must leave every one as it is (and convert nothing again)
         const c = Number((await db.query("insert into public.rota_cohorts (edition_id, letter, name, trainees, diet_veg, diet_gf, diet_both, contact_name) values ($1, 'ש', 'מכינה חדשה לבדיקה', 20, 3, 2, 1, 'איש/אשת קשר לבדיקה') returning id", [ed])).rows[0].id);
@@ -393,8 +395,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v28, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(28);
+  it("is v29, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(29);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -549,6 +551,10 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     const photo = (await db.query("select encode(image, 'base64') as b, uploaded_by, app.photo_ok(image) as ok from public.speaker_photos where speaker_id = $1", [s3])).rows;
     expect(photo.map((r) => ({ b: String(r.b).replace(/\n/g, ""), by: Number(r.uploaded_by), ok: r.ok }))).toEqual([{ b: photoBase64("clean"), by: adminId, ok: true }]);
     expect((await db.query("select public_ok, version from public.approaches where edition_id = $1 and speaker_id = $2", [ed, s3])).rows).toEqual([{ public_ok: true, version: 2 }]);
+    // v29: the old approaches have no second handler; the one named after the first run stays
+    expect((await db.query("select speaker_id = $2 as named, second_member_id is not null as second from public.approaches where edition_id = $1 group by 1, 2 order by 1", [ed, s3])).rows).toEqual([
+      { named: false, second: false }, { named: true, second: true },
+    ]);
     const sent = (await db.query("select settings -> 'reader_sent' as s from public.editions where id = $1", [ed])).rows[0].s;
     expect(sent).toEqual({ at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/), by: adminId });
     expect((await db.query("select kind, detail from public.activity where entity = 'speakers' and entity_id = $1 and kind = 'photo'", [s3])).rows).toEqual([

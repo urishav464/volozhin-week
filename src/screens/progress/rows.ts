@@ -5,15 +5,15 @@ import type { Day } from "../../domain/time";
 import type { Lesson } from "../../domain/types";
 import { LIVE_PITCH } from "../../domain/types";
 import type { GridModel } from "../../grid/model";
-import { lessonOwner } from "../../grid/owners";
+import { lessonOwners } from "../../grid/owners";
 import { type PageStepView, pageSteps } from "../lesson/steps";
 
 export interface ProgressRow {
   lesson: Lesson;
   /** A draft with a live candidate (its first two steps are the call and the closing). */
   draft: boolean;
-  /** Who handles it: the «אחריות» lens's rule (a draft's first live pitch). */
-  handler: number | null;
+  /** Who handles it, the first one first: the «אחריות» lens's rule (a draft's first live pitch). */
+  handlers: number[];
   steps: PageStepView[];
 }
 
@@ -32,7 +32,7 @@ export function progressRows(model: GridModel): ProgressRow[] {
   return model.week.lessons
     .filter((l) => l.kind === "lesson" && (l.state === "closed" || (l.state === "draft" && (model.pitchesByLesson.get(l.id) ?? []).some((p) => LIVE_PITCH.has(p.state)))))
     .sort((a, b) => a.day - b.day || a.start_min - b.start_min || a.id - b.id)
-    .map((lesson) => ({ lesson, draft: lesson.state === "draft", handler: lessonOwner(model, lesson), steps: pageSteps(model, lesson) }));
+    .map((lesson) => ({ lesson, draft: lesson.state === "draft", handlers: lessonOwners(model, lesson), steps: pageSteps(model, lesson) }));
 }
 
 /** Something is left on the row: a step open, waiting or a problem — or the lesson changed after its message. */
@@ -45,7 +45,7 @@ export function filterProgress(rows: readonly ProgressRow[], f: ProgressFilter):
     (r) =>
       (f.day == null || r.lesson.day === f.day) &&
       (!f.missing || rowMissing(r)) &&
-      (f.handler == null || (f.handler === "none" ? r.handler == null : r.handler === f.handler)),
+      (f.handler == null || (f.handler === "none" ? r.handlers.length === 0 : r.handlers.includes(f.handler))),
   );
 }
 

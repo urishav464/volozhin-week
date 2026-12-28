@@ -26,7 +26,8 @@ edition refuses every command from non-admins (`archived`).
 actor, or the actor is admin of the edition. An approach nobody holds (`owner_member_id` null — an
 admin sent the speaker back to the pool) is no one's: only an admin passes "owner or admin" for it
 (v6 made the SQL say so; the engine always did). **v28:** for a pitch, a groupmate of that owner in
-their group's slot passes too; for a closed lesson, the slot's whole group («v28», at the end).
+their group's slot passes too; for a closed lesson, the slot's whole group («v28», at the end). **v29:** "owner" is
+either handler, the second too, but in `hand_over` and `set_second_handler` («v29», at the end).
 
 ## Invariants (enforced by the database itself, mirrored by the engine)
 
@@ -406,7 +407,7 @@ rules are `src/data/stageRules.ts` in the browser. `tests/parity` runs the same 
 `public` (`search_path = ''`) that checks the caller.
 
 "Handler" = the owner of the approach of the lesson's **lead** speaker in the edition
-(`app.lesson_handler`); a closed lesson has one. "Handler or admin" = that member, or an admin of
+(v29: or its second handler — `app.is_handler`); a closed lesson has one. "Handler or admin" = that member, or an admin of
 the edition — or, v28, a member of the slot's group (`app.require_handler`: `not_closed` for a lesson that is not closed, then
 `not_handler`). A lesson the command names that does not exist (or is cancelled) → `stale`.
 Every successful lesson write increments `version` and sets `updated_by`.
@@ -1548,7 +1549,7 @@ Refusals, in this order (engine and SQL alike):
 2. not a member of its edition → `not_member`; logistics → `forbidden`;
 3. an archive (or an archived edition) and not its admin → `archived`;
 4. not a closed lesson of kind `lesson` (a draft, a memorial slot) → `not_closed`;
-5. not an admin of the edition: not the lesson's handler (`app.lesson_handler`) → `not_handler`; the
+5. not an admin of the edition: not the lesson's handler (`app.answers_for_lesson`) → `not_handler`; the
    week's date TBD, or the Israel date before `app.review_opens_on(start_date, day, end_min)` → `review_closed`;
 6. `version` ≠ the stored one (0 when there is none) → `stale`;
 7. a text over 2000, an answer other than yes/no/maybe, a rating outside 1–5 → `bad_value`; nothing said
@@ -3000,3 +3001,28 @@ Every other check of a command (role, archive, version, `approved_locked`, `tran
 handler's alone, as before: `set_approach_status`, `hand_over`, `set_public_ok`, `update_speaker`, the photo. No new
 command, table or error; the three helpers are executable by no API role: the Security Advisor's count stays **80**.
 Tests: `tests/sql/v28.test.ts` (every caller), `tests/parity/scenariosV28.ts` (every step pinned).
+
+---
+
+# v29 — a second handler (schema v29)
+
+`approaches.second_member_id` (null: none) — one more member who handles the speaker beside the owner, never the owner;
+in `load_week`. **A handler** is either of the two: `app.is_handler(owner, second, member)` ≡ `isHandler`. Wherever this
+file says the approach's owner acts, the second does too: the contacts (`app.contacts_edition`), `propose` (`self`),
+`claim_speaker` (as is), `set_approach_status`, `set_public_ok`, `update_speaker` and the photo (`app.may_edit_speaker`),
+`set_pitch` / `close_lesson` / `unpropose`, and everything on their closed lesson (`app.answers_for_lesson`). For a
+draft in a group's slot, a groupmate of either passes (`app.answers_for_pitch`, which takes both now).
+
+### `setSecondHandler(approach, version, member)` — `set_second_handler` → `void`
+
+In this order: the approach exists (`stale`); editor of its edition; an admin of it, the owner — or the second, only to
+step down (`member` null) — else `not_handler`; the version (`stale`); `member` null, or one who may handle here
+(`app.can_handle`), not the owner, beside an owner — else `bad_member`. The same second → no-op; else `version + 1`,
+at once (no answer is asked), logged with `second` (the member, or null). It is not a touch (`touched_at`).
+
+**Who handles is the owner's to choose:** `hand_over` refuses the second (`not_handler`). A hand-over keeps the second
+beside the new owner — unless they are the new owner, or the speaker goes back to the pool: then none (logged with
+`second: null`), in `hand_over` and in `answer_handover`. Taking an approach nobody holds starts with none.
+
+One new browser function: the Security Advisor's count is **81**. `app.lesson_handler` is dropped. The archive's
+`format_version` is 12. Tests: `tests/sql/v29.test.ts` (every caller), `tests/parity/scenariosV29.ts` (every step pinned).

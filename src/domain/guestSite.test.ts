@@ -74,7 +74,7 @@ describe("the guests' site from the team's side (the reset, phase 5)", () => {
     const rows = guestRows(w);
     expect(rows.map((r) => r.lessonId)).toEqual([l.id, ready.id]);
     const [first, second] = rows;
-    expect(first).toMatchObject({ day: 0, start_min: 510, title: "שיעור לדוגמה", handler: 2, note: false, missing: ["note", "ok", "bio", "photo"] });
+    expect(first).toMatchObject({ day: 0, start_min: 510, title: "שיעור לדוגמה", handlers: [2], note: false, missing: ["note", "ok", "bio", "photo"] });
     expect(first.people).toEqual([
       { speakerId: lead.id, role: "lead", approachId: al.id, ok: false, bio: false, photo: false },
       { speakerId: co.id, role: "co", approachId: expect.any(Number), ok: true, bio: true, photo: true },

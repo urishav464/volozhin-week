@@ -173,7 +173,7 @@ describe("from placement to arrival", () => {
         expect(await sqlstate(q("update public.lessons set transport_arranged = false")), who).toBe("42501");
         expect(await sqlstate(q("delete from public.transport_details")), who).toBe("42501");
         expect(await sqlstate(q("update public.lessons set paid_at = now(), approval = 'approved'")), who).toBe("42501");
-        expect(await sqlstate(q("select app.lesson_handler($1)", [lesson])), who).toBe("42501");
+        expect(await sqlstate(q("select app.answers_for_lesson($1, 1)", [lesson])), who).toBe("42501");
       });
     }
     const log = (await db.query("select kind, detail from public.activity where entity = 'lessons' and kind = 'transport' order by id")).rows;

@@ -10,6 +10,7 @@
 import { type ReactNode, useId, useMemo } from "react";
 import { Link } from "react-router";
 import type { Me } from "../../data/types";
+import { handlersOf } from "../../domain/handler";
 import { teamBoard } from "../../domain/mine";
 import { offeredTo } from "../../domain/myDay";
 import { displayName } from "../../domain/names";
@@ -20,7 +21,7 @@ import { Chip } from "../../grid/bits";
 import { speakerPath, speakersPath, teamPath } from "../../domain/routes";
 import { TRANSPORT_WAIT } from "../../domain/stages";
 import { DAY_NAMES, fmtRange } from "../../domain/time";
-import type { Week } from "../../domain/types";
+import type { Approach, Week } from "../../domain/types";
 import { GenderDot } from "../../grid/bits";
 import { buildModel } from "../../grid/model";
 import { OffersLine, PillLink } from "../myday/parts";
@@ -58,6 +59,10 @@ function Body({ week, memberId }: { week: Week; memberId: number }) {
   const recs = useMemo(() => recommendedFor(week, memberId), [week, memberId]);
   const recommends = <Recommends rows={recs} me={memberId} />;
   const slots = <GroupSlots week={week} memberId={memberId} />;
+  const partnerOf: PartnerOf = (a) => {
+    const id = handlersOf(a).find((m) => m !== memberId);
+    return id == null ? null : (model.memberName.get(id) ?? "חבר/ת צוות");
+  };
   const coverage = useMemo(() => weekCoverage(dayCoverage(model)), [model]);
   const offers = <OffersLine model={model} offers={offeredTo(week, memberId)} />;
   const title = (
@@ -121,30 +126,30 @@ function Body({ week, memberId }: { week: Week; memberId: number }) {
       <Part id="home-queue" hook="queue" title="התור שלי" count={mine} none="אין כרגע צעד שמחכה לך.">
         {home.due.map((d) => (
           // v26 «לחזור ב-»: today's, then the late — each row says its own step
-          <Group key={d.key} hook={d.key} title={d.label} rows={d.rows} kind="primary" reason now={now} />
+          <Group key={d.key} hook={d.key} title={d.label} rows={d.rows} kind="primary" reason partnerOf={partnerOf} now={now} />
         ))}
         {home.queue.map((q) => (
-          <Group key={q.step} hook={q.step} title={q.label} note={q.step === "pay_ask" ? PAY_ASK_NOTE : undefined} rows={q.rows} kind="primary" now={now} />
+          <Group key={q.step} hook={q.step} title={q.label} note={q.step === "pay_ask" ? PAY_ASK_NOTE : undefined} rows={q.rows} kind="primary" partnerOf={partnerOf} now={now} />
         ))}
       </Part>
 
       <Part id="home-waiting" hook="waiting" title="מחכה לאחרים" count={waiting} none="אין כרגע מרצה שמחכה למישהו אחר.">
         {home.waiting.map((w) => (
-          <Group key={w.on} hook={w.on} title={w.label} rows={w.rows} kind="secondary" reason now={now} />
+          <Group key={w.on} hook={w.on} title={w.label} rows={w.rows} kind="secondary" reason partnerOf={partnerOf} now={now} />
         ))}
       </Part>
 
       {home.closed.length > 0 && (
         <div data-home-part="closed" className={`${CARD} py-1 sm:py-1`}>
           <Fold title="נסגר" hint={home.closed.length}>
-            <Rows rows={home.closed} kind="quiet" />
+            <Rows rows={home.closed} kind="quiet" partnerOf={partnerOf} />
           </Fold>
         </div>
       )}
       {home.declined.length > 0 && (
         <div data-home-part="declined" className={`${CARD} py-1 sm:py-1`}>
           <Fold title="סירבו" hint={home.declined.length}>
-            <Rows rows={home.declined} kind="quiet" />
+            <Rows rows={home.declined} kind="quiet" partnerOf={partnerOf} />
           </Fold>
         </div>
       )}
@@ -171,9 +176,11 @@ function Part({ id, hook, title, count, none, children }: { id: string; hook: st
 }
 
 type Kind = "primary" | "secondary" | "quiet";
+/** v29: the name of who handles the speaker with me, if anyone. */
+type PartnerOf = (a: Approach) => string | null;
 
 /** A step of the queue, or whom we wait for: its words, its rows. */
-function Group({ hook, title, note, rows, kind, reason = false, now }: { hook: string; title: string; note?: string; rows: PipeRow[]; kind: Kind; reason?: boolean; now?: string }) {
+function Group({ hook, title, note, rows, kind, partnerOf, reason = false, now }: { hook: string; title: string; note?: string; rows: PipeRow[]; kind: Kind; partnerOf: PartnerOf; reason?: boolean; now?: string }) {
   const id = useId();
   return (
     <section aria-labelledby={id} data-home-group={hook} className="space-y-1.5">
@@ -181,16 +188,16 @@ function Group({ hook, title, note, rows, kind, reason = false, now }: { hook: s
         {title} <span className="font-normal tabular-nums text-ink-soft">{rows.length}</span>
       </h4>
       {note && <p className="text-sm text-ink-soft">{note}</p>}
-      <Rows rows={rows} kind={kind} reason={reason} now={now} />
+      <Rows rows={rows} kind={kind} partnerOf={partnerOf} reason={reason} now={now} />
     </section>
   );
 }
 
-function Rows({ rows, kind, reason = false, now }: { rows: PipeRow[]; kind: Kind; reason?: boolean; now?: string }) {
+function Rows({ rows, kind, partnerOf, reason = false, now }: { rows: PipeRow[]; kind: Kind; partnerOf: PartnerOf; reason?: boolean; now?: string }) {
   return (
     <ul className="space-y-2">
       {rows.map((r) => (
-        <Row key={r.key} row={r} kind={kind} reason={reason} now={now} />
+        <Row key={r.key} row={r} kind={kind} partner={partnerOf(r.approach)} reason={reason} now={now} />
       ))}
     </ul>
   );
@@ -201,12 +208,12 @@ function Rows({ rows, kind, reason = false, now }: { rows: PipeRow[]; kind: Kind
  * waiting row's; a queue row's step is its group's heading), a closed lesson's day and time, the stage strip, and the
  * one button.
  */
-function Row({ row: r, kind, reason, now }: { row: PipeRow; kind: Kind; reason: boolean; now?: string }) {
+function Row({ row: r, kind, partner, reason, now }: { row: PipeRow; kind: Kind; partner: string | null; reason: boolean; now?: string }) {
   const s = r.speaker;
   // what the row waits for (a waiting row's), what its own state adds to the step (the reader's verdict, when it is
   // printed), and a transport logistics have not arranged yet; v26: «לחזור ב-» when one is set
   const follow = r.followUp && now ? followUpText(r.approach, now) : null;
-  const notes = [reason ? r.reason : null, r.detail, r.transportWait ? TRANSPORT_WAIT : null, follow].filter(Boolean);
+  const notes = [partner && `יחד עם ${partner}`, reason ? r.reason : null, r.detail, r.transportWait ? TRANSPORT_WAIT : null, follow].filter(Boolean);
   return (
     <li
       data-pipe-row={s.id}

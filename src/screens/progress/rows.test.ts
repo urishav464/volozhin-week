@@ -33,10 +33,10 @@ describe("progressRows", () => {
   it("closed lessons and drafts with a live pitch, by day, start and id — each with the page's six steps", () => {
     const { w, tue, sunLate, sunDraft } = fixture();
     const rows = progressRows(buildModel(w));
-    expect(rows.map((r) => [r.lesson.id, r.draft, r.handler])).toEqual([
-      [sunDraft.id, true, 1],
-      [sunLate.id, false, null],
-      [tue.id, false, 2],
+    expect(rows.map((r) => [r.lesson.id, r.draft, r.handlers])).toEqual([
+      [sunDraft.id, true, [1]],
+      [sunLate.id, false, []],
+      [tue.id, false, [2]],
     ]);
     expect(rows.every((r) => r.steps.map((s) => s.key).join() === "place,close,pay,msg,sources,escort")).toBe(true);
     expect(rows[0].steps.slice(2).every((s) => s.state === "na")).toBe(true);

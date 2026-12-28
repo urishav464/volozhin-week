@@ -8,7 +8,7 @@
 // handler's. Without groups the lens is as it was.
 import { isLogisticsRole } from "../data/types";
 import { contentGroups, lessonGroup, memberNames } from "../domain/contentGroups";
-import { lessonHandler } from "../domain/handler";
+import { handlersOf, lessonHandlers } from "../domain/handler";
 import type { Day } from "../domain/time";
 import type { Lesson, Week } from "../domain/types";
 import { PALETTE } from "../settings/palette";
@@ -19,12 +19,17 @@ export function ownerColors(team: Week["team"]): { id: number; name: string; col
   return team.filter((m) => !isLogisticsRole(m.role)).map((m, i) => ({ id: m.id, name: m.display_name ?? "חבר/ת צוות", color: PALETTE[i % PALETTE.length].color }));
 }
 
-/** Who handles a lesson: a closed lesson's handler (src/domain/handler.ts); a draft's — its first live pitch's. Null: nobody yet. */
-export function lessonOwner(model: GridModel, lesson: Lesson): number | null {
-  if (lesson.kind !== "lesson") return null;
-  if (lesson.state === "closed") return lessonHandler(model.week, lesson.id);
+/** Who handles a lesson (v29: both of them, the first one first): a closed lesson's handlers (src/domain/handler.ts); a draft's — its first live pitch's. */
+export function lessonOwners(model: GridModel, lesson: Lesson): number[] {
+  if (lesson.kind !== "lesson") return [];
+  if (lesson.state === "closed") return lessonHandlers(model.week, lesson.id);
   const first = (model.pitchesByLesson.get(lesson.id) ?? []).find((p) => p.state !== "declined");
-  return (first && model.approachById.get(first.approach_id)?.owner_member_id) ?? null;
+  return handlersOf(first && model.approachById.get(first.approach_id));
+}
+
+/** …the first of them: the lens has one colour for a lesson. Null: nobody yet. */
+export function lessonOwner(model: GridModel, lesson: Lesson): number | null {
+  return lessonOwners(model, lesson)[0] ?? null;
 }
 
 /** Whose a lesson or a slot is in the lens: a member's id, or a group by its place in the settings («g0»). */

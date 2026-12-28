@@ -13,6 +13,7 @@ import { type CellTarget, CommandError, type GridRules, type LessonPatch, type R
 import { handlesLogistics } from "../data/gate";
 import type { DataPort } from "../data/port";
 import { isLogisticsRole, type Me } from "../data/types";
+import { handlerNames, isHandler } from "../domain/handler";
 import { byGender, displayName } from "../domain/names";
 import { newSpeakerPath, speakerPath } from "../domain/routes";
 import type { Day } from "../domain/time";
@@ -127,8 +128,8 @@ export function WeekScreen({ port, me }: { port: DataPort; me: Me }) {
       if (!model || !cmds) return;
       const s = model.speakerById.get(speakerId);
       const a = model.approachBySpeaker.get(speakerId);
-      if (mode === "self" && a?.owner_member_id != null && a.owner_member_id !== memberId) {
-        setOffer({ speakerId, target, owner: model.memberName.get(a.owner_member_id) ?? "חבר/ת צוות" });
+      if (a && mode === "self" && a.owner_member_id != null && !isHandler(a, memberId)) {
+        setOffer({ speakerId, target, owner: handlerNames(model.week.team, a) ?? "חבר/ת צוות" });
         return;
       }
       let pitchId: number | null = null;

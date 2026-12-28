@@ -3,6 +3,7 @@
 // address in the same edition, deleting someone with history, the default
 // room, a used category…). Synthetic people only.
 import type { Category, DutyPhrase, Edition, Room, TeamMember, Week } from "../domain/types";
+import { isHandler } from "../domain/handler";
 import { nameKey } from "../domain/nameKey";
 import { cleanColor, cleanEditionPatch, cleanGender, cleanName, cleanNewEdition, cleanNewMember, cleanTraineeName } from "../settings/validate";
 import { CommandError, type GridRules } from "./commands";
@@ -338,7 +339,7 @@ export class DemoSettings implements SettingsPort {
       this.s.shared.log.some((r) => r.actor === id) ||
       this.weeks().some(
         (w) =>
-          w.approaches.some((a) => a.owner_member_id === id) ||
+          w.approaches.some((a) => isHandler(a, id)) ||
           w.pitches.some((p) => p.proposed_by === id) ||
           w.lessons.some((l) => l.updated_by === id || l.approved_by === id || l.confirm_sent_by === id) ||
           w.speakers.some((s) => s.vetted_by === id) ||

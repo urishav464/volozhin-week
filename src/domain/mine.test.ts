@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addApproach, addLesson, addSpeaker, addTrainee, closeWith, emptyWeek, pitch } from "../testing/week";
 import { agreedPending, groupOf, MINE_GROUPS, type MineGroup, type MineRow, nextStep, pendingPayments, pendingSpeakers, pendingWhoTaught, teamBoard } from "./mine";
+import { funnel } from "./pipeline";
 import type { Week } from "./types";
 
 const team = (w: Week) => {
@@ -135,7 +136,7 @@ describe("where a speaker stands", () => {
     expect(twice.closed.map((l) => l.day)).toEqual([2, 3]); // by time
   });
 
-  it("the requests: closed lessons whose payment waits for a decision, by time, with the speaker and the handler (v25: a transport alone is none)", () => {
+  it("the requests: closed lessons whose payment waits for a decision, by time, with the speaker (v25: a transport alone is none)", () => {
     const w = emptyWeek();
     const [a, b] = [addSpeaker(w, "m", "א"), addSpeaker(w, "f", "ב")];
     Object.assign(addApproach(w, a, "positive"), { owner_member_id: 4 });
@@ -145,9 +146,9 @@ describe("where a speaker stands", () => {
     const sooner = closeWith(w, addLesson(w, 0, 870, 960, { pay_amount: 300, approval: "pending" }), b);
     closeWith(w, addLesson(w, 1, 510, 600, { pay_amount: 300, approval: "approved" }), a);
     addLesson(w, 3, 510, 600, { pay_amount: 300, approval: "pending" }); // a draft (reopened): not in the queue
-    expect(pendingPayments(w).map((r) => [r.lesson.id, r.speaker?.name, r.handler])).toEqual([
-      [sooner.id, "ב", 1],
-      [later.id, "א", 4],
+    expect(pendingPayments(w).map((r) => [r.lesson.id, r.speaker?.name])).toEqual([
+      [sooner.id, "ב"],
+      [later.id, "א"],
     ]);
   });
 
@@ -174,6 +175,21 @@ describe("«כל הצוות»", () => {
     expect(rows(2)).toEqual(["ג:to_call", "ה:to_call", "ד:to_schedule"]);
     expect(rows(3)).toEqual([]); // nothing handed over until they accept
     expect(unowned).toEqual([]);
+  });
+
+  it("v29: a speaker with two handlers is in both their blocks, and one speaker to count — with one of them gone from the team, still not «בלי אחראי/ת»", () => {
+    const w = emptyWeek();
+    team(w);
+    const [first, second] = w.team.filter((m) => m.role !== "logistics");
+    const s = addSpeaker(w, "f", "משותפת");
+    Object.assign(addApproach(w, s, "claimed"), { owner_member_id: first.id, second_member_id: second.id });
+    const board = teamBoard(w);
+    expect(board.owners.filter((o) => o.rows.length > 0).map((o) => [o.id, o.rows.map((r) => r.speaker.id)])).toEqual([[first.id, [s.id]], [second.id, [s.id]]]);
+    expect(board.unowned).toEqual([]);
+    expect(funnel(board).reduce((n, f) => n + f.count, 0)).toBe(1);
+    w.team = w.team.filter((m) => m.id !== first.id);
+    expect(teamBoard(w).unowned).toEqual([]);
+    expect(teamBoard(w).owners.find((o) => o.id === second.id)!.rows).toHaveLength(1);
   });
 
   it("«בלי אחראי/ת»: only speakers in process — an approach with nobody handling it, or a handler gone from the team — never the rest of the pool", () => {

@@ -355,7 +355,7 @@ export class DemoPort implements DataPort, DemoStore, DemoPool, DemoKnowledgeSto
     // v19, as load_week sends them: every speaker's public_bio and has_photo (never the photo), every approach's
     // public_ok, every lesson's public_note, every file's kind
     week.speakers = week.speakers.map((s) => ({ ...s, public_bio: s.public_bio ?? null, has_photo: !!this.shared.photos[s.id] }));
-    week.approaches = week.approaches.map((a) => ({ ...a, public_ok: a.public_ok === true }));
+    week.approaches = week.approaches.map((a) => ({ ...a, second_member_id: a.second_member_id ?? null, public_ok: a.public_ok === true }));
     week.lessons = week.lessons.map((l) => ({ ...l, public_note: l.public_note ?? null }));
     week.sourceFiles = week.sourceFiles.map((f) => ({ ...f, kind: f.kind === "presentation" ? "presentation" : "source" }));
     week.categories = structuredClone(this.categories);

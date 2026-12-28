@@ -7,7 +7,7 @@
 // reads them). The hand-overs offered to me (offeredTo) stay here: both homes and «מרצים» show them.
 import { fitFor, type GridModel, openSlots, poolSection } from "../grid/model";
 import { todayColumn } from "../offline/view";
-import { lessonHandler } from "./handler";
+import { handlersOf, lessonHandlers } from "./handler";
 import { groupOf, type MineGroup, nextStep } from "./mine";
 import { lessonPath, type PageStep, pageStepOf, type SlotRef, speakerPath, speakersPath } from "./routes";
 import { nextLessonStep, readerFilesOf } from "./stages";
@@ -28,7 +28,8 @@ export interface SlotCandidate {
   pitchId: number;
   speakerId: number;
   status: ApproachStatus;
-  handler: number | null;
+  /** Who handles them, the first one first (v29: up to two); empty: nobody. */
+  handlers: number[];
   group: MineGroup;
 }
 
@@ -75,13 +76,13 @@ export function myDay(model: GridModel, day: Day, me: number): MyDay {
       .flatMap((p) => {
         const a = model.approachById.get(p.approach_id);
         const s = a ? model.speakerById.get(a.speaker_id) : undefined;
-        return a && s ? [{ pitchId: p.id, speakerId: s.id, status: a.status, handler: a.owner_member_id, group: groupOf(week, a, s) }] : [];
+        return a && s ? [{ pitchId: p.id, speakerId: s.id, status: a.status, handlers: handlersOf(a), group: groupOf(week, a, s) }] : [];
       });
 
   const draftStep = (lessonId: number, candidates: SlotCandidate[], slot: SlotRef): SlotStep => {
     // the draft by its id: a parallel pair shares the day and the time, and the list must propose into this one
     if (candidates.length === 0) return { kind: "choose", to: speakersPath({ slot: { ...slot, lesson: lessonId } }) };
-    const mine = candidates.find((c) => c.handler === me) ?? candidates[0];
+    const mine = candidates.find((c) => c.handlers.includes(me)) ?? candidates[0];
     switch (nextStep(mine.group)) {
       case "close":
         return { kind: "lesson", lessonId, step: "close", to: lessonPath(lessonId, "close") };
@@ -108,13 +109,12 @@ export function myDay(model: GridModel, day: Day, me: number): MyDay {
       lessonId: o.lessonId,
       candidates,
       leadId: null,
-      handlers: distinct(candidates.map((c) => c.handler)),
+      handlers: distinct(candidates.flatMap((c) => c.handlers)),
       step: draftStep(o.lessonId, candidates, slot),
     };
   });
   for (const l of week.lessons) {
     if (l.day !== day || l.kind !== "lesson" || l.state !== "closed") continue;
-    const handler = lessonHandler(week, l.id);
     const next = nextLessonStep(l, readerFilesOf(week, l.id));
     const page = next ? pageStepOf(next) : null;
     const step: SlotStep = { kind: "lesson", lessonId: l.id, step: page, to: lessonPath(l.id, page) };
@@ -127,7 +127,7 @@ export function myDay(model: GridModel, day: Day, me: number): MyDay {
       lessonId: l.id,
       candidates: [],
       leadId: model.leadOf.get(l.id)?.id ?? null,
-      handlers: distinct([handler]),
+      handlers: lessonHandlers(week, l.id),
       step,
     });
   }

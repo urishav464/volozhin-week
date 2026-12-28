@@ -201,6 +201,16 @@ describe("v19: the guests' site in «מה קרה»", () => {
     ]);
   });
 
+  it("v29: the second handler named, changed and gone — the one thing that changed, never «הערה»", () => {
+    const log = [
+      row("approaches", "insert", { status: "claimed", owner: 2, speaker: 4 }),
+      row("approaches", "update", { status: "claimed", owner: 2, speaker: 4, second: 3 }),
+      row("approaches", "update", { status: "claimed", owner: 2, speaker: 4, second: null }, 3),
+      row("approaches", "update", { status: "claimed", owner: 3, speaker: 4, second: null }, 3), // the second took over
+    ].reverse();
+    expect(timeline(log, ctx("f")).reverse().map((l) => l.text).slice(1)).toEqual(["מטפל/ת שני/ה: חניך/ה ב׳", "בלי מטפל/ת שני/ה", "הטיפול עבר לחניך/ה ב׳ · בלי מטפל/ת שני/ה"]);
+  });
+
   it("public_ok given and taken back, in the speaker's gender — the one thing that changed, never «הערה»", () => {
     const log = [
       row("approaches", "insert", { status: "claimed", owner: 2, speaker: 4 }),

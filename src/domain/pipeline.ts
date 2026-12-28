@@ -22,7 +22,7 @@ import { openSlots } from "../grid/model";
 import { printFilesOf, toPrint } from "../data/sourceRules";
 import { DEFAULT_GENDER_TOLERANCE, unbalanced } from "../rules/balance";
 import { type DecideActor, mayDecide } from "./approvals";
-import { agreedPending, MINE_GROUPS, type MineGroup, type MineRow, nextStep, pendingPayments, type TeamBlock } from "./mine";
+import { agreedPending, distinctRows, MINE_GROUPS, type MineGroup, type MineRow, nextStep, pendingPayments, type TeamBlock } from "./mine";
 import { byGender } from "./names";
 import { dayPath, lessonPath, pageStepOf, recommendedPath, speakerPath, type StageFilter, teamPath } from "./routes";
 import { PRINT_WHEN_LABEL, readerFilesOf, STAGE_LABEL, stagesOf, TRANSPORT_WAIT, transportState } from "./stages";
@@ -489,7 +489,7 @@ const FUNNEL_GROUPS = MINE_GROUPS.filter((g) => g.group !== "offered");
  * up to the board's rows, and each is the list its link opens.
  */
 export function funnel(board: Board): FunnelStage[] {
-  const rows = shown([...board.owners.flatMap((o) => o.rows), ...board.unowned]);
+  const rows = shown(distinctRows([...board.owners.flatMap((o) => o.rows), ...board.unowned]));
   return FUNNEL_GROUPS.map((g) => ({
     group: g.group,
     label: g.label,

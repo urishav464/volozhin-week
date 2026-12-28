@@ -4,7 +4,7 @@
 // closing) → לסגור שעה; then, for each closed lesson, its own next step (src/domain/stages.ts): תשלום/הסעה → לעדכן את
 // המרצה → לשלוח סיכום → חסר מלווה → חסרים מקורות → נסגר. A hand-over waiting for me comes first («הוצעו לי»).
 import { ownerColors } from "../grid/owners";
-import { lessonHandler } from "./handler";
+import { handlersOf } from "./handler";
 import { type LessonStep, nextLessonStep, readerFilesOf } from "./stages";
 import type { Approach, Lesson, Pitch, Speaker, Week } from "./types";
 import { LIVE_PITCH } from "./types";
@@ -131,7 +131,8 @@ export interface TeamBlock {
 /**
  * «כל הצוות»: every handler's speakers, in the team's order (ownerColors), each block's rows by group, then by name.
  * `unowned` («בלי אחראי/ת») holds only speakers in process — an approach this edition with nobody handling it (sent
- * back to the pool, or its handler no longer on the team) — never the pool's speakers nobody approached.
+ * back to the pool, or its handler no longer on the team) — never the pool's speakers nobody approached. v29: a speaker
+ * with two handlers is in both blocks (count speakers with distinctRows).
  */
 export function teamBoard(week: Week): { owners: TeamBlock[]; unowned: MineRow[] } {
   const owners: TeamBlock[] = ownerColors(week.team).map((o) => ({ ...o, rows: [] }));
@@ -142,7 +143,9 @@ export function teamBoard(week: Week): { owners: TeamBlock[]; unowned: MineRow[]
     const speaker = ix.speakerById.get(a.speaker_id);
     if (!speaker) continue;
     const rows = rowsOf(week, ix, a, speaker);
-    (blockById.get(a.owner_member_id ?? -1)?.rows ?? unowned).push(...rows);
+    const blocks = handlersOf(a).flatMap((id) => blockById.get(id) ?? []);
+    if (blocks.length === 0) unowned.push(...rows);
+    for (const b of blocks) b.rows.push(...rows);
   }
   const byGroup = (x: MineRow, y: MineRow) => GROUP_ORDER.get(x.group)! - GROUP_ORDER.get(y.group)! || byName(x, y);
   for (const o of owners) o.rows.sort(byGroup);
@@ -150,13 +153,20 @@ export function teamBoard(week: Week): { owners: TeamBlock[]; unowned: MineRow[]
   return { owners, unowned };
 }
 
-/** A payment request waiting for a decision («צוות לוגיסטיקה»'s), with who teaches it and who handles it. */
+/** The board's rows with each speaker (each closed lesson of theirs) once, though both their handlers' blocks hold it. */
+export function distinctRows(rows: readonly MineRow[]): MineRow[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const key = `${r.approach.id}:${r.lesson?.id ?? ""}`;
+    return !seen.has(key) && !!seen.add(key);
+  });
+}
+
+/** A payment request waiting for a decision («צוות לוגיסטיקה»'s), with who teaches it. */
 export interface PaymentRow {
   lesson: Lesson;
   /** The lead speaker. */
   speaker: Speaker | null;
-  /** The handler (members.id), who asked. */
-  handler: number | null;
 }
 
 /**
@@ -171,7 +181,7 @@ export function pendingPayments(week: Week): PaymentRow[] {
     .map((lesson) => {
       const lead = week.lessonSpeakers.find((x) => x.lesson_id === lesson.id && x.role === "lead");
       const speaker = lead ? (speakerById.get(lead.speaker_id) ?? null) : null;
-      return { lesson, speaker, handler: lessonHandler(week, lesson.id) };
+      return { lesson, speaker };
     });
 }
 

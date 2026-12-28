@@ -11,8 +11,6 @@ export interface RecRow {
   speaker: Speaker;
   /** Someone handles them this edition (an approach with an owner). */
   taken: boolean;
-  /** Who handles them (members.id), when taken. */
-  handler: number | null;
   approach: Approach | null;
   /** «מוצע ל-» as it stands: the member named, while an active content member of the edition (`team`) — else null. */
   to: number | null;
@@ -25,11 +23,6 @@ export function liveSuggestion(team: readonly Pick<TeamMember, "id" | "role">[],
   return suggestedTo != null && team.some((t) => t.id === suggestedTo && t.role === "content") ? suggestedTo : null;
 }
 
-/** The speaker's approach this edition with someone handling it — «נלקח/ה». */
-export function takenBy(week: Pick<Week, "approaches">, speakerId: number): number | null {
-  return week.approaches.find((a) => a.speaker_id === speakerId)?.owner_member_id ?? null;
-}
-
 /** Every recommendation with its speaker and whether they were taken — never a retired speaker's, in the order given. */
 function rowsOf(week: Recs, recs: readonly Recommendation[]): RecRow[] {
   const speakerById = new Map(week.speakers.map((s) => [s.id, s]));
@@ -38,8 +31,7 @@ function rowsOf(week: Recs, recs: readonly Recommendation[]): RecRow[] {
     const speaker = speakerById.get(rec.speaker_id);
     if (!speaker || speaker.retired) continue;
     const approach = week.approaches.find((a) => a.speaker_id === rec.speaker_id) ?? null;
-    const handler = approach?.owner_member_id ?? null;
-    out.push({ rec, speaker, taken: handler != null, handler, approach, to: liveSuggestion(week.team, rec.suggested_to) });
+    out.push({ rec, speaker, taken: approach?.owner_member_id != null, approach, to: liveSuggestion(week.team, rec.suggested_to) });
   }
   return out;
 }

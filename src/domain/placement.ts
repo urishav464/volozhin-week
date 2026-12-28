@@ -4,6 +4,7 @@
 // Grouped by day, in the week's order («הבית לפי מרצים»: a day has no owners on screen). Pure, so every device lists the same.
 import type { CellTarget } from "../data/commands";
 import { fitFor, type GridModel, type OpenSlot, openSlots } from "../grid/model";
+import { isHandler } from "./handler";
 import { DAYS, type Day } from "./time";
 import { LIVE_PITCH } from "./types";
 
@@ -53,6 +54,6 @@ export function targetOf(o: Pick<OpenSlot, "day" | "start" | "end" | "lessonId">
  * («offer»: the approach stays theirs); else I take them («self»: no approach, one back in the pool, or mine).
  */
 export function proposeMode(model: GridModel, speakerId: number, me: number): "self" | "offer" {
-  const owner = model.approachBySpeaker.get(speakerId)?.owner_member_id;
-  return owner != null && owner !== me ? "offer" : "self";
+  const a = model.approachBySpeaker.get(speakerId);
+  return a?.owner_member_id != null && !isHandler(a, me) ? "offer" : "self";
 }

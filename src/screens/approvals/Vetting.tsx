@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { DataPort } from "../../data/port";
 import { LIMITS } from "../../data/speakerRules";
+import { handlerNames } from "../../domain/handler";
 import { agreedPending, pendingSpeakers, pendingWhoTaught } from "../../domain/mine";
 import { byGender, displayName } from "../../domain/names";
 import { speakerPath } from "../../domain/routes";
@@ -291,7 +292,7 @@ function PendingItem({
   // «ביטול» closes the reason: «דחייה» takes the focus back
   const toggleRef = useRef<HTMLButtonElement>(null);
   const a = week.approaches.find((x) => x.speaker_id === s.id);
-  const handler = a?.owner_member_id != null ? week.team.find((t) => t.id === a.owner_member_id)?.display_name : undefined;
+  const handler = handlerNames(week.team, a);
   const facts = [
     s.affiliation,
     s.gender ? GENDER_LABEL[s.gender] : "מגדר לא ידוע",

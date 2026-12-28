@@ -11,6 +11,7 @@ import type { DataPort } from "../../data/port";
 import type { LessonReview } from "../../data/reviews";
 import { isLogisticsRole, type Me } from "../../data/types";
 import { afterCounts, type AfterRow, afterRows } from "../../domain/after";
+import { lessonHandlerNames } from "../../domain/handler";
 import { displayName } from "../../domain/names";
 import { afterPath, parseAfterQuery } from "../../domain/routes";
 import { reviewLine, reviewsOpen, reviewsOpenOn } from "../../domain/reviews";
@@ -207,7 +208,7 @@ function AfterItem({
   const access = reviewFormProps(week, r.lesson, actor, review, nowIso);
   const lead = week.lessonSpeakers.find((x) => x.lesson_id === r.lesson.id && x.role === "lead");
   const speaker = lead ? week.speakers.find((s) => s.id === lead.speaker_id) : undefined;
-  const handlerName = r.handler != null ? (week.team.find((m) => m.id === r.handler)?.display_name ?? "חבר/ת צוות") : "בלי אחראי/ת";
+  const handlerName = lessonHandlerNames(week, r.lesson.id) ?? "בלי אחראי/ת";
   const win = r.win.state === "before" ? `נפתח ב-${dateText(r.win.opensOn)}` : WINDOW_WORDS[r.win.state];
   const label = access.mayWrite ? (review ? "עריכה" : "כתיבה") : "קריאה";
   const formId = `after-form-${r.lesson.id}`;

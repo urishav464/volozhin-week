@@ -10,6 +10,7 @@ import { Link } from "react-router";
 import type { DataPort } from "../../data/port";
 import { STAGE_LIMITS } from "../../data/stageRules";
 import { decideNote, type RequestRow, requestRows } from "../../domain/approvals";
+import { lessonHandlerNames } from "../../domain/handler";
 import { displayName } from "../../domain/names";
 import { lessonPath } from "../../domain/routes";
 import { shekels } from "../../domain/stages";
@@ -162,7 +163,7 @@ function RequestItem({
   const toggleRef = useRef<HTMLButtonElement>(null);
   const { lesson: l, speaker } = row;
   const name = speaker ? displayName(speaker) : "שיעור";
-  const handler = row.handler != null ? week.team.find((t) => t.id === row.handler)?.display_name : undefined;
+  const handler = lessonHandlerNames(week, l.id);
   const facts = [
     l.title ?? "כותרת: TBD",
     handler ? `בטיפול: ${handler}` : null,

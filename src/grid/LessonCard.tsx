@@ -4,6 +4,7 @@
 // or a memorial slot. The «אחריות» lens draws the handler's colour as the card's stripe (no «חריג» since «הבית לפי
 // מרצים»: a day has no pair). «התקדמות» draws no card (it is a table, src/screens/progress/ProgressTable.tsx), nor
 // «תורנויות» (src/grid/RotaWeek.tsx).
+import { handlerNames } from "../domain/handler";
 import { memorialCard } from "../domain/memorial";
 import { displayName } from "../domain/names";
 import { readerFilesOf, stagesOf } from "../domain/stages";
@@ -116,7 +117,7 @@ export function LessonCard({ model, lesson, lens, height, where, owners, onOpen 
         <span className={`mt-0.5 flex ${compact ? "flex-row gap-1" : "flex-col gap-0.5"}`}>
           {shown.map((p) => {
             const s = pitchSpeaker(model, p);
-            const owner = model.memberName.get(model.approachById.get(p.approach_id)?.owner_member_id ?? -1);
+            const owner = handlerNames(model.week.team, model.approachById.get(p.approach_id));
             return (
               <span key={p.id} className="flex items-center gap-1 rounded-full bg-paper px-1.5 text-[11px] leading-5">
                 <span aria-hidden>{CALL_ICON[model.approachById.get(p.approach_id)?.status ?? "claimed"]}</span>

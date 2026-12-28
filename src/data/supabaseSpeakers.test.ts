@@ -37,7 +37,7 @@ describe("SupabaseSpeakers on the wire", () => {
   it("calls every pool function by its parameter names", async () => {
     const { s, sent } = port([
       [200, []], [200, { speaker_id: 41, approach_id: null }], [204, null], [204, null], [200, null], [204, null], [200, []], [200, []],
-      [200, 17], [204, null], [204, null], [204, null], [204, null],
+      [200, 17], [204, null], [204, null], [204, null], [204, null], [204, null],
     ]);
     await s.matches("פלונית");
     expect(await s.create(7, { name: "פלונית", gender: "f", topics: ["תנ״ך"] }, { claim: true, confirmed: true })).toEqual({ speaker_id: 41, approach_id: null });
@@ -50,6 +50,7 @@ describe("SupabaseSpeakers on the wire", () => {
     expect(await s.claim(7, 41)).toBe(17);
     await s.setStatus(7, 17, 2, "approached", "שלחתי");
     await s.handOver(7, 17, 3);
+    await s.setSecondHandler(7, 17, 4, 3);
     await s.answerHandOver(7, 17, false);
     await s.setSlotAvailability(7, 41, 2, 14, "cannot", null);
     expect(sent.map((r) => [r.path.replace("/rest/v1/rpc/", ""), r.body])).toEqual([
@@ -64,6 +65,7 @@ describe("SupabaseSpeakers on the wire", () => {
       ["claim_speaker", { p_edition: 7, p_speaker: 41 }],
       ["set_approach_status", { p_approach: 17, p_version: 2, p_status: "approached", p_note: "שלחתי", p_follow_up: null, p_set_follow_up: false }],
       ["hand_over", { p_approach: 17, p_to: 3, p_note: null }],
+      ["set_second_handler", { p_approach: 17, p_version: 4, p_member: 3 }],
       ["answer_handover", { p_approach: 17, p_accept: false, p_note: null }],
       ["set_slot_availability", { p_edition: 7, p_speaker: 41, p_day: 2, p_row: 14, p_kind: "cannot", p_note: null }],
     ]);

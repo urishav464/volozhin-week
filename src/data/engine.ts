@@ -39,7 +39,7 @@
 import { rangesToSlots, type SlotKind } from "../domain/availability";
 import { inSlotGroup } from "../domain/contentGroups";
 import { dutyNotes } from "../domain/escorts";
-import { answersFor, answersForPitch } from "../domain/handler";
+import { answersFor, answersForPitch, isHandler } from "../domain/handler";
 import { kkSessions, offered } from "../domain/kk";
 import { addDays, israelDate } from "../domain/israelTime";
 import { earlierEdition, purgeAllowed, reviewWindow } from "../domain/reviews";
@@ -289,7 +289,7 @@ export class Engine {
 
       // The approach first: a refusal here must not leave a draft behind.
       let approach = this.week.approaches.find((a) => a.speaker_id === speakerId);
-      if (approach && approach.owner_member_id != null && approach.owner_member_id !== this.actor.memberId && mode === "self") {
+      if (approach && approach.owner_member_id != null && !isHandler(approach, this.actor.memberId) && mode === "self") {
         fail("approach_owned");
       }
 
@@ -302,7 +302,7 @@ export class Engine {
         this.logApproach(approach, "insert", null);
       } else if (approach.owner_member_id == null) {
         // nobody's (back in the pool): whoever places them takes them, as claim_speaker does
-        Object.assign(approach, { owner_member_id: this.actor.memberId, offered_to: null, version: approach.version + 1 });
+        Object.assign(approach, { owner_member_id: this.actor.memberId, second_member_id: null, offered_to: null, version: approach.version + 1 });
         this.logApproach(approach, "update", null);
       }
 
@@ -687,10 +687,10 @@ export class Engine {
         this.week.approaches.push(a);
         this.logApproach(a, "insert", null);
       } else if (a.owner_member_id == null) {
-        Object.assign(a, { owner_member_id: this.actor.memberId, offered_to: null, version: a.version + 1 });
+        Object.assign(a, { owner_member_id: this.actor.memberId, second_member_id: null, offered_to: null, version: a.version + 1 });
         this.logApproach(a, "update", null);
         this.touch(speakerId); // v26 (a new approach starts touched)
-      } else if (a.owner_member_id !== this.actor.memberId) fail("approach_owned");
+      } else if (!isHandler(a, this.actor.memberId)) fail("approach_owned");
       return a.id;
     });
   }
@@ -704,7 +704,7 @@ export class Engine {
     this.tx(() => {
       const a = this.week.approaches.find((x) => x.id === approachId) ?? fail("stale");
       this.requireEditor();
-      if (!this.isAdmin() && a.owner_member_id !== this.actor.memberId) fail("not_handler");
+      if (!this.isAdmin() && !isHandler(a, this.actor.memberId)) fail("not_handler");
       if (a.version !== version) fail("stale");
       if (!STATUSES.includes(status)) fail("bad_value");
       const n = cleanLine(note, LIMITS.note);
@@ -735,7 +735,7 @@ export class Engine {
     this.tx(() => {
       const a = this.week.approaches.find((x) => x.id === approachId) ?? fail("stale");
       this.requireEditor();
-      if (!this.isAdmin() && a.owner_member_id !== this.actor.memberId) fail("not_handler");
+      if (!this.isAdmin() && !isHandler(a, this.actor.memberId)) fail("not_handler");
       if (ok === true && !this.mayEditSpeaker(a.speaker_id)) fail("not_handler");
       if (a.version !== version) fail("stale");
       if (typeof ok !== "boolean") fail("bad_value");
@@ -793,8 +793,11 @@ export class Engine {
         offer = to;
       } else fail("not_handler");
       if (owner === a.owner_member_id && offer === a.offered_to && n == null) return;
-      Object.assign(a, { owner_member_id: owner, offered_to: offer, version: a.version + 1 });
-      this.logApproach(a, "update", n);
+      // v29: the second stays beside a new handler — unless they are the new handler, or nobody is
+      const second = a.second_member_id ?? null;
+      const stays = owner == null || owner === second ? null : second;
+      Object.assign(a, { owner_member_id: owner, second_member_id: stays, offered_to: offer, version: a.version + 1 });
+      this.logApproach(a, "update", n, stays !== second ? { second: stays } : {});
     });
   }
 
@@ -804,10 +807,33 @@ export class Engine {
       this.requireEditor();
       const n = cleanLine(note, LIMITS.note);
       if (a.offered_to == null || a.offered_to !== this.actor.memberId) fail("stale"); // withdrawn, answered, or not mine
+      const wasSecond = accept && a.second_member_id === this.actor.memberId; // v29: the second becomes the handler
       if (accept) a.owner_member_id = this.actor.memberId;
+      if (wasSecond) a.second_member_id = null;
       a.offered_to = null;
       a.version++;
-      this.logApproach(a, "update", n);
+      this.logApproach(a, "update", n, wasSecond ? { second: null } : {});
+    });
+  }
+
+  /**
+   * public.set_second_handler (v29): the handler or an admin of the edition names, changes or removes (null) the speaker's
+   * second handler, at once; the second may only step down. Gone `stale`; an editor; `not_handler`; the version `stale`;
+   * the handler themself, one who may not handle, or a second beside nobody `bad_member`; unchanged nothing.
+   */
+  setSecondHandler(approachId: number, version: number, member: number | null): void {
+    this.tx(() => {
+      const a = this.week.approaches.find((x) => x.id === approachId) ?? fail("stale");
+      this.requireEditor();
+      const second = a.second_member_id ?? null;
+      const stepsDown = member == null && second === this.actor.memberId;
+      if (!this.isAdmin() && a.owner_member_id !== this.actor.memberId && !stepsDown) fail("not_handler");
+      if (a.version !== version) fail("stale");
+      if (member != null && (a.owner_member_id == null || member === a.owner_member_id || !this.canHandle(member))) fail("bad_member");
+      if (member === second) return;
+      a.second_member_id = member;
+      a.version++;
+      this.logApproach(a, "update", null, { second: member });
     });
   }
 
@@ -2510,7 +2536,7 @@ export class Engine {
           const l = x.speaker_id === speakerId && x.role === "lead" ? w.lessons.find((y) => y.id === x.lesson_id) : undefined;
           return l?.state === "closed" && inSlotGroup(w, l, this.actor.memberId);
         });
-      if (!w.approaches.some((a) => a.speaker_id === speakerId && a.owner_member_id === this.actor.memberId) && !leads()) continue;
+      if (!w.approaches.some((a) => a.speaker_id === speakerId && isHandler(a, this.actor.memberId)) && !leads()) continue;
       if (found == null || e.id > found) found = e.id;
     }
     return found;
@@ -2525,7 +2551,7 @@ export class Engine {
     if (this.actor.global) return true;
     const e = this.week.edition;
     if (e.kind !== "real" || e.status === "archived") return false;
-    return this.isAdmin() || this.week.approaches.some((a) => a.speaker_id === speakerId && a.owner_member_id === this.actor.memberId);
+    return this.isAdmin() || this.week.approaches.some((a) => a.speaker_id === speakerId && isHandler(a, this.actor.memberId));
   }
 
   /** app.has_live_closed: a closed lesson in a real edition that is not archived (a sandbox never pins a speaker). */
@@ -2650,7 +2676,7 @@ export class Engine {
 
   /** app.answers_for_pitch (v28): the speaker's handler, or a groupmate of theirs in the group's slot. */
   private answersForPitch(p: Pitch, a: Approach): boolean {
-    return answersForPitch(this.week, this.lesson(p.lesson_id), a.owner_member_id, this.actor.memberId);
+    return answersForPitch(this.week, this.lesson(p.lesson_id), a, this.actor.memberId);
   }
 
   private requirePitch(p: Pitch, a: Approach) {

@@ -49,7 +49,7 @@ describe("the speakers' list (filterSpeakers)", () => {
     const rows = filterSpeakers(m, ME, {});
     expect(names(rows)).toEqual(["בתיה", "אורה", "גדעון", "דניאל", "הדס"]);
     expect(rows.map((r) => r.section)).toEqual(["mine", "free", "others", "closed", "declined"]);
-    expect(rows.find((r) => r.speaker.id === mine.id)).toMatchObject({ handler: ME, closed: 0, fit: null });
+    expect(rows.find((r) => r.speaker.id === mine.id)).toMatchObject({ handlers: [ME], closed: 0, fit: null });
     expect(rows.find((r) => r.speaker.id === closed.id)?.closed).toBe(1);
     expect(names(filterSpeakers(m, ME, { sort: "name" }))).toEqual(["אורה", "בתיה", "גדעון", "דניאל", "הדס"]);
   });

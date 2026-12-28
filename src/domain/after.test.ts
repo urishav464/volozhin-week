@@ -30,13 +30,10 @@ describe("afterRows", () => {
     const { w, sun, monLate, night, other, unowned } = fixture();
     const now = "2027-02-20T10:00:00Z";
     expect(afterRows(w, ME, false, now).map((r) => r.lesson.id)).toEqual([sun.id, monLate.id, night.id]);
-    expect(afterRows(w, ME, true, now).map((r) => [r.lesson.id, r.handler])).toEqual([
-      [sun.id, ME],
-      [other.id, 3],
-      [monLate.id, ME],
-      [night.id, ME],
-      [unowned.id, null],
-    ]);
+    expect(afterRows(w, ME, true, now).map((r) => r.lesson.id)).toEqual([sun.id, other.id, monLate.id, night.id, unowned.id]);
+    // v29: a second handler's lesson is theirs too
+    w.approaches.find((a) => a.owner_member_id === 3)!.second_member_id = ME;
+    expect(afterRows(w, ME, false, now).map((r) => r.lesson.id)).toEqual([sun.id, other.id, monLate.id, night.id]);
     expect(afterRows(w, 9, false, now)).toEqual([]);
   });
 

@@ -134,7 +134,7 @@ create schema if not exists app;
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 28 $$;
+  as $$ select 29 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -583,6 +583,10 @@ alter table public.approaches add column if not exists public_ok boolean not nul
 -- = none. touched_at (below, after the log's trigger) is when anything last
 -- happened to the speaker in the edition.
 alter table public.approaches add column if not exists follow_up_on date;
+-- v29: a second handler, beside the owner — optional, named by the owner or an edition admin
+-- (set_second_handler), never the owner themself. Both do what «the handler» does
+-- (app.is_handler); choosing who handles stays the owner's (hand_over, set_second_handler).
+alter table public.approaches add column if not exists second_member_id bigint references public.members (id) on delete set null;
 -- A speaker's availability is per slot (v14, public.slot_availability — after app.lesson_rows, below).
 
 create table if not exists public.lessons (
@@ -907,6 +911,10 @@ create or replace function app.log_activity() returns trigger
         if tg_op = 'UPDATE' and new.follow_up_on is distinct from old.follow_up_on then
           v_det := v_det || jsonb_build_object('follow_up_on', new.follow_up_on);
         end if;
+        -- v29: the second handler, when it changed — the member, or null when there is none any more
+        if tg_op = 'UPDATE' and new.second_member_id is distinct from old.second_member_id then
+          v_det := v_det || jsonb_build_object('second', new.second_member_id);
+        end if;
       end if;
     end if;
     insert into public.activity (actor, edition_id, entity, entity_id, kind, detail)
@@ -923,7 +931,7 @@ drop trigger if exists approaches_activity on public.approaches;
 -- alone (touched_at, app.touch_approach: the time something happened is not a line
 -- of its own; the action that touched it logs itself). Every command's UPDATE sets
 -- the version.
-create trigger approaches_activity after insert or update of owner_member_id, status, offered_to, version, public_ok, follow_up_on or delete
+create trigger approaches_activity after insert or update of owner_member_id, status, offered_to, version, public_ok, follow_up_on, second_member_id or delete
   on public.approaches for each row execute function app.log_activity();
 
 -- v26: «תקוע» — when anything last happened to the speaker in the edition: the call's
@@ -1026,8 +1034,14 @@ create or replace function app.in_slot_group(p_edition bigint, p_day integer, p_
        limit 1), false)
   $$;
 
--- The real, non-archived edition in which I handle this speaker (content or
--- admin there) — or, v28, in which they lead a closed lesson in my group's slot —,
+-- v29: is this member one of the approach's handlers — its owner or its second?
+-- Never NULL: an approach nobody holds is no one's.
+create or replace function app.is_handler(p_owner bigint, p_second bigint, p_me bigint) returns boolean
+  language sql immutable set search_path = ''
+  as $$ select coalesce(p_owner = p_me, false) or coalesce(p_second = p_me, false) $$;
+
+-- The real, non-archived edition in which I handle this speaker (v29: as either
+-- handler; content or admin there) — or, v28, in which they lead a closed lesson in my group's slot —,
 -- if any: the newest.
 create or replace function app.contacts_edition(p_speaker bigint) returns bigint
   language sql stable security definer set search_path = ''
@@ -1037,7 +1051,7 @@ create or replace function app.contacts_edition(p_speaker bigint) returns bigint
         join public.editions e on e.id = a.edition_id
        where a.speaker_id = p_speaker
          and e.kind = 'real' and e.status <> 'archived'
-         and a.owner_member_id = app.my_member_id(a.edition_id)
+         and app.is_handler(a.owner_member_id, a.second_member_id, app.my_member_id(a.edition_id))
          and app.my_role(a.edition_id) in ('admin', 'content')
       union all
       select l.edition_id from public.lesson_speakers ls
@@ -1104,7 +1118,8 @@ create or replace function public.propose(
 
     -- The approach first: a refusal here must not leave a draft behind.
     select * into v_app from public.approaches where edition_id = p_edition and speaker_id = p_speaker for update;
-    if v_app.id is not null and v_app.owner_member_id is not null and v_app.owner_member_id <> v_me and coalesce(p_mode, 'self') = 'self' then
+    if v_app.id is not null and v_app.owner_member_id is not null and not app.is_handler(v_app.owner_member_id, v_app.second_member_id, v_me)
+       and coalesce(p_mode, 'self') = 'self' then
       perform app.refuse('approach_owned');
     end if;
 
@@ -1143,7 +1158,7 @@ create or replace function public.propose(
         perform app.refuse('approach_owned');   -- claimed by someone else a moment ago
       end;
     elsif v_app.owner_member_id is null then
-      update public.approaches set owner_member_id = v_me, offered_to = null, version = version + 1
+      update public.approaches set owner_member_id = v_me, second_member_id = null, offered_to = null, version = version + 1
        where id = v_app.id returning * into v_app;
     end if;
 
@@ -1163,17 +1178,19 @@ create or replace function public.propose(
   $$;
 
 -- v28: may this member act on the pitch (set it, close it, take it out)? Its speaker's
--- handler — or, in a slot of the member's group, a groupmate of that handler. Never on
+-- handler (v29: or their second) — or, in a slot of the member's group, a groupmate of either. Never on
 -- an outsider's speaker: closing them opens their contacts to the whole group. A
 -- speaker nobody handles is no one's.
-create or replace function app.answers_for_pitch(p_lesson bigint, p_owner bigint, p_me bigint) returns boolean
+drop function if exists app.answers_for_pitch(bigint, bigint, bigint);   -- v28's, without the second handler
+create or replace function app.answers_for_pitch(p_lesson bigint, p_owner bigint, p_second bigint, p_me bigint) returns boolean
   language sql stable security definer set search_path = ''
   as $$
-    select coalesce(p_owner = p_me, false) or (p_owner is not null and exists (
+    select app.is_handler(p_owner, p_second, p_me) or exists (
       select 1 from public.lessons l
        where l.id = p_lesson and l.kind = 'lesson'
          and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me)
-         and app.in_slot_group(l.edition_id, l.day, l.start_min, p_owner)))
+         and (   app.in_slot_group(l.edition_id, l.day, l.start_min, p_owner)
+              or app.in_slot_group(l.edition_id, l.day, l.start_min, p_second)))
   $$;
 
 create or replace function public.unpropose(p_pitch bigint) returns void
@@ -1189,7 +1206,7 @@ create or replace function public.unpropose(p_pitch bigint) returns void
     v_me := app.require_editor(v_p.edition_id);
     select * into v_a from public.approaches where id = v_p.approach_id;
     -- coalesce: an approach nobody holds (owner NULL) is no one's — NULL must not slip past the NOT
-    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_me) or coalesce(v_p.proposed_by = v_me, false)) then
+    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_a.second_member_id, v_me) or coalesce(v_p.proposed_by = v_me, false)) then
       perform app.refuse('forbidden');
     end if;
     if v_p.state not in ('candidate', 'approached') then return; end if;
@@ -1219,7 +1236,7 @@ create or replace function public.set_pitch(p_pitch bigint, p_state text) return
     if v_p.id is null then perform app.refuse('cell_closed'); end if;
     v_me := app.require_editor(v_p.edition_id);
     if p_state not in ('candidate', 'approached', 'declined') then perform app.refuse('bad_shape'); end if;
-    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_me)) then perform app.refuse('forbidden'); end if;
+    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('forbidden'); end if;
     if (select state from public.lessons where id = v_p.lesson_id) <> 'draft' then perform app.refuse('cell_closed'); end if;
     if v_p.state not in ('candidate', 'approached', 'declined') then return; end if;
     -- v14: no vetting gate here (close_lesson's alone). «החזרה לתהליך»: a declined
@@ -1247,7 +1264,7 @@ create or replace function public.close_lesson(p_pitch bigint) returns void
     if v_p.id is null then perform app.refuse('cell_closed'); end if;
     v_me := app.require_editor(v_p.edition_id);
     select * into v_a from public.approaches where id = v_p.approach_id for update;
-    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_me)) then perform app.refuse('forbidden'); end if;
+    if not (app.my_role(v_p.edition_id) = 'admin' or app.answers_for_pitch(v_p.lesson_id, v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('forbidden'); end if;
     select * into v_l from public.lessons where id = v_p.lesson_id for update;
     if v_l.state <> 'draft' or v_p.state not in ('candidate', 'approached') then perform app.refuse('cell_closed'); end if;
     select * into v_s from public.speakers where id = v_a.speaker_id;
@@ -1698,7 +1715,7 @@ create or replace function app.member_has_history(p_member bigint) returns boole
   as $$
   begin
     return exists (select 1 from public.activity where actor = p_member)
-        or exists (select 1 from public.approaches where owner_member_id = p_member)
+        or exists (select 1 from public.approaches where owner_member_id = p_member or second_member_id = p_member)
         or exists (select 1 from public.pitches where proposed_by = p_member)
         or exists (select 1 from public.lessons
                     where updated_by = p_member or approved_by = p_member or confirm_sent_by = p_member)
@@ -2068,7 +2085,8 @@ create or replace function app.may_edit_speaker(p_edition bigint, p_speaker bigi
                     where e.id = p_edition and e.kind = 'real' and e.status <> 'archived'
                       and (app.my_role(p_edition) = 'admin'
                            or exists (select 1 from public.approaches a
-                                       where a.edition_id = p_edition and a.speaker_id = p_speaker and a.owner_member_id = p_me)))
+                                       where a.edition_id = p_edition and a.speaker_id = p_speaker
+                                         and app.is_handler(a.owner_member_id, a.second_member_id, p_me))))
   $$;
 
 -- May this member handle speakers in the edition (the receiving end of a hand-over)?
@@ -2542,9 +2560,9 @@ create or replace function public.claim_speaker(p_edition bigint, p_speaker bigi
         perform app.refuse('approach_owned');   -- claimed by someone else a moment ago
       end;
     elsif v_app.owner_member_id is null then
-      update public.approaches set owner_member_id = v_me, offered_to = null, version = version + 1 where id = v_app.id;
+      update public.approaches set owner_member_id = v_me, second_member_id = null, offered_to = null, version = version + 1 where id = v_app.id;
       perform app.touch_approach(p_edition, p_speaker);   -- v26 (a new approach starts touched)
-    elsif v_app.owner_member_id <> v_me then
+    elsif not app.is_handler(v_app.owner_member_id, v_app.second_member_id, v_me) then
       perform app.refuse('approach_owned');
     end if;
     return v_app.id;
@@ -2573,7 +2591,7 @@ create or replace function public.set_approach_status(
     select * into v_a from public.approaches where id = p_approach for update;
     if v_a.id is null then perform app.refuse('stale'); end if;
     v_me := app.require_editor(v_a.edition_id);
-    if not (app.my_role(v_a.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false)) then perform app.refuse('not_handler'); end if;
+    if not (app.my_role(v_a.edition_id) = 'admin' or app.is_handler(v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('not_handler'); end if;
     if v_a.version <> p_version then perform app.refuse('stale'); end if;
     if p_status is null or p_status not in ('claimed', 'approached', 'positive', 'declined', 'no_answer') then perform app.refuse('bad_value'); end if;
     if p_set_follow_up is null then perform app.refuse('bad_value'); end if;
@@ -2621,7 +2639,7 @@ create or replace function public.set_public_ok(p_approach bigint, p_version int
     select * into v_a from public.approaches where id = p_approach for update;
     if v_a.id is null then perform app.refuse('stale'); end if;
     v_me := app.require_editor(v_a.edition_id);
-    if not (app.my_role(v_a.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false)) then perform app.refuse('not_handler'); end if;
+    if not (app.my_role(v_a.edition_id) = 'admin' or app.is_handler(v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('not_handler'); end if;
     if p_ok and not app.may_edit_speaker(v_a.edition_id, v_a.speaker_id, v_me) then perform app.refuse('not_handler'); end if;
     if v_a.version <> p_version then perform app.refuse('stale'); end if;
     if p_ok is null then perform app.refuse('bad_value'); end if;
@@ -2660,7 +2678,11 @@ create or replace function public.hand_over(p_approach bigint, p_to bigint, p_no
     end if;
     if (v_owner, v_offer) is not distinct from (v_a.owner_member_id, v_a.offered_to) and v_note is null then return; end if;
     perform app.set_note(v_note);
-    update public.approaches set owner_member_id = v_owner, offered_to = v_offer, version = version + 1 where id = v_a.id;
+    -- v29: the second stays beside a new handler — unless they are the new handler, or nobody is
+    update public.approaches
+       set owner_member_id = v_owner, offered_to = v_offer, version = version + 1,
+           second_member_id = case when v_owner is null then null else nullif(second_member_id, v_owner) end
+     where id = v_a.id;
     perform app.set_note(null);
   end
   $$;
@@ -2682,9 +2704,38 @@ create or replace function public.answer_handover(p_approach bigint, p_accept bo
     perform app.set_note(v_note);
     update public.approaches
        set owner_member_id = case when coalesce(p_accept, false) then v_me else owner_member_id end,
+           second_member_id = case when coalesce(p_accept, false) then nullif(second_member_id, v_me) else second_member_id end,   -- v29
            offered_to = null, version = version + 1
      where id = v_a.id;
     perform app.set_note(null);
+  end
+  $$;
+
+-- v29: «מטפל/ת שני/ה». The handler or an edition admin names one more member who
+-- handles the speaker beside them, changes them or removes them (NULL), at once;
+-- the second may only step down (NULL). Not the handler, and one who may handle
+-- here (app.can_handle) — a second beside nobody is `bad_member` too. The contacts
+-- open to them (app.contacts_edition): public/privacy.html says so.
+create or replace function public.set_second_handler(p_approach bigint, p_version integer, p_member bigint) returns void
+  language plpgsql security definer set search_path = ''
+  as $$
+  declare
+    v_a  public.approaches;
+    v_me bigint;
+  begin
+    select * into v_a from public.approaches where id = p_approach for update;
+    if v_a.id is null then perform app.refuse('stale'); end if;
+    v_me := app.require_editor(v_a.edition_id);
+    if not (app.my_role(v_a.edition_id) = 'admin' or coalesce(v_a.owner_member_id = v_me, false)
+            or (p_member is null and coalesce(v_a.second_member_id = v_me, false))) then
+      perform app.refuse('not_handler');
+    end if;
+    if p_version is distinct from v_a.version then perform app.refuse('stale'); end if;
+    if p_member is not null and (v_a.owner_member_id is null or p_member = v_a.owner_member_id or not app.can_handle(p_member, v_a.edition_id)) then
+      perform app.refuse('bad_member');
+    end if;
+    if p_member is not distinct from v_a.second_member_id then return; end if;
+    update public.approaches set second_member_id = p_member, version = version + 1 where id = v_a.id;
   end
   $$;
 
@@ -3041,24 +3092,19 @@ begin
   end if;
 end $$;
 
--- Who handles the lesson: the owner of its lead speaker's approach there.
-create or replace function app.lesson_handler(p_lesson bigint) returns bigint
-  language sql stable security definer set search_path = ''
-  as $$
-    select a.owner_member_id
-      from public.lesson_speakers x
-      join public.lessons l on l.id = x.lesson_id
-      join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = l.edition_id
-     where x.lesson_id = p_lesson and x.role = 'lead'
-     limit 1
-  $$;
+drop function if exists app.lesson_handler(bigint);   -- v7–v28: one handler; since v29 the question is answers_for_lesson's
 
--- v28: does this member answer for the lesson? Its handler, or a member of the group
--- whose slot it starts in. (The caller's role is each command's own check.)
+-- v28: does this member answer for the lesson? Its handler (v29: or its second), or a
+-- member of the group whose slot it starts in. (The caller's role is each command's own check.)
 create or replace function app.answers_for_lesson(p_lesson bigint, p_me bigint) returns boolean
   language sql stable security definer set search_path = ''
   as $$
-    select coalesce(app.lesson_handler(p_lesson) = p_me, false) or exists (
+    select exists (
+      select 1 from public.lesson_speakers x
+        join public.lessons l on l.id = x.lesson_id
+        join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = l.edition_id
+       where x.lesson_id = p_lesson and x.role = 'lead'
+         and app.is_handler(a.owner_member_id, a.second_member_id, p_me)) or exists (
       select 1 from public.lessons l
        where l.id = p_lesson and l.kind = 'lesson'
          and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me))
@@ -6277,7 +6323,7 @@ create or replace function public.load_week(p_edition bigint) returns jsonb
           'has_photo', exists (select 1 from public.speaker_photos ph where ph.speaker_id = s.id))
           order by s.id) from public.speakers s), '[]'),
       'approaches', coalesce((select jsonb_agg(jsonb_build_object(
-          'id', a.id, 'speaker_id', a.speaker_id, 'owner_member_id', a.owner_member_id, 'status', a.status,
+          'id', a.id, 'speaker_id', a.speaker_id, 'owner_member_id', a.owner_member_id, 'second_member_id', a.second_member_id, 'status', a.status,
           'avail_note', a.avail_note, 'offered_to', a.offered_to, 'version', a.version, 'public_ok', a.public_ok,
           'follow_up_on', to_char(a.follow_up_on, 'YYYY-MM-DD'),
           'touched_at', to_char(a.touched_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by a.id)
@@ -8667,6 +8713,7 @@ grant execute on function public.claim_speaker(bigint, bigint) to authenticated;
 grant execute on function public.set_approach_status(bigint, integer, text, text, date, boolean) to authenticated;   -- v26: «לחזור ב-»
 grant execute on function public.hand_over(bigint, bigint, text) to authenticated;
 grant execute on function public.answer_handover(bigint, boolean, text) to authenticated;
+grant execute on function public.set_second_handler(bigint, integer, bigint) to authenticated;   -- v29
 grant execute on function public.set_slot_availability(bigint, bigint, integer, bigint, text, text) to authenticated;   -- v14
 grant execute on function public.set_availability_ranges(bigint, bigint, integer[], jsonb, text) to authenticated;       -- v18
 

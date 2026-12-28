@@ -1,6 +1,7 @@
 // «מרצים» (/speakers): which speakers the list shows and in what order, from the filters its address holds
 // (src/domain/routes.ts SpeakersQuery). Pure, so «לבחור מרצה» on a day's page and the list agree on who fits a slot.
 import { activeLessonRows, dayKind } from "../../domain/availability";
+import { handlersOf } from "../../domain/handler";
 import type { MineRow, TeamBlock } from "../../domain/mine";
 import { pipeRow, staleDaysOf, stageMatches, unownedInProcess } from "../../domain/pipeline";
 import type { SlotRef, SpeakersQuery } from "../../domain/routes";
@@ -15,8 +16,8 @@ export interface SpeakerRow {
   speaker: Speaker;
   section: PoolSection;
   approach: Approach | null;
-  /** members.id of the handler; null: nobody. */
-  handler: number | null;
+  /** members.id of who handles them, the first one first (v29: up to two); empty: nobody. */
+  handlers: number[];
   /** Closed lessons this edition (lead or co). */
   closed: number;
   /** How they fit the slot the list is filtered by; null without one. */
@@ -61,7 +62,7 @@ export function filterSpeakers(model: GridModel, me: number, q: SpeakersQuery): 
       if (fit === "cannot" || fit === "busy" || section === "declined") continue;
     }
     const approach = model.approachBySpeaker.get(s.id) ?? null;
-    out.push({ speaker: s, section, approach, handler: approach?.owner_member_id ?? null, closed: model.closedOf.get(s.id)?.length ?? 0, fit });
+    out.push({ speaker: s, section, approach, handlers: handlersOf(approach), closed: model.closedOf.get(s.id)?.length ?? 0, fit });
   }
   const bySort = q.sort === "name" ? byName : (a: SpeakerRow, b: SpeakerRow) => SECTION_RANK.get(a.section)! - SECTION_RANK.get(b.section)! || byName(a, b);
   return out.sort((a, b) => Number(b.fit === "can") - Number(a.fit === "can") || bySort(a, b));

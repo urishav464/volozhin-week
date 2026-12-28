@@ -79,6 +79,8 @@ export interface Approach {
   id: number;
   speaker_id: number;
   owner_member_id: number | null;
+  /** v29: a second handler beside the owner (set_second_handler), never the owner; null/absent = none. Ask isHandler (src/domain/handler.ts). */
+  second_member_id?: number | null;
   status: ApproachStatus;
   avail_note: string | null;
   /** A hand-over («העברה») the handler offered this member, waiting for their answer. */

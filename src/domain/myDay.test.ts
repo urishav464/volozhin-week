@@ -70,7 +70,7 @@ describe("myDay: the slots and their one next step", () => {
     expect(at(a.id).step).toEqual({ kind: "speaker", speakerId: toCall.id, group: "to_call", to: `/speakers/${toCall.id}#call` });
     expect(at(b.id).step).toEqual({ kind: "speaker", speakerId: agreed.id, group: "agreed", to: `/speakers/${agreed.id}` });
     expect(at(c.id).step).toEqual({ kind: "lesson", lessonId: c.id, step: "close", to: `/lesson/${c.id}?step=close` });
-    expect(at(a.id).candidates).toEqual([{ pitchId: expect.any(Number), speakerId: toCall.id, status: "claimed", handler: ME, group: "to_call" }]);
+    expect(at(a.id).candidates).toEqual([{ pitchId: expect.any(Number), speakerId: toCall.id, status: "claimed", handlers: [ME], group: "to_call" }]);
     expect(at(a.id).handlers).toEqual([ME]);
   });
 
