@@ -143,7 +143,7 @@ export function teamBoard(week: Week): { owners: TeamBlock[]; unowned: MineRow[]
     const speaker = ix.speakerById.get(a.speaker_id);
     if (!speaker) continue;
     const rows = rowsOf(week, ix, a, speaker);
-    const blocks = handlersOf(a).flatMap((id) => blockById.get(id) ?? []);
+    const blocks = handlersOf(week, a).flatMap((id) => blockById.get(id) ?? []);
     if (blocks.length === 0) unowned.push(...rows);
     for (const b of blocks) b.rows.push(...rows);
   }

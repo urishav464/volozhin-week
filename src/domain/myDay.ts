@@ -76,7 +76,7 @@ export function myDay(model: GridModel, day: Day, me: number): MyDay {
       .flatMap((p) => {
         const a = model.approachById.get(p.approach_id);
         const s = a ? model.speakerById.get(a.speaker_id) : undefined;
-        return a && s ? [{ pitchId: p.id, speakerId: s.id, status: a.status, handlers: handlersOf(a), group: groupOf(week, a, s) }] : [];
+        return a && s ? [{ pitchId: p.id, speakerId: s.id, status: a.status, handlers: handlersOf(week, a), group: groupOf(week, a, s) }] : [];
       });
 
   const draftStep = (lessonId: number, candidates: SlotCandidate[], slot: SlotRef): SlotStep => {

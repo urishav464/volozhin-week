@@ -62,7 +62,7 @@ export function filterSpeakers(model: GridModel, me: number, q: SpeakersQuery): 
       if (fit === "cannot" || fit === "busy" || section === "declined") continue;
     }
     const approach = model.approachBySpeaker.get(s.id) ?? null;
-    out.push({ speaker: s, section, approach, handlers: handlersOf(approach), closed: model.closedOf.get(s.id)?.length ?? 0, fit });
+    out.push({ speaker: s, section, approach, handlers: handlersOf(model.week, approach), closed: model.closedOf.get(s.id)?.length ?? 0, fit });
   }
   const bySort = q.sort === "name" ? byName : (a: SpeakerRow, b: SpeakerRow) => SECTION_RANK.get(a.section)! - SECTION_RANK.get(b.section)! || byName(a, b);
   return out.sort((a, b) => Number(b.fit === "can") - Number(a.fit === "can") || bySort(a, b));

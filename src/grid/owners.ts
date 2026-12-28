@@ -24,7 +24,7 @@ export function lessonOwners(model: GridModel, lesson: Lesson): number[] {
   if (lesson.kind !== "lesson") return [];
   if (lesson.state === "closed") return lessonHandlers(model.week, lesson.id);
   const first = (model.pitchesByLesson.get(lesson.id) ?? []).find((p) => p.state !== "declined");
-  return handlersOf(first && model.approachById.get(first.approach_id));
+  return handlersOf(model.week, first && model.approachById.get(first.approach_id));
 }
 
 /** …the first of them: the lens has one colour for a lesson. Null: nobody yet. */

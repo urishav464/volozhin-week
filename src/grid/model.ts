@@ -152,7 +152,7 @@ export function poolSection(m: GridModel, speakerId: number, me: number): PoolSe
   const a = m.approachBySpeaker.get(speakerId);
   if (!a || a.owner_member_id == null) return "free";
   if (a.status === "declined") return "declined";
-  return isHandler(a, me) ? "mine" : "others";
+  return isHandler(m.week.edition, a, me) ? "mine" : "others";
 }
 
 /** Hebrew-insensitive search key: no gershayim/geresh differences, no title words. */

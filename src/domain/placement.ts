@@ -55,5 +55,5 @@ export function targetOf(o: Pick<OpenSlot, "day" | "start" | "end" | "lessonId">
  */
 export function proposeMode(model: GridModel, speakerId: number, me: number): "self" | "offer" {
   const a = model.approachBySpeaker.get(speakerId);
-  return a?.owner_member_id != null && !isHandler(a, me) ? "offer" : "self";
+  return a?.owner_member_id != null && !isHandler(model.week.edition, a, me) ? "offer" : "self";
 }

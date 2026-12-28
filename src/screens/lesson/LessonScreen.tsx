@@ -421,7 +421,7 @@ function PlaceClosed({ model, ctx }: StepBodyProps) {
       {rows.map((x) => {
         const s = model.speakerById.get(x.speaker_id);
         if (!s) return null;
-        const owner = handlerNames(week.team, model.approachBySpeaker.get(s.id));
+        const owner = handlerNames(week, model.approachBySpeaker.get(s.id));
         return (
           <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line bg-paper-light px-3 py-2">
             <GenderDot gender={s.gender} />

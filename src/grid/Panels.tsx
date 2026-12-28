@@ -430,12 +430,12 @@ export function CandidateCard({ model, pitch: p, me, isAdmin, global, canEdit, a
   const live = LIVE_PITCH.has(p.state);
   // a pitch declined on its own (before v14, the per-pitch «סירב/ה») reads as declined whatever the approach says
   const status: ApproachStatus = p.state === "declined" ? "declined" : (a?.status ?? "claimed");
-  const mine = isAdmin || isHandler(a, me);
+  const mine = isAdmin || isHandler(model.week.edition, a, me);
   // v28: in their group's slot, a groupmate of the handler acts on the pitch too — the call stays the handler's
   const lesson = model.week.lessons.find((x) => x.id === p.lesson_id);
   const acts = isAdmin || (!!lesson && answersForPitch(model.week, lesson, a, me));
-  const owner = handlerNames(model.week.team, a);
-  const proposer = p.proposed_by != null && !isHandler(a, p.proposed_by) ? model.memberName.get(p.proposed_by) : undefined;
+  const owner = handlerNames(model.week, a);
+  const proposer = p.proposed_by != null && !isHandler(model.week.edition, a, p.proposed_by) ? model.memberName.get(p.proposed_by) : undefined;
   const calling = live && (status === "claimed" || status === "no_answer" || status === "approached");
   const agreed = live && status === "positive";
   const elsewhere = model.week.pitches
@@ -901,7 +901,7 @@ function ChooserRow({
   limit: { max: number; rule: string };
   onPick: (id: number, mode: "self" | "offer") => void;
 }) {
-  const owner = handlerNames(model.week.team, model.approachBySpeaker.get(s.id));
+  const owner = handlerNames(model.week, model.approachBySpeaker.get(s.id));
   const guess = guessedCategory(model, s);
   const topic = guess != null ? model.categoryById.get(guess) : undefined;
   const shown = topic?.active ? topic : undefined;

@@ -407,7 +407,7 @@ function PersonCells({ ctx, r, p, as: Tag }: { ctx: CellsCtx; r: GuestRow; p: Gu
     </Link>
   );
   const okWord = approvedWord(s.gender);
-  const may = mayUnmarkPublic(ctx.actor, a);
+  const may = mayUnmarkPublic(ctx.actor, ctx.model.week.edition, a);
   return (
     <>
       <Tag className={cls} data-guests-cell="ok" data-has={p.ok ? "y" : "-"} data-guests-person={`${r.lessonId}:${s.id}`}>

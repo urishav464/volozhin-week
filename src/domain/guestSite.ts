@@ -151,14 +151,14 @@ export function mayEditSpeaker(actor: GuestActor, edition: Pick<Edition, "kind" 
  * a handler of the approach; and app.may_edit_speaker (a real live edition, or a global admin), so a practice week's claim
  * publishes nothing.
  */
-export function mayMarkPublic(actor: GuestActor, edition: Pick<Edition, "kind" | "status">, a: Pick<Approach, "owner_member_id" | "second_member_id">): boolean {
-  const handler = isHandler(a, actor.memberId);
+export function mayMarkPublic(actor: GuestActor, edition: Pick<Edition, "kind" | "status" | "settings">, a: Pick<Approach, "owner_member_id" | "second_member_id">): boolean {
+  const handler = isHandler(edition, a, actor.memberId);
   return actor.canEdit && (actor.isAdmin || handler) && mayEditSpeaker(actor, edition, handler);
 }
 
 /** May this viewer take a mark back — set_public_ok's rule for `false`: an editor, and the edition's admin or a handler of the approach. */
-export function mayUnmarkPublic(actor: GuestActor, a: Pick<Approach, "owner_member_id" | "second_member_id">): boolean {
-  return actor.canEdit && (actor.isAdmin || isHandler(a, actor.memberId));
+export function mayUnmarkPublic(actor: GuestActor, edition: Pick<Edition, "settings">, a: Pick<Approach, "owner_member_id" | "second_member_id">): boolean {
+  return actor.canEdit && (actor.isAdmin || isHandler(edition, a, actor.memberId));
 }
 
 /**
@@ -175,8 +175,8 @@ export function publicOkOffered(a: Pick<Approach, "status" | "public_ok">): bool
  * refuses a practice week's non-global member) or to take back (marked: mayUnmarkPublic, in any edition, as set_public_ok
  * allows `false`). The switch is enabled exactly then; the lesson page says its hint only to such a viewer.
  */
-export function mayChangePublicOk(actor: GuestActor, edition: Pick<Edition, "kind" | "status">, a: Pick<Approach, "status" | "public_ok" | "owner_member_id" | "second_member_id">): boolean {
-  return publicOkOffered(a) && (a.public_ok === true ? mayUnmarkPublic(actor, a) : mayMarkPublic(actor, edition, a));
+export function mayChangePublicOk(actor: GuestActor, edition: Pick<Edition, "kind" | "status" | "settings">, a: Pick<Approach, "status" | "public_ok" | "owner_member_id" | "second_member_id">): boolean {
+  return publicOkOffered(a) && (a.public_ok === true ? mayUnmarkPublic(actor, edition, a) : mayMarkPublic(actor, edition, a));
 }
 
 /**

@@ -27,7 +27,7 @@ actor, or the actor is admin of the edition. An approach nobody holds (`owner_me
 admin sent the speaker back to the pool) is no one's: only an admin passes "owner or admin" for it
 (v6 made the SQL say so; the engine always did). **v28:** for a pitch, a groupmate of that owner in
 their group's slot passes too; for a closed lesson, the slot's whole group («v28», at the end). **v29:** "owner" is
-either handler, the second too, but in `hand_over` and `set_second_handler` («v29», at the end).
+any of its handlers — the owner's content group and the second too — but in `hand_over` and `set_second_handler` («v29», at the end).
 
 ## Invariants (enforced by the database itself, mirrored by the engine)
 
@@ -407,7 +407,7 @@ rules are `src/data/stageRules.ts` in the browser. `tests/parity` runs the same 
 `public` (`search_path = ''`) that checks the caller.
 
 "Handler" = the owner of the approach of the lesson's **lead** speaker in the edition
-(v29: or its second handler — `app.is_handler`); a closed lesson has one. "Handler or admin" = that member, or an admin of
+(v29: or their content group, or its second handler — `app.is_handler`); a closed lesson has one. "Handler or admin" = that member, or an admin of
 the edition — or, v28, a member of the slot's group (`app.require_handler`: `not_closed` for a lesson that is not closed, then
 `not_handler`). A lesson the command names that does not exist (or is cancelled) → `stale`.
 Every successful lesson write increments `version` and sets `updated_by`.
@@ -3004,14 +3004,16 @@ Tests: `tests/sql/v28.test.ts` (every caller), `tests/parity/scenariosV28.ts` (e
 
 ---
 
-# v29 — a second handler (schema v29)
+# v29 — the handler's group, and a second handler (schema v29)
 
 `approaches.second_member_id` (null: none) — one more member who handles the speaker beside the owner, never the owner;
-in `load_week`. **A handler** is either of the two: `app.is_handler(owner, second, member)` ≡ `isHandler`. Wherever this
-file says the approach's owner acts, the second does too: the contacts (`app.contacts_edition`), `propose` (`self`),
+in `load_week`. **A handler** is the owner, every member of a content group the owner is in (`app.same_group` ≡
+`sameGroup`; read live from `settings.content_groups`, nothing is stored on the approach), or the second — whose own
+group is not: `app.is_handler(edition, owner, second, member)` ≡ `isHandler`. Wherever this file says the approach's
+owner acts — «v28» too — every handler does, before a lesson is closed and in any slot: the contacts (`app.contacts_edition`), `propose` (`self`),
 `claim_speaker` (as is), `set_approach_status`, `set_public_ok`, `update_speaker` and the photo (`app.may_edit_speaker`),
 `set_pitch` / `close_lesson` / `unpropose`, and everything on their closed lesson (`app.answers_for_lesson`). For a
-draft in a group's slot, a groupmate of either passes (`app.answers_for_pitch`, which takes both now).
+draft in a group's slot, a groupmate of the second passes too (`app.answers_for_pitch`, which takes both now).
 
 ### `setSecondHandler(approach, version, member)` — `set_second_handler` → `void`
 
@@ -3020,7 +3022,8 @@ step down (`member` null) — else `not_handler`; the version (`stale`); `member
 (`app.can_handle`), not the owner, beside an owner — else `bad_member`. The same second → no-op; else `version + 1`,
 at once (no answer is asked), logged with `second` (the member, or null). It is not a touch (`touched_at`).
 
-**Who handles is the owner's to choose:** `hand_over` refuses the second (`not_handler`). A hand-over keeps the second
+**Who handles is the owner's to choose:** `hand_over` refuses the second and the group (`not_handler`), and so does
+`set_second_handler` but for the second's stepping down. The group follows the owner: a hand-over moves it. A hand-over keeps the second
 beside the new owner — unless they are the new owner, or the speaker goes back to the pool: then none (logged with
 `second: null`), in `hand_over` and in `answer_handover`. Taking an approach nobody holds starts with none.
 

@@ -9,7 +9,7 @@ import { LIMITS, titlesOf } from "../../data/speakerRules";
 import type { ActivityEntry, HistoryLesson, SpeakerPatch } from "../../data/speakers";
 import type { timeline } from "../../domain/activityText";
 import { mailHref, telHref, waHref } from "../../domain/contactLinks";
-import { handlersOf } from "../../domain/handler";
+import { handlersOf, joinNames, sameGroup } from "../../domain/handler";
 import { byGender, displayName } from "../../domain/names";
 import { nameKey } from "../../domain/nameKey";
 import type { Approach, ApproachStatus, ContactPref, Speaker, SpeakerContacts, TeamMember, Week } from "../../domain/types";
@@ -176,7 +176,7 @@ export function ProfileEdit({
 
 // ------------------------------------------------------------------ the approach
 
-export function ApproachView({ s, a, actor, handler, nameOf }: { s: Speaker; a: Approach | null; actor: Actor; handler: boolean; nameOf: (id: number | null) => string }) {
+export function ApproachView({ week, s, a, actor, handler, nameOf }: { week: Week; s: Speaker; a: Approach | null; actor: Actor; handler: boolean; nameOf: (id: number | null) => string }) {
   if (!a || a.owner_member_id == null) {
     return (
       <p className="text-sm">
@@ -185,8 +185,8 @@ export function ApproachView({ s, a, actor, handler, nameOf }: { s: Speaker; a: 
       </p>
     );
   }
-  // v29: both handlers — mine first, the other beside me
-  const others = handlersOf(a).filter((m) => !handler || m !== actor.memberId).map(nameOf).join(" ו");
+  // v29: every handler — mine first, the others beside me
+  const others = joinNames(handlersOf(week, a).filter((m) => !handler || m !== actor.memberId).map(nameOf));
   return (
     <p className="text-sm" data-handlers>
       <b>{handler ? "בטיפולך" : `בטיפול ${others}`}</b>
@@ -312,15 +312,18 @@ export function HandOver({ team, a, actor, busy, onGo }: { team: TeamMember[]; a
 
 /**
  * v29: «מטפל/ת שני/ה». The first handler (or an admin of the edition) names one more member who handles the speaker
- * with them — at once, the contacts included —, changes them or takes them out; the second may only step down.
+ * with them — at once, the contacts included —, changes them or takes them out; the second may only step down. The
+ * first's content group handles the speaker already: it is not offered, and one of it has nothing to step down from.
  */
-export function SecondHandler({ team, a, actor, mayChoose, busy, onSet }: { team: TeamMember[]; a: Approach; actor: Actor; mayChoose: boolean; busy: string | null; onSet: (member: number | null) => Promise<boolean> }) {
+export function SecondHandler({ week, a, actor, mayChoose, busy, onSet }: { week: Week; a: Approach; actor: Actor; mayChoose: boolean; busy: string | null; onSet: (member: number | null) => Promise<boolean> }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState("");
   const second = a.second_member_id ?? null;
+  const inGroup = (id: number) => sameGroup(week.edition, a.owner_member_id, id);
+  const grouped = a.owner_member_id != null && inGroup(a.owner_member_id);
   if (!mayChoose) {
-    if (second !== actor.memberId || !actor.canEdit) return null;
+    if (second !== actor.memberId || inGroup(actor.memberId) || !actor.canEdit) return null;
     return (
       <Button kind="quiet" busy={busy === "second"} onClick={() => void onSet(null)}>
         יציאה מהטיפול
@@ -330,11 +333,11 @@ export function SecondHandler({ team, a, actor, mayChoose, busy, onSet }: { team
   if (!open) {
     return (
       <Button kind="quiet" onClick={() => setOpen(true)} aria-expanded={false}>
-        {second == null ? "הוספת מטפל/ת שני/ה" : "שינוי מטפל/ת שני/ה"} <span aria-hidden>▾</span>
+        {second != null ? "שינוי מטפל/ת שני/ה" : grouped ? "הוספת מטפל/ת מחוץ לקבוצה" : "הוספת מטפל/ת שני/ה"} <span aria-hidden>▾</span>
       </Button>
     );
   }
-  const options = team.filter((t) => (t.role === "content" || t.role === "admin") && t.id !== a.owner_member_id && t.id !== second);
+  const options = week.team.filter((t) => (t.role === "content" || t.role === "admin") && t.id !== a.owner_member_id && t.id !== second && !inGroup(t.id));
   const set = async (member: number | null) => {
     if (await onSet(member)) setOpen(false);
   };

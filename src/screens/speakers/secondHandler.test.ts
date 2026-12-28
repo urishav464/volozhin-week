@@ -14,9 +14,9 @@ const names = new Map([[2, "חניך/ה א׳"], [3, "חניך/ה ב׳"]]);
 const nameOf = (id: number | null) => names.get(id ?? -1) ?? "—";
 const actor = (memberId: number, patch: Partial<Actor> = {}) => ({ memberId, isAdmin: false, global: false, canEdit: true, role: "content", ...patch }) as Actor;
 const offer = (who: Actor, second: number | null, mayChoose: boolean) =>
-  renderToStaticMarkup(createElement(SecondHandler, { team: [], a: { ...a, second_member_id: second }, actor: who, mayChoose, busy: null, onSet: async () => true }));
+  renderToStaticMarkup(createElement(SecondHandler, { week: w, a: { ...a, second_member_id: second }, actor: who, mayChoose, busy: null, onSet: async () => true }));
 const line = (me: number, second: number | null) =>
-  renderToStaticMarkup(createElement(ApproachView, { s, a: { ...a, second_member_id: second }, actor: actor(me), handler: me === 2 || me === second, nameOf })).replace(/<[^>]+>/g, "");
+  renderToStaticMarkup(createElement(ApproachView, { week: w, s, a: { ...a, second_member_id: second }, actor: actor(me), handler: me === 2 || me === second, nameOf })).replace(/<[^>]+>/g, "");
 
 describe("a second handler on the speaker page", () => {
   it("the first handler or an admin adds or changes; the second only steps down; nobody else is offered anything", () => {
@@ -32,5 +32,18 @@ describe("a second handler on the speaker page", () => {
     expect(line(2, 3)).toContain("בטיפולך יחד עם חניך/ה ב׳");
     expect(line(3, 3)).toContain("בטיפולך יחד עם חניך/ה א׳");
     expect(line(2, null)).not.toContain("יחד");
+  });
+
+  it("the first's content group handles already: the button is for one from outside it, and a groupmate has nothing to leave", () => {
+    w.edition.settings.content_groups = [{ name: "קבוצה א", topics: [], members: [2, 3], slots: [] }];
+    try {
+      expect(offer(actor(2), null, true)).toContain("הוספת מטפל/ת מחוץ לקבוצה");
+      expect(offer(actor(2), 4, true)).toContain("שינוי מטפל/ת שני/ה");
+      expect(offer(actor(3), null, false)).toBe("");
+      expect(offer(actor(3), 3, false)).toBe("");
+      expect(offer(actor(4), 4, false)).toContain("יציאה מהטיפול");
+    } finally {
+      delete w.edition.settings.content_groups;
+    }
   });
 });

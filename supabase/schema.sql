@@ -130,7 +130,8 @@ create schema if not exists app;
 -- right. In a draft, a member acts on the pitch of a speaker a groupmate handles
 -- (app.answers_for_pitch), never an outsider's. The speaker's own record, the call and
 -- the hand-over stay the handler's. No new table; the new functions are app's: none
--- for a browser.
+-- for a browser. (v29: a groupmate of the handler IS a handler — app.is_handler — so the
+-- record and the call are theirs too, before closing and in any slot; the hand-over is not.)
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
@@ -584,8 +585,8 @@ alter table public.approaches add column if not exists public_ok boolean not nul
 -- happened to the speaker in the edition.
 alter table public.approaches add column if not exists follow_up_on date;
 -- v29: a second handler, beside the owner — optional, named by the owner or an edition admin
--- (set_second_handler), never the owner themself. Both do what «the handler» does
--- (app.is_handler); choosing who handles stays the owner's (hand_over, set_second_handler).
+-- (set_second_handler), never the owner themself. Both, and the owner's content group,
+-- do what «the handler» does (app.is_handler); choosing who handles stays the owner's (hand_over, set_second_handler).
 alter table public.approaches add column if not exists second_member_id bigint references public.members (id) on delete set null;
 -- A speaker's availability is per slot (v14, public.slot_availability — after app.lesson_rows, below).
 
@@ -1034,14 +1035,30 @@ create or replace function app.in_slot_group(p_edition bigint, p_day integer, p_
        limit 1), false)
   $$;
 
--- v29: is this member one of the approach's handlers — its owner or its second?
--- Never NULL: an approach nobody holds is no one's.
-create or replace function app.is_handler(p_owner bigint, p_second bigint, p_me bigint) returns boolean
-  language sql immutable set search_path = ''
-  as $$ select coalesce(p_owner = p_me, false) or coalesce(p_second = p_me, false) $$;
+-- v29: are the two in one group of the edition's settings.content_groups? A group with a
+-- name, as in_slot_group reads it; anything of another shape is nobody's.
+create or replace function app.same_group(p_edition bigint, p_a bigint, p_b bigint) returns boolean
+  language sql stable security definer set search_path = ''
+  as $$
+    select p_a is not null and p_b is not null and exists (
+      select 1 from public.editions e
+        cross join lateral jsonb_array_elements(
+          case when jsonb_typeof(e.settings -> 'content_groups') = 'array' then e.settings -> 'content_groups' else '[]'::jsonb end) g(v)
+       where e.id = p_edition
+         and jsonb_typeof(g.v -> 'name') = 'string' and g.v ->> 'name' ~ '\S'
+         and jsonb_typeof(g.v -> 'members') = 'array'
+         and g.v -> 'members' @> jsonb_build_array(p_a, p_b))
+  $$;
 
--- The real, non-archived edition in which I handle this speaker (v29: as either
--- handler; content or admin there) — or, v28, in which they lead a closed lesson in my group's slot —,
+-- v29: is this member one of the approach's handlers — its owner, its second, or
+-- anyone in the owner's content group (never the second's)? Never NULL: an approach
+-- nobody holds is no one's. The member's role and activity are each caller's check.
+create or replace function app.is_handler(p_edition bigint, p_owner bigint, p_second bigint, p_me bigint) returns boolean
+  language sql stable security definer set search_path = ''
+  as $$ select coalesce(p_owner = p_me, false) or coalesce(p_second = p_me, false) or app.same_group(p_edition, p_owner, p_me) $$;
+
+-- The real, non-archived edition in which I handle this speaker (v29: as any of
+-- the handlers; content or admin there) — or, v28, in which they lead a closed lesson in my group's slot —,
 -- if any: the newest.
 create or replace function app.contacts_edition(p_speaker bigint) returns bigint
   language sql stable security definer set search_path = ''
@@ -1051,7 +1068,7 @@ create or replace function app.contacts_edition(p_speaker bigint) returns bigint
         join public.editions e on e.id = a.edition_id
        where a.speaker_id = p_speaker
          and e.kind = 'real' and e.status <> 'archived'
-         and app.is_handler(a.owner_member_id, a.second_member_id, app.my_member_id(a.edition_id))
+         and app.is_handler(a.edition_id, a.owner_member_id, a.second_member_id, app.my_member_id(a.edition_id))
          and app.my_role(a.edition_id) in ('admin', 'content')
       union all
       select l.edition_id from public.lesson_speakers ls
@@ -1118,7 +1135,7 @@ create or replace function public.propose(
 
     -- The approach first: a refusal here must not leave a draft behind.
     select * into v_app from public.approaches where edition_id = p_edition and speaker_id = p_speaker for update;
-    if v_app.id is not null and v_app.owner_member_id is not null and not app.is_handler(v_app.owner_member_id, v_app.second_member_id, v_me)
+    if v_app.id is not null and v_app.owner_member_id is not null and not app.is_handler(p_edition, v_app.owner_member_id, v_app.second_member_id, v_me)
        and coalesce(p_mode, 'self') = 'self' then
       perform app.refuse('approach_owned');
     end if;
@@ -1178,19 +1195,20 @@ create or replace function public.propose(
   $$;
 
 -- v28: may this member act on the pitch (set it, close it, take it out)? Its speaker's
--- handler (v29: or their second) — or, in a slot of the member's group, a groupmate of either. Never on
+-- handler (v29: the owner, their group, the second) — or, in a slot of the member's group, a groupmate of the second. Never on
 -- an outsider's speaker: closing them opens their contacts to the whole group. A
 -- speaker nobody handles is no one's.
 drop function if exists app.answers_for_pitch(bigint, bigint, bigint);   -- v28's, without the second handler
 create or replace function app.answers_for_pitch(p_lesson bigint, p_owner bigint, p_second bigint, p_me bigint) returns boolean
   language sql stable security definer set search_path = ''
   as $$
-    select app.is_handler(p_owner, p_second, p_me) or exists (
+    select exists (
       select 1 from public.lessons l
-       where l.id = p_lesson and l.kind = 'lesson'
-         and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me)
-         and (   app.in_slot_group(l.edition_id, l.day, l.start_min, p_owner)
-              or app.in_slot_group(l.edition_id, l.day, l.start_min, p_second)))
+       where l.id = p_lesson
+         and (   app.is_handler(l.edition_id, p_owner, p_second, p_me)
+              or (    l.kind = 'lesson'
+                  and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me)
+                  and app.in_slot_group(l.edition_id, l.day, l.start_min, p_second))))
   $$;
 
 create or replace function public.unpropose(p_pitch bigint) returns void
@@ -2086,7 +2104,7 @@ create or replace function app.may_edit_speaker(p_edition bigint, p_speaker bigi
                       and (app.my_role(p_edition) = 'admin'
                            or exists (select 1 from public.approaches a
                                        where a.edition_id = p_edition and a.speaker_id = p_speaker
-                                         and app.is_handler(a.owner_member_id, a.second_member_id, p_me))))
+                                         and app.is_handler(a.edition_id, a.owner_member_id, a.second_member_id, p_me))))
   $$;
 
 -- May this member handle speakers in the edition (the receiving end of a hand-over)?
@@ -2562,7 +2580,7 @@ create or replace function public.claim_speaker(p_edition bigint, p_speaker bigi
     elsif v_app.owner_member_id is null then
       update public.approaches set owner_member_id = v_me, second_member_id = null, offered_to = null, version = version + 1 where id = v_app.id;
       perform app.touch_approach(p_edition, p_speaker);   -- v26 (a new approach starts touched)
-    elsif not app.is_handler(v_app.owner_member_id, v_app.second_member_id, v_me) then
+    elsif not app.is_handler(p_edition, v_app.owner_member_id, v_app.second_member_id, v_me) then
       perform app.refuse('approach_owned');
     end if;
     return v_app.id;
@@ -2591,7 +2609,7 @@ create or replace function public.set_approach_status(
     select * into v_a from public.approaches where id = p_approach for update;
     if v_a.id is null then perform app.refuse('stale'); end if;
     v_me := app.require_editor(v_a.edition_id);
-    if not (app.my_role(v_a.edition_id) = 'admin' or app.is_handler(v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('not_handler'); end if;
+    if not (app.my_role(v_a.edition_id) = 'admin' or app.is_handler(v_a.edition_id, v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('not_handler'); end if;
     if v_a.version <> p_version then perform app.refuse('stale'); end if;
     if p_status is null or p_status not in ('claimed', 'approached', 'positive', 'declined', 'no_answer') then perform app.refuse('bad_value'); end if;
     if p_set_follow_up is null then perform app.refuse('bad_value'); end if;
@@ -2639,7 +2657,7 @@ create or replace function public.set_public_ok(p_approach bigint, p_version int
     select * into v_a from public.approaches where id = p_approach for update;
     if v_a.id is null then perform app.refuse('stale'); end if;
     v_me := app.require_editor(v_a.edition_id);
-    if not (app.my_role(v_a.edition_id) = 'admin' or app.is_handler(v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('not_handler'); end if;
+    if not (app.my_role(v_a.edition_id) = 'admin' or app.is_handler(v_a.edition_id, v_a.owner_member_id, v_a.second_member_id, v_me)) then perform app.refuse('not_handler'); end if;
     if p_ok and not app.may_edit_speaker(v_a.edition_id, v_a.speaker_id, v_me) then perform app.refuse('not_handler'); end if;
     if v_a.version <> p_version then perform app.refuse('stale'); end if;
     if p_ok is null then perform app.refuse('bad_value'); end if;
@@ -3094,7 +3112,7 @@ end $$;
 
 drop function if exists app.lesson_handler(bigint);   -- v7–v28: one handler; since v29 the question is answers_for_lesson's
 
--- v28: does this member answer for the lesson? Its handler (v29: or its second), or a
+-- v28: does this member answer for the lesson? Its handler (v29: any of its handlers), or a
 -- member of the group whose slot it starts in. (The caller's role is each command's own check.)
 create or replace function app.answers_for_lesson(p_lesson bigint, p_me bigint) returns boolean
   language sql stable security definer set search_path = ''
@@ -3104,7 +3122,7 @@ create or replace function app.answers_for_lesson(p_lesson bigint, p_me bigint) 
         join public.lessons l on l.id = x.lesson_id
         join public.approaches a on a.speaker_id = x.speaker_id and a.edition_id = l.edition_id
        where x.lesson_id = p_lesson and x.role = 'lead'
-         and app.is_handler(a.owner_member_id, a.second_member_id, p_me)) or exists (
+         and app.is_handler(a.edition_id, a.owner_member_id, a.second_member_id, p_me)) or exists (
       select 1 from public.lessons l
        where l.id = p_lesson and l.kind = 'lesson'
          and app.in_slot_group(l.edition_id, l.day, l.start_min, p_me))

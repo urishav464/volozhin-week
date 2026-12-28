@@ -311,7 +311,7 @@ function SpeakerList({
     if (!slot) return;
     const mode = proposeMode(model, r.speaker.id, actor.memberId);
     const s = r.speaker;
-    const handlerName = handlerNames(week.team, r.approach) ?? "";
+    const handlerName = handlerNames(week, r.approach) ?? "";
     const text = mode === "offer" ? `${displayName(s)} ${byGender(s.gender, "הוצע", "הוצעה")} ל${handlerName}` : `${displayName(s)} ${byGender(s.gender, "הוצע", "הוצעה")} למשבצת`;
     const ok = await run(`p:${s.id}`, () => port.commands(week.edition.id).propose(s.id, targetOf(slot), mode), mode === "offer" ? text : null);
     await reload();
@@ -331,7 +331,7 @@ function SpeakerList({
     if (!mayPropose || r.speaker.retired) return null;
     if (already.has(r.speaker.id)) return <span className="text-sm text-ink-soft">{byGender(r.speaker.gender, "כבר מוצע", "כבר מוצעת")} כאן</span>;
     const mode = proposeMode(model, r.speaker.id, actor.memberId);
-    const label = mode === "offer" ? `להציע ל-${handlerNames(week.team, r.approach) ?? "מטפל/ת"}` : "להציע כאן";
+    const label = mode === "offer" ? `להציע ל-${handlerNames(week, r.approach) ?? "מטפל/ת"}` : "להציע כאן";
     return (
       <Button kind={r.fit === "can" ? "primary" : "secondary"} busy={busy === `p:${r.speaker.id}`} onClick={() => void propose(r)}>
         {label}
@@ -352,7 +352,7 @@ function SpeakerList({
                 {[
                   r.speaker.affiliation,
                   r.approach && statusOf(r),
-                  r.handlers.length > 0 && (r.handlers.includes(actor.memberId) ? "בטיפולך" : `בטיפול ${handlerNames(week.team, r.approach)}`),
+                  r.handlers.length > 0 && (r.handlers.includes(actor.memberId) ? "בטיפולך" : `בטיפול ${handlerNames(week, r.approach)}`),
                   r.closed > 0 && (r.closed === 1 ? "שיעור אחד" : `${r.closed} שיעורים`),
                 ]
                   .filter(Boolean)

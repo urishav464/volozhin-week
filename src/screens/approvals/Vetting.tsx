@@ -292,7 +292,7 @@ function PendingItem({
   // «ביטול» closes the reason: «דחייה» takes the focus back
   const toggleRef = useRef<HTMLButtonElement>(null);
   const a = week.approaches.find((x) => x.speaker_id === s.id);
-  const handler = handlerNames(week.team, a);
+  const handler = handlerNames(week, a);
   const facts = [
     s.affiliation,
     s.gender ? GENDER_LABEL[s.gender] : "מגדר לא ידוע",

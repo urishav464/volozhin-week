@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addApproach, addLesson, addSpeaker, closeWith, emptyWeek } from "../testing/week";
-import { answersFor, answersForPitch, handlerNames, handlersOf, isHandler, lessonHandler, lessonHandlers } from "./handler";
+import { answersFor, answersForPitch, handlerNames, handlersOf, handlersNote, isHandler, joinNames, lessonHandler, lessonHandlers } from "./handler";
 
 const by = (owner_member_id: number | null, second_member_id: number | null = null) => ({ owner_member_id, second_member_id });
 
@@ -67,11 +67,31 @@ describe("answersFor", () => {
 describe("v29: two handlers", () => {
   it("either is a handler; both are named, the first one first; an approach nobody holds is no one's", () => {
     const team = [{ id: 2, display_name: "חניך/ה א׳", gender: null, role: "content" as const }];
-    expect([2, 3, 4, null].map((m) => isHandler(by(2, 3), m))).toEqual([true, true, false, false]);
-    expect(isHandler(by(null), null)).toBe(false);
-    expect(isHandler(undefined, 2)).toBe(false);
-    expect([handlersOf(by(3, 2)), handlersOf(by(2)), handlersOf(null)]).toEqual([[3, 2], [2], []]);
-    expect([handlerNames(team, by(2, 9)), handlerNames(team, by(2)), handlerNames(team, by(null))]).toEqual(["חניך/ה א׳ וחבר/ת צוות", "חניך/ה א׳", null]);
+    const w = { ...emptyWeek(), team };
+    expect([2, 3, 4, null].map((m) => isHandler(w.edition, by(2, 3), m))).toEqual([true, true, false, false]);
+    expect(isHandler(w.edition, by(null), null)).toBe(false);
+    expect(isHandler(w.edition, undefined, 2)).toBe(false);
+    expect([handlersOf(w, by(3, 2)), handlersOf(w, by(2)), handlersOf(w, null)]).toEqual([[3, 2], [2], []]);
+    expect([handlerNames(w, by(2, 9)), handlerNames(w, by(2)), handlerNames(w, by(null))]).toEqual(["חניך/ה א׳ וחבר/ת צוות", "חניך/ה א׳", null]);
+  });
+
+  it("the first's whole group handles with them, once each — never the second's group, nor one who left the team", () => {
+    const person = (id: number, display_name: string) => ({ id, display_name, gender: null, role: "content" as const });
+    const w = { ...emptyWeek(), team: [person(2, "א"), person(3, "ב"), person(4, "ג"), person(5, "ד")] };
+    w.edition.settings.content_groups = [
+      { name: "קבוצה א", topics: [], members: [2, 3, 4, 99], slots: [] },
+      { name: "קבוצה ב", topics: [], members: [5, 6], slots: [] },
+    ];
+    expect([2, 3, 4, 5, 6].map((m) => isHandler(w.edition, by(3), m))).toEqual([true, true, true, false, false]);
+    expect([2, 3, 4, 5, 6].map((m) => isHandler(w.edition, by(3, 5), m))).toEqual([true, true, true, true, false]);
+    expect(isHandler(w.edition, by(null), 2)).toBe(false);
+    expect([handlersOf(w, by(3)), handlersOf(w, by(3, 5)), handlersOf(w, by(3, 2)), handlersOf(w, by(null))]).toEqual([[3, 2, 4], [3, 2, 4, 5], [3, 2, 4], []]);
+    expect(handlerNames(w, by(3))).toBe("ב, א וג");
+    // a handler's own row: who took the speaker, and whoever is not of the group — never the group again
+    expect([handlersNote(w, by(3), 3), handlersNote(w, by(3), 2), handlersNote(w, by(3, 5), 3), handlersNote(w, by(3, 5), 2), handlersNote(w, by(3, 5), 5)]).toEqual([
+      null, "מטפל/ת ראשי/ת: ב", "יחד עם ד", "מטפל/ת ראשי/ת: ב · יחד עם ד", "יחד עם ב, א וג",
+    ]);
+    expect(["", "א", "א וב", "א, ב וג"]).toEqual([[], ["א"], ["א", "ב"], ["א", "ב", "ג"]].map(joinNames));
   });
 
   it("the second answers for the lead speaker's closed lesson", () => {

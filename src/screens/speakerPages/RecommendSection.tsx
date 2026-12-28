@@ -39,7 +39,7 @@ export function RecommendSection({ port, week, speaker, actor, busy, act }: { po
   const r = recommendationOf(week, speaker.id);
   const may = mayRecommend(actor, week.edition) && !speaker.retired;
   if (!may && !r) return null;
-  const handlerName = handlerNames(week.team, week.approaches.find((a) => a.speaker_id === speaker.id));
+  const handlerName = handlerNames(week, week.approaches.find((a) => a.speaker_id === speaker.id));
   return (
     <PageSection id="recommend" title="המלצה" aside={r ? (handlerName ? `נלקח/ה: בטיפול ${handlerName}` : "עוד לא נלקח/ה") : undefined}>
       {may ? (

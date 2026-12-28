@@ -21,7 +21,7 @@ export function maySeeSomeContacts(actor: Actor, week: Week): boolean {
   const e = week.edition;
   if (e.kind !== "real" || e.status === "archived" || isLogisticsRole(actor.role)) return false;
   return (
-    week.approaches.some((a) => isHandler(a, actor.memberId)) ||
+    week.approaches.some((a) => isHandler(e, a, actor.memberId)) ||
     week.lessons.some((l) => l.state === "closed" && inSlotGroup(week, l, actor.memberId)) // v28
   );
 }

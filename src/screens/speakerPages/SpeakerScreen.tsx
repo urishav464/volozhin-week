@@ -125,7 +125,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
     rescue(() => (on ? header.current?.querySelector<HTMLElement>("form select, form input") : editButton.current));
   };
 
-  const handler = isHandler(a, actor.memberId); // v29: either of the two
+  const handler = isHandler(edition, a, actor.memberId); // v29: the first, their content group, or the second
   const mayChoose = actor.canEdit && a?.owner_member_id != null && (actor.isAdmin || a.owner_member_id === actor.memberId); // who handles them: the first handler's
   const mayManage = actor.canEdit && !!a && (actor.isAdmin || handler);
   const mayClaim = actor.canEdit && !s.retired && (!a || a.owner_member_id == null);
@@ -203,7 +203,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
 
       <PageSection id="call" title="הפנייה">
         <div className="space-y-3">
-          <ApproachView s={s} a={a} actor={actor} handler={handler} nameOf={nameOf} />
+          <ApproachView week={week} s={s} a={a} actor={actor} handler={handler} nameOf={nameOf} />
           {lastNote && (
             <p className="break-words text-sm">
               <span className="text-ink-soft">
@@ -274,7 +274,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
           {a && (
             <SecondHandler
               key={`${a.id}:${a.owner_member_id}:${a.second_member_id ?? ""}:second`}
-              team={week.team}
+              week={week}
               a={a}
               actor={actor}
               mayChoose={mayChoose}

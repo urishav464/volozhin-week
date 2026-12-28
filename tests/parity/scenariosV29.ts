@@ -138,4 +138,44 @@ export const V29: Record<string, Step[]> = {
     { as: "C", readContacts: "אלפא", is: SEEN },
     { as: "A", pay: [2, 510], amount: 100, is: "ok" },
   ],
+
+  "v29 the handler's whole group handles the speaker, before any lesson and in any slot — only the handler chooses who": [
+    { contentGroups: [{ name: "קבוצה א", members: ["A", "C"], slots: [[2, 510]] }, { name: "קבוצה ב", members: ["B"], slots: [[3, 510]] }], is: "ok" },
+    { as: "C", readContacts: "אלפא", is: "hidden" }, // nobody's yet
+    { as: "A", claim: "אלפא", is: "ok" },
+    { as: "C", readContacts: "אלפא", is: SEEN },
+    { as: "B", readContacts: "אלפא", is: "hidden" },
+    { as: "C", claim: "אלפא", is: "ok" }, // already theirs: nothing changes
+    { as: "B", claim: "אלפא", is: "approach_owned" },
+    { as: "C", setStatus: "אלפא", status: "positive", is: "ok" },
+    { as: "B", setStatus: "אלפא", status: "approached", is: "not_handler" },
+    { as: "C", updateSpeaker: "אלפא", patch: { public_bio: "תיאור לדוגמה" }, is: "ok" },
+    { as: "C", publicOk: "אלפא", ok: true, is: "ok" },
+    { as: "C", handOver: "אלפא", to: "C", is: "not_handler" },
+    { as: "C", second: "אלפא", to: "B", is: "not_handler" },
+    { as: "C", propose: "אלפא", cell: [3, 510, 600], is: "ok" }, // another group's slot
+    { as: "B", close: "אלפא", at: [3, 510], is: "forbidden" },
+    { as: "C", close: "אלפא", at: [3, 510], is: "ok" },
+    { as: "C", pay: [3, 510], amount: 100, is: "ok" },
+    { as: "A", pay: [3, 510], amount: 150, is: "ok" },
+  ],
+
+  "v29 the group follows the handler: a hand-over moves it, a second from outside brings only themselves, the pool none": [
+    { contentGroups: [{ name: "קבוצה א", members: ["A", "C"], slots: [[2, 510]] }], is: "ok" },
+    { as: "B", claim: "אלפא", is: "ok" },
+    { as: "B", second: "אלפא", to: "A", is: "ok" },
+    { as: "A", readContacts: "אלפא", is: SEEN },
+    { as: "C", readContacts: "אלפא", is: "hidden" }, // the second's groupmate
+    { as: "admin", handOver: "אלפא", to: "A", is: "ok" },
+    { as: "C", readContacts: "אלפא", is: SEEN },
+    { as: "B", readContacts: "אלפא", is: "hidden" },
+    { contentGroups: [{ name: "קבוצה א", members: ["A", "B"], slots: [] }], is: "ok" }, // the owner moved C out, B in
+    { as: "C", readContacts: "אלפא", is: "hidden" },
+    { as: "B", readContacts: "אלפא", is: SEEN },
+    { sandbox: true },
+    { as: "B", readContacts: "אלפא", is: "hidden" },
+    { as: "B", setStatus: "אלפא", status: "approached", is: "ok" },
+    { as: "admin", handOver: "אלפא", to: null, is: "ok" },
+    { as: "B", setStatus: "אלפא", status: "positive", is: "not_handler" },
+  ],
 };

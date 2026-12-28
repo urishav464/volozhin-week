@@ -32,7 +32,7 @@ const global: GuestActor = { memberId: 9, isAdmin: true, global: true, canEdit: 
 const handler: GuestActor = { memberId: 2, isAdmin: false, global: false, canEdit: true };
 const other: GuestActor = { memberId: 3, isAdmin: false, global: false, canEdit: true };
 const logistics: GuestActor = { memberId: 5, isAdmin: false, global: false, canEdit: false };
-const live = { kind: "real", status: "planning" } as const;
+const live = { kind: "real", status: "planning", settings: {} } as const;
 
 describe("the guests' site from the team's side (the reset, phase 5)", () => {
   it("«approved» is publicSchedule's own rule: the same speakers, in the same order — on every demo", async () => {
@@ -117,16 +117,16 @@ describe("the guests' site from the team's side (the reset, phase 5)", () => {
     expect(mayMarkPublic(admin, live, nobody)).toBe(true);
     expect(mayMarkPublic(logistics, live, mine)).toBe(false);
     // a practice or demo week, an archived edition: only a global admin marks (app.may_edit_speaker) — anyone may take a mark back
-    for (const e of [{ kind: "practice", status: "planning" }, { kind: "demo", status: "active" }, { kind: "real", status: "archived" }] as const) {
+    for (const e of [{ kind: "practice", status: "planning", settings: {} }, { kind: "demo", status: "active", settings: {} }, { kind: "real", status: "archived", settings: {} }] as const) {
       expect(mayMarkPublic(handler, e, mine)).toBe(false);
       expect(mayMarkPublic(admin, e, mine)).toBe(false);
       expect(mayMarkPublic(global, e, mine)).toBe(true);
     }
-    expect(mayUnmarkPublic(handler, mine)).toBe(true);
-    expect(mayUnmarkPublic(other, mine)).toBe(false);
-    expect(mayUnmarkPublic(admin, nobody)).toBe(true);
-    expect(mayUnmarkPublic(logistics, mine)).toBe(false);
-    expect(mayUnmarkPublic({ ...handler, canEdit: false }, mine)).toBe(false);
+    expect(mayUnmarkPublic(handler, live, mine)).toBe(true);
+    expect(mayUnmarkPublic(other, live, mine)).toBe(false);
+    expect(mayUnmarkPublic(admin, live, nobody)).toBe(true);
+    expect(mayUnmarkPublic(logistics, live, mine)).toBe(false);
+    expect(mayUnmarkPublic({ ...handler, canEdit: false }, live, mine)).toBe(false);
     expect(publicOkOffered({ status: "positive" })).toBe(true);
     expect(publicOkOffered({ status: "approached", public_ok: false })).toBe(false);
     expect(publicOkOffered({ status: "declined", public_ok: true })).toBe(true);
@@ -143,7 +143,7 @@ describe("the guests' site from the team's side (the reset, phase 5)", () => {
     expect(mayChangePublicOk(logistics, live, marked)).toBe(false);
     expect(mayChangePublicOk(handler, live, asked)).toBe(false); // not offered before the speaker agreed
     // a practice week: nobody but a global admin marks — a mark already there is taken back as anywhere (set_public_ok's `false`)
-    const practice = { kind: "practice", status: "planning" } as const;
+    const practice = { kind: "practice", status: "planning", settings: {} } as const;
     expect(mayChangePublicOk(handler, practice, agreed)).toBe(false);
     expect(mayChangePublicOk(global, practice, agreed)).toBe(true);
     expect(mayChangePublicOk(handler, practice, marked)).toBe(true);

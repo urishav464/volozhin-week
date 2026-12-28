@@ -38,10 +38,10 @@ const owner: GuestActor = { memberId: 2, isAdmin: false, global: false, canEdit:
 const editionAdmin: GuestActor = { memberId: 1, isAdmin: true, global: false, canEdit: true };
 const otherTrainee: GuestActor = { memberId: 4, isAdmin: false, global: false, canEdit: true };
 const logistics: GuestActor = { memberId: 5, isAdmin: false, global: false, canEdit: false };
-const real: Pick<Edition, "kind" | "status"> = { kind: "real", status: "active" };
-const practice: Pick<Edition, "kind" | "status"> = { kind: "practice", status: "active" };
+const real: Pick<Edition, "kind" | "status" | "settings"> = { kind: "real", status: "active", settings: {} };
+const practice: Pick<Edition, "kind" | "status" | "settings"> = { kind: "practice", status: "active", settings: {} };
 
-const html = (actor: GuestActor, edition: Pick<Edition, "kind" | "status">, a: Approach) =>
+const html = (actor: GuestActor, edition: Pick<Edition, "kind" | "status" | "settings">, a: Approach) =>
   renderToStaticMarkup(createElement(PublicOkSwitch, { speaker: { gender: "m" }, approach: a, actor, edition, busy: false, onSet: async () => undefined }));
 const box = (out: string) => /<input[^>]*data-public-ok="31"[^>]*>/.exec(out)?.[0] ?? null;
 

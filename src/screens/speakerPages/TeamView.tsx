@@ -6,7 +6,7 @@
 // `#team-none` — routes.ts teamAnchor): «תמונת מצב» and «המרצים שלי» link to one, and the page opens there.
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router";
-import { handlersOf } from "../../domain/handler";
+import { handlersNote } from "../../domain/handler";
 import { MINE_GROUPS, type MineRow } from "../../domain/mine";
 import { byGender, displayName } from "../../domain/names";
 import { speakerPath, teamAnchor } from "../../domain/routes";
@@ -33,7 +33,7 @@ export function TeamView({ week, board }: { week: Week; board: TeamBoard }) {
   const rows = (list: MineRow[], owner: number | null = null) => (
     <ul className="divide-y divide-sage/60">
       {list.map((r) => (
-        <TeamItem key={`${r.approach.id}:${r.lesson?.id ?? ""}`} row={r} owner={owner} names={names} />
+        <TeamItem key={`${r.approach.id}:${r.lesson?.id ?? ""}`} week={week} row={r} owner={owner} names={names} />
       ))}
     </ul>
   );
@@ -74,7 +74,7 @@ export function TeamView({ week, board }: { week: Week; board: TeamBoard }) {
 }
 
 /** One compact row: the name (it opens the speaker's page), where they stand, and a closed lesson's time. */
-function TeamItem({ row, owner, names }: { row: MineRow; owner: number | null; names: Map<number, string | null> }) {
+function TeamItem({ week, row, owner, names }: { week: Week; row: MineRow; owner: number | null; names: Map<number, string | null> }) {
   const { speaker: s, approach: a, group, lesson } = row;
   // the group's word, but one person's where the group's is plural
   const stage =
@@ -87,8 +87,7 @@ function TeamItem({ row, owner, names }: { row: MineRow; owner: number | null; n
         : LABEL.get(group);
   const tone = group === "agreed" ? (s.vetted === "rejected" ? "bad" : "warn") : group === "closed" ? "ok" : "plain";
   const offeredTo = a.offered_to != null ? (names.get(a.offered_to) ?? "חבר/ת צוות") : null;
-  // v29: in one of the two handlers' blocks, the other is named
-  const other = owner != null ? handlersOf(a).find((m) => m !== owner) : undefined;
+  const others = owner != null ? handlersNote(week, a, owner) : null; // v29
   return (
     <li data-speaker-id={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5">
       <Link to={speakerPath(s.id)} className="inline-flex min-h-11 items-center gap-1.5 text-start font-bold text-navy underline decoration-navy/30 underline-offset-4 hover:decoration-navy">
@@ -103,7 +102,7 @@ function TeamItem({ row, owner, names }: { row: MineRow; owner: number | null; n
           </bdi>
         </span>
       )}
-      {other != null && <span className="text-sm text-ink-soft">יחד עם {names.get(other) ?? "חבר/ת צוות"}</span>}
+      {others && <span className="text-sm text-ink-soft">{others}</span>}
       {offeredTo && <span className="text-sm text-ink-soft">הוצע להעביר ל{offeredTo}</span>}
     </li>
   );

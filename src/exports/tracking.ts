@@ -95,7 +95,7 @@ export function trackingRows(week: Week): TrackingRow[] {
       if (l.state !== "closed") {
         const live = week.pitches.filter((p) => p.lesson_id === l.id && LIVE_PITCH.has(p.state)).sort((a, b) => a.id - b.id);
         const names = live.map((p) => speakers.get(approachById.get(p.approach_id)?.speaker_id ?? -1)).filter((s) => !!s).map((s) => displayName(s!));
-        const handlers = [...new Set(live.flatMap((p) => [...handlersOf(approachById.get(p.approach_id)), p.proposed_by]).filter((m): m is number => m != null))];
+        const handlers = [...new Set(live.flatMap((p) => [...handlersOf(week, approachById.get(p.approach_id)), p.proposed_by]).filter((m): m is number => m != null))];
         return {
           ...base,
           speakerId: null,

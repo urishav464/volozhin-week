@@ -10,7 +10,7 @@
 import { type ReactNode, useId, useMemo } from "react";
 import { Link } from "react-router";
 import type { Me } from "../../data/types";
-import { handlersOf } from "../../domain/handler";
+import { handlersNote } from "../../domain/handler";
 import { teamBoard } from "../../domain/mine";
 import { offeredTo } from "../../domain/myDay";
 import { displayName } from "../../domain/names";
@@ -59,10 +59,7 @@ function Body({ week, memberId }: { week: Week; memberId: number }) {
   const recs = useMemo(() => recommendedFor(week, memberId), [week, memberId]);
   const recommends = <Recommends rows={recs} me={memberId} />;
   const slots = <GroupSlots week={week} memberId={memberId} />;
-  const partnerOf: PartnerOf = (a) => {
-    const id = handlersOf(a).find((m) => m !== memberId);
-    return id == null ? null : (model.memberName.get(id) ?? "חבר/ת צוות");
-  };
+  const partnerOf: PartnerOf = (a) => handlersNote(week, a, memberId);
   const coverage = useMemo(() => weekCoverage(dayCoverage(model)), [model]);
   const offers = <OffersLine model={model} offers={offeredTo(week, memberId)} />;
   const title = (
@@ -213,7 +210,7 @@ function Row({ row: r, kind, partner, reason, now }: { row: PipeRow; kind: Kind;
   // what the row waits for (a waiting row's), what its own state adds to the step (the reader's verdict, when it is
   // printed), and a transport logistics have not arranged yet; v26: «לחזור ב-» when one is set
   const follow = r.followUp && now ? followUpText(r.approach, now) : null;
-  const notes = [partner && `יחד עם ${partner}`, reason ? r.reason : null, r.detail, r.transportWait ? TRANSPORT_WAIT : null, follow].filter(Boolean);
+  const notes = [partner, reason ? r.reason : null, r.detail, r.transportWait ? TRANSPORT_WAIT : null, follow].filter(Boolean);
   return (
     <li
       data-pipe-row={s.id}

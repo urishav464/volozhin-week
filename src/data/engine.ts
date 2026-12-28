@@ -289,7 +289,7 @@ export class Engine {
 
       // The approach first: a refusal here must not leave a draft behind.
       let approach = this.week.approaches.find((a) => a.speaker_id === speakerId);
-      if (approach && approach.owner_member_id != null && !isHandler(approach, this.actor.memberId) && mode === "self") {
+      if (approach && approach.owner_member_id != null && !isHandler(this.week.edition, approach, this.actor.memberId) && mode === "self") {
         fail("approach_owned");
       }
 
@@ -690,7 +690,7 @@ export class Engine {
         Object.assign(a, { owner_member_id: this.actor.memberId, second_member_id: null, offered_to: null, version: a.version + 1 });
         this.logApproach(a, "update", null);
         this.touch(speakerId); // v26 (a new approach starts touched)
-      } else if (!isHandler(a, this.actor.memberId)) fail("approach_owned");
+      } else if (!isHandler(this.week.edition, a, this.actor.memberId)) fail("approach_owned");
       return a.id;
     });
   }
@@ -704,7 +704,7 @@ export class Engine {
     this.tx(() => {
       const a = this.week.approaches.find((x) => x.id === approachId) ?? fail("stale");
       this.requireEditor();
-      if (!this.isAdmin() && !isHandler(a, this.actor.memberId)) fail("not_handler");
+      if (!this.isAdmin() && !isHandler(this.week.edition, a, this.actor.memberId)) fail("not_handler");
       if (a.version !== version) fail("stale");
       if (!STATUSES.includes(status)) fail("bad_value");
       const n = cleanLine(note, LIMITS.note);
@@ -735,7 +735,7 @@ export class Engine {
     this.tx(() => {
       const a = this.week.approaches.find((x) => x.id === approachId) ?? fail("stale");
       this.requireEditor();
-      if (!this.isAdmin() && !isHandler(a, this.actor.memberId)) fail("not_handler");
+      if (!this.isAdmin() && !isHandler(this.week.edition, a, this.actor.memberId)) fail("not_handler");
       if (ok === true && !this.mayEditSpeaker(a.speaker_id)) fail("not_handler");
       if (a.version !== version) fail("stale");
       if (typeof ok !== "boolean") fail("bad_value");
@@ -2536,7 +2536,7 @@ export class Engine {
           const l = x.speaker_id === speakerId && x.role === "lead" ? w.lessons.find((y) => y.id === x.lesson_id) : undefined;
           return l?.state === "closed" && inSlotGroup(w, l, this.actor.memberId);
         });
-      if (!w.approaches.some((a) => a.speaker_id === speakerId && isHandler(a, this.actor.memberId)) && !leads()) continue;
+      if (!w.approaches.some((a) => a.speaker_id === speakerId && isHandler(e, a, this.actor.memberId)) && !leads()) continue;
       if (found == null || e.id > found) found = e.id;
     }
     return found;
@@ -2551,7 +2551,7 @@ export class Engine {
     if (this.actor.global) return true;
     const e = this.week.edition;
     if (e.kind !== "real" || e.status === "archived") return false;
-    return this.isAdmin() || this.week.approaches.some((a) => a.speaker_id === speakerId && isHandler(a, this.actor.memberId));
+    return this.isAdmin() || this.week.approaches.some((a) => a.speaker_id === speakerId && isHandler(this.week.edition, a, this.actor.memberId));
   }
 
   /** app.has_live_closed: a closed lesson in a real edition that is not archived (a sandbox never pins a speaker). */

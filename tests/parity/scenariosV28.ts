@@ -44,7 +44,7 @@ export const V28: Record<string, Step[]> = {
     { as: "C", move: [2, 510], to: [2, 870, 960], is: "ok" }, // still the group's slot
     { as: "B", reopen: [2, 870], is: "forbidden" },
     { as: "C", reopen: [2, 870], is: "ok" },
-    { as: "C", readContacts: "אלפא", is: "hidden" }, // open again: the contacts are the handler's
+    { as: "C", readContacts: "אלפא", is: "seen|p=-|e=-|s=נתון אחר לדוגמה|n=-" }, // open again: C is the handler's groupmate (v29)
     { as: "A", readContacts: "אלפא", is: "seen|p=-|e=-|s=נתון אחר לדוגמה|n=-" },
   ],
 
@@ -71,7 +71,7 @@ export const V28: Record<string, Step[]> = {
     { as: "B", propose: "בטא", at: [2, 510], is: "ok" },
     { as: "A", setStatus: "אלפא", status: "positive", is: "ok" },
     { as: "B", setStatus: "בטא", status: "positive", is: "ok" },
-    { as: "C", readContacts: "אלפא", is: "hidden" }, // before closing: the handler's alone
+    { as: "C", readContacts: "אלפא", is: SEEN }, // before closing too: the handler's groupmate (v29)
     { as: "C", close: "בטא", at: [2, 510], is: "forbidden" },
     { as: "C", setPitch: "בטא", at: [2, 510], state: "declined", is: "forbidden" },
     { as: "C", unpropose: "בטא", at: [2, 510], is: "forbidden" },
@@ -83,12 +83,11 @@ export const V28: Record<string, Step[]> = {
     { as: "C", readContacts: "אלפא", is: SEEN },
   ],
 
-  "v28 a groupmate's pitch outside the group's slots, and one that nobody handles, are not the member's": [
+  "v28 a groupmate's pitch outside the group's slots is the member's (v29); one that nobody handles is not": [
     GROUPS,
     { as: "A", propose: "אלפא", cell: [3, 510, 600], is: "ok" }, // group B's slot
-    { as: "C", unpropose: "אלפא", at: [3, 510], is: "forbidden" },
     { as: "B", unpropose: "אלפא", at: [3, 510], is: "forbidden" }, // B's slot, but not B's group's speaker
-    { as: "A", unpropose: "אלפא", at: [3, 510], is: "ok" },
+    { as: "C", unpropose: "אלפא", at: [3, 510], is: "ok" },
     { as: "A", propose: "אלפא", cell: [2, 510, 600], is: "ok" },
     { as: "admin", handOver: "אלפא", to: null, is: "ok" },
     { as: "C", unpropose: "אלפא", at: [2, 510], is: "forbidden" },

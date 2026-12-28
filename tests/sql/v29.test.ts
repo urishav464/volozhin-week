@@ -182,4 +182,53 @@ describe("v29 — a second handler", () => {
       expect((await q("owner", "select app.member_has_history($1) as v", [member[N]])).rows[0].v).toBe(false);
     });
   });
+
+  it("the handler's content group: every active content member of it sees the contacts — no other group, no other edition's", async () => {
+    const group = (members: unknown, name: unknown = "קבוצה א") => ({ name, topics: [], members, slots: [] });
+    const set = (q: Q, v: unknown, e = ed) => q("owner", "update public.editions set settings = settings || jsonb_build_object('content_groups', $2::jsonb) where id = $1", [e, JSON.stringify(v)]);
+    const nobody = { [ADMIN]: true, [ED_ADMIN]: false, [H]: true, [H2]: false, [N]: false, [OFF]: false, [L]: false, [S]: false, [O_C]: false, anon: "42501" };
+    const ids = (...who: string[]) => who.map((w) => member[w]);
+    expect(await all((who) => inTx(async (q) => {
+      await set(q, [group(ids(H, N, OFF, L, S, O_C)), group(ids(H2), "קבוצה ב")]);
+      return seen(q, who);
+    }))).toEqual({ ...nobody, [N]: true });
+    // the second's groupmates are not handlers; the handler's are
+    expect(await all((who) => inTx(async (q) => {
+      await withSecond(q);
+      await set(q, [group(ids(H2, N))]);
+      return seen(q, who);
+    }))).toEqual({ ...nobody, [H2]: true });
+    // another edition's groups open nothing here
+    expect(await inTx(async (q) => {
+      await set(q, [group(ids(H, N))], other);
+      return seen(q, N);
+    })).toBe(false);
+    // practice, archived
+    for (const change of ["kind = 'practice'", "status = 'archived'"]) {
+      expect(await inTx(async (q) => {
+        await set(q, [group(ids(H, N))]);
+        await q("owner", `update public.editions set ${change} where id = $1`, [ed]);
+        return seen(q, N);
+      }), change).toBe(false);
+    }
+    // a wrong shape is nobody's group, and never an error
+    const [h, n] = [member[H], member[N]];
+    for (const v of [null, "x", 7, {}, [null], [[]], [{}], [group(null)], [group("x")], [group([String(h), String(n)])], [group([[h, n]])], [group([h, n + 0.4])], [group([h, n], "  ")], [group([h, n], 5)], [group([h]), group([n])]]) {
+      expect(await inTx(async (q) => {
+        await set(q, v);
+        return [await seen(q, N), await seen(q, H)];
+      }), JSON.stringify(v)).toEqual([false, true]);
+    }
+  });
+
+  it("a groupmate records the call and edits the speaker, and chooses nobody; the groupmate alone is not history", async () => {
+    await inTx(async (q) => {
+      await q("owner", "update public.editions set settings = settings || jsonb_build_object('content_groups', $2::jsonb) where id = $1", [ed, JSON.stringify([{ name: "קבוצה א", members: [member[H], member[N]] }])]);
+      expect(await second(q, N, member[H2])).toBe("not_handler");
+      expect(await code(q(N, "select public.hand_over($1, $2)", [approach, member[N]]))).toBe("not_handler");
+      expect(await code(q(H2, "select public.set_approach_status($1, $2, 'positive')", [approach, version]))).toBe("not_handler");
+      expect(await code(q(N, "select public.set_approach_status($1, $2, 'positive')", [approach, version]))).toBe("ok");
+    });
+    expect(await val("select app.member_has_history($1)", [member[N]])).toBe(false);
+  });
 });

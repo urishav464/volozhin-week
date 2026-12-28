@@ -329,34 +329,35 @@ test.describe("demo build — the instructor", () => {
     await expect(block(page, "חניך/ה א׳")).not.toContainText("מרצה 13");
   });
 
-  test("v29 a second handler: added on the speaker's page, in both blocks of «כל הצוות» and on the trainee's home by both names, and taken out", async ({ page }) => {
+  test("v29 the group handles together, and one from outside it: added on the speaker's page, in every handler's block of «כל הצוות» and on the trainee's home, and taken out", async ({ page }) => {
     await page.goto(`${demoUrl()}/?as=trainee`);
     const mine = page.locator("[data-pipe-row]").first();
     await mine.locator("[data-row-name]").click();
     await expect(page).toHaveURL(/\/speakers\/\d+/);
     const id = /\/speakers\/(\d+)/.exec(page.url())![1];
-    await expect(call(page).locator("[data-handlers]")).toContainText("בטיפולך");
-    await call(page).getByRole("button", { name: /^הוספת מטפל\/ת שני\/ה/ }).click();
+    await expect(call(page).locator("[data-handlers]")).toContainText("בטיפולך יחד עם חניך/ה ב׳"); // the group, with nothing pressed
+    await call(page).getByRole("button", { name: /^הוספת מטפל\/ת מחוץ לקבוצה/ }).click();
     const form = call(page).getByRole("group", { name: "מטפל/ת שני/ה" });
     await expect(form.locator("option", { hasText: "לוגיסטיקה" })).toHaveCount(0);
-    await form.getByLabel("מי מטפל/ת יחד").selectOption({ label: "חניך/ה ב׳" });
+    await expect(form.locator("option", { hasText: "חניך/ה ב׳" })).toHaveCount(0); // already handles
+    await form.getByLabel("מי מטפל/ת יחד").selectOption({ label: "חניך/ה ג׳" });
     await form.getByRole("button", { name: "שמירה" }).click();
-    await expect(toast(page, "חניך/ה ב׳ מטפל/ת יחד איתך")).toBeVisible();
-    await expect(call(page).locator("[data-handlers]")).toContainText("בטיפולך יחד עם חניך/ה ב׳");
+    await expect(toast(page, "חניך/ה ג׳ מטפל/ת יחד איתך")).toBeVisible();
+    await expect(call(page).locator("[data-handlers]")).toContainText("בטיפולך יחד עם חניך/ה ב׳ וחניך/ה ג׳");
     await noSidewaysScroll(page);
 
     await nav(page).getByRole("link", { name: "המרצים שלי", exact: true }).click();
-    await expect(page.locator(`[data-pipe-row="${id}"]`).first()).toContainText("יחד עם חניך/ה ב׳");
+    await expect(page.locator(`[data-pipe-row="${id}"]`).first()).toContainText("יחד עם חניך/ה ג׳");
     await noSidewaysScroll(page);
     await teamView(page);
-    await expect(block(page, "חניך/ה ב׳").locator(`li[data-speaker-id="${id}"]`).first()).toContainText("יחד עם");
+    await expect(block(page, "חניך/ה ג׳").locator(`li[data-speaker-id="${id}"]`).first()).toContainText("יחד עם");
     await noSidewaysScroll(page);
 
-    await block(page, "חניך/ה ב׳").locator(`li[data-speaker-id="${id}"]`).first().getByRole("link").click();
+    await block(page, "חניך/ה ג׳").locator(`li[data-speaker-id="${id}"]`).first().getByRole("link").click();
     await call(page).getByRole("button", { name: /^שינוי מטפל\/ת שני\/ה/ }).click();
     await call(page).getByRole("group", { name: "מטפל/ת שני/ה" }).getByRole("button", { name: "הסרה" }).click();
     await expect(toast(page, "אין יותר מטפל/ת שני/ה")).toBeVisible();
-    await expect(call(page).locator("[data-handlers]")).not.toContainText("יחד עם");
+    await expect(call(page).locator("[data-handlers]")).not.toContainText("חניך/ה ג׳");
   });
 
   test("who agreed waits for the vetting: her chip, approved there — the badge counts down — and her lesson closes on its page", async ({ page }) => {

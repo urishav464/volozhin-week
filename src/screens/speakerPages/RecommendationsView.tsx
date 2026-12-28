@@ -152,7 +152,7 @@ function RecRowView({ r, week, port, may, busy, act, table }: {
       </Link>
     </span>
   );
-  const taken = r.taken ? <Chip tone="ok">{`בטיפול ${handlerNames(week.team, r.approach) ?? ""}`.trim()}</Chip> : <span className="text-ink-soft">עוד לא</span>;
+  const taken = r.taken ? <Chip tone="ok">{`בטיפול ${handlerNames(week, r.approach) ?? ""}`.trim()}</Chip> : <span className="text-ink-soft">עוד לא</span>;
   const prioritySel = may ? (
     <select aria-label={`עדיפות: ${displayName(s)}`} value={priority} onChange={(e) => setPriority(e.target.value as RecommendationPriority)} className={INPUT}>
       {PRIORITIES.map((p) => (

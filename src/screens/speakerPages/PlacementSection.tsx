@@ -41,7 +41,7 @@ export function PlacementSection({
   const root = useRef<HTMLDivElement>(null);
   const days = placementFor(model, s.id);
   const mode = proposeMode(model, s.id, actor.memberId);
-  const handlerName = handlerNames(week.team, model.approachBySpeaker.get(s.id));
+  const handlerName = handlerNames(week, model.approachBySpeaker.get(s.id));
   const mayPropose = actor.canEdit && !s.retired;
   const label = mode === "offer" ? `להציע ל-${handlerName}` : "להציע כאן";
   const canOn = (d: (typeof days)[number]) => d.options.filter((o) => o.fit === "can").length;

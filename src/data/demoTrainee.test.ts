@@ -58,12 +58,13 @@ describe("the trainee's demo", () => {
     const names = (list: { speaker: { name: string } }[]) => list.map((r) => r.speaker.name);
     // v26: «לחזור ב-» today and yesterday — at the top of the queue, out of their own steps (to call, to try again)
     expect(Object.fromEntries(home.due.map((d) => [d.key, names(d.rows)]))).toEqual({ today: ["מרצה 45"], late: ["מרצה 37"] });
-    expect(home.rows.filter((r) => r.stale != null).map((r) => [r.speaker.name, r.stale])).toEqual([["מרצה 49", 10]]);
+    expect(home.rows.filter((r) => r.stale != null).map((r) => [r.speaker.name, r.stale])).toEqual([["מרצה 30", 12], ["מרצה 49", 10]]);
     expect(Object.fromEntries(home.queue.map((q) => [q.step, names(q.rows)]))).toEqual({
+      call: ["מרצה 30"], // v29: a groupmate's («חניך/ה ב׳») — the whole group handles them
       availability: ["מרצה 13"], // we talked, and nobody wrote a word of availability
       schedule: ["מרצה 49"],
       pay_refused: ["מרצה 25"],
-      pay_ask: ["מרצה 05"],
+      pay_ask: ["מרצה 02", "מרצה 05"],
       send: ["מרצה 21"],
       escort: ["מרצה 29"],
     });
