@@ -205,7 +205,7 @@ function Body({ port, me, week, s, reload, notify, clear }: { port: DataPort; me
         <div className="space-y-3">
           <ApproachView week={week} s={s} a={a} actor={actor} handler={handler} nameOf={nameOf} />
           {lastNote && (
-            <p className="break-words text-sm">
+            <p className="whitespace-pre-line break-words text-sm">
               <span className="text-ink-soft">
                 הערה אחרונה{lastNote.actor != null && ` (${nameOf(lastNote.actor)}, ${when(lastNote.at, DAY_ONLY)})`}:
               </span>{" "}

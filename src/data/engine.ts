@@ -707,7 +707,7 @@ export class Engine {
       if (!this.isAdmin() && !isHandler(this.week.edition, a, this.actor.memberId)) fail("not_handler");
       if (a.version !== version) fail("stale");
       if (!STATUSES.includes(status)) fail("bad_value");
-      const n = cleanLine(note, LIMITS.note);
+      const n = cleanBlock(note, LIMITS.call_note);
       const before = a.follow_up_on ?? null;
       const fu = followUp === undefined ? before : cleanFollowUp(followUp);
       const s = this.speakerOf(a);
@@ -903,7 +903,7 @@ export class Engine {
 
   /**
    * public.set_payment: the handler (or an admin) asks for an amount — v25 the payment alone (the transport is
-   * setTransportRequest's): 'pending' with an amount, 'none' without.
+   * setTransportRequest's): 'pending' with an amount, 'none' without — v30: «no payment» is saved too (pay_none).
    */
   setPayment(lessonId: number, version: number, amount: number | null): void {
     this.tx(() => {
@@ -913,10 +913,10 @@ export class Engine {
       if (l.version !== version) fail("stale");
       const pay = cleanAmount(amount);
       if (l.paid_at != null && pay !== l.pay_amount) fail("paid_locked"); // a paid amount stays what was paid
-      // the same amount again: nothing — unless it was rejected (then it is asked again)
-      if (pay === l.pay_amount && l.approval !== "rejected") return;
+      // the same amount again (or «no payment», already saved): nothing — unless it was rejected (then it is asked again)
+      if (pay === l.pay_amount && (l.pay_none ?? false) === (pay == null) && l.approval !== "rejected") return;
       Object.assign(l, {
-        pay_amount: pay, approval: pay == null ? "none" : "pending",
+        pay_amount: pay, pay_none: pay == null, approval: pay == null ? "none" : "pending",
         approval_note: null, approved_by: null, approved_at: null, version: l.version + 1, updated_by: this.actor.memberId,
         // v26: an amount set or changed (or asked again) — the logistics home's «חדש»; withdrawn, the time stays
         pay_asked_at: pay == null ? (l.pay_asked_at ?? null) : this.now(),

@@ -24,8 +24,10 @@ export const LIMITS = {
   public_bio: 600,
   topic: 40,
   topics: 10,
-  /** a note on a status change or a hand-over */
+  /** a note on a hand-over */
   note: 200,
+  /** v30: what was said in a call (setApproachStatus) — a block of several lines. */
+  call_note: 5000,
   vetted_note: 300,
   avail_note: 120,
   /** v18: how many time ranges one set_availability_ranges call takes. */

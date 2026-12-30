@@ -554,6 +554,7 @@ export function lessonLine(
     public_note?: string | null;
     transport_asked_at?: unknown;
     pay_asked_at?: unknown;
+    pay_none?: boolean;
   },
   category: string,
   member: (id: unknown) => string,
@@ -567,7 +568,7 @@ export function lessonLine(
     `es=${trainee}`, `si=${l.self_intro}`, `en=${d(l.escort_note)}`,
     `sk=${l.sources_kind}`, `pw=${l.print_when}`, `sn=${d(l.sources_note)}`, `url=${d(l.presentation_url)}`, `ir=${l.in_reader}`,
     // v26: whether the handler asked a transport, an amount (the time is the database's clock: its presence is compared)
-    `tra=${set(l.transport_asked_at)}`, `paa=${set(l.pay_asked_at)}`, `v=${l.version}`,
+    `tra=${set(l.transport_asked_at)}`, `paa=${set(l.pay_asked_at)}`, `pn=${l.pay_none ?? false}`, `v=${l.version}`,
   ].join("|");
 }
 

@@ -504,6 +504,24 @@ describe("v25 — the transports are logistics' own; the approval is the payment
       });
     });
 
+    it("v30: «no payment» is saved (pay_none) — once; an amount or a reopen clears it, and it never stands beside an amount", async () => {
+      await inTx(async (run) => {
+        const row = async () => (await run("owner", "select pay_amount, pay_none, approval, version from public.lessons where id = $1", [lesson.none])).rows[0];
+        const v = Number((await row()).version);
+        expect(await row()).toMatchObject({ pay_amount: null, pay_none: false });
+        await run(H, "select public.set_payment($1, $2, null)", [lesson.none, v]);
+        expect(await row()).toEqual({ pay_amount: null, pay_none: true, approval: "none", version: v + 1 });
+        await run(H, "select public.set_payment($1, $2, null)", [lesson.none, v + 1]);
+        expect(await row()).toMatchObject({ pay_none: true, version: v + 1 });
+        await run(H, "select public.set_payment($1, $2, 200)", [lesson.none, v + 1]);
+        expect(await row()).toEqual({ pay_amount: 200, pay_none: false, approval: "pending", version: v + 2 });
+        await run(H, "select public.set_payment($1, $2, null)", [lesson.none, v + 2]);
+        await run(H, "select public.reopen_lesson($1)", [lesson.none]);
+        expect(await row()).toMatchObject({ pay_amount: null, pay_none: false });
+      });
+      expect(await inTx((run) => code(run("owner", "update public.lessons set pay_amount = 100, pay_none = true where id = $1", [lesson.none])))).toBe("23514");
+    });
+
     it("a transport's change never touches the approval: an approved payment stays approved when the transport is asked, changed, arranged or cancelled", async () => {
       await inTx(async (run) => {
         await run("owner", "update public.lessons set approval = 'approved' where id = $1", [lesson.pay]);
@@ -575,8 +593,8 @@ describe("v25 — the transports are logistics' own; the approval is the payment
   // ------------------------------------------------------------------ the catalog
 
   describe("the catalog", () => {
-    it("is v25 or later (v29 now); set_payment is the amount alone; set_transport_details is gone; transport_details has no arranged; lessons.transport_arranged needs a transport", async () => {
-      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(29);
+    it("is v25 or later (v30 now); set_payment is the amount alone; set_transport_details is gone; transport_details has no arranged; lessons.transport_arranged needs a transport", async () => {
+      expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(30);
       const sigs = async (name: string) =>
         (await db.query("select pg_get_function_identity_arguments(p.oid) as a from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [name])).rows.map((r) => r.a);
       expect(await sigs("set_payment")).toEqual(["p_lesson bigint, p_version integer, p_pay_amount numeric"]);

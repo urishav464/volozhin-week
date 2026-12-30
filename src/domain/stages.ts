@@ -63,10 +63,11 @@ export function transportState(l: Pick<Lesson, "transport" | "transport_arranged
 
 /**
  * The payment and the transport, as the tracking table writes them (v25: each its own state): «1,500 ₪ · אושר · טרם
- * שולם · הלוך ושוב · סודרה», «בלי תשלום · הלוך · התבקשה»; «לא התבקשו» when nothing was.
+ * שולם · הלוך ושוב · סודרה», «בלי תשלום · הלוך · התבקשה»; «בלי תשלום · בלי הסעה» once saved so (v30); «לא התבקשו»
+ * when nothing was.
  */
-export function requestStatusText(l: Pick<Lesson, "pay_amount" | "transport" | "transport_arranged" | "approval" | "paid_at">): string {
-  if (l.pay_amount == null && l.transport === "none") return "לא התבקשו";
+export function requestStatusText(l: Pick<Lesson, "pay_amount" | "pay_none" | "transport" | "transport_arranged" | "approval" | "paid_at">): string {
+  if (l.pay_amount == null && !l.pay_none && l.transport === "none") return "לא התבקשו";
   const pay =
     l.pay_amount == null
       ? "בלי תשלום"
@@ -123,8 +124,11 @@ const readerFileMissing = (l: Pick<Lesson, "sources_kind" | "in_reader">, files:
 
 type StageFields = Pick<
   Lesson,
-  "pay_amount" | "transport" | "transport_arranged" | "approval" | "paid_at" | "confirm_sent_at" | "needs_reconfirm" | "escort_roster_id" | "self_intro" | "sources_kind" | "in_reader"
+  "pay_amount" | "pay_none" | "transport" | "transport_arranged" | "approval" | "paid_at" | "confirm_sent_at" | "needs_reconfirm" | "escort_roster_id" | "self_intro" | "sources_kind" | "in_reader"
 >;
+
+/** v30: neither, and the handler said so (Lesson.pay_none): the step is done. */
+export const NOTHING_NEEDED = "בלי תשלום ובלי הסעה";
 
 /** An imported archive lesson's amount: what last year's tracking sheet said — a record, never a request waiting. */
 export const IMPORTED_PAY = "מגיליון המעקב של אשתקד";
@@ -139,14 +143,14 @@ export function payStageSettled(l: Pick<StageFields, "pay_amount" | "approval" |
 }
 
 /**
- * The «תשלום/הסעה» stage (v25: two parts, each its own state) — nothing asked: not needed; the payment refused: a
+ * The «תשלום/הסעה» stage (v25: two parts, each its own state) — nothing asked: not needed (v30: done, once saved so); the payment refused: a
  * problem (the handler's to update); the payment waiting for its approval or the transport not yet arranged by
  * logistics: waiting; else done. An amount with no request behind it (approval 'none'): only the import of last year's
  * sheet writes one — the record, not a request.
  */
 function payStage(l: StageFields): Pick<Stage, "state" | "note"> {
   const transport = transportState(l);
-  if (l.pay_amount == null && transport === "none") return { state: "na", note: "לא התבקשו" };
+  if (l.pay_amount == null && transport === "none") return l.pay_none ? { state: "done", note: NOTHING_NEEDED } : { state: "na", note: "לא התבקשו" };
   const payNote =
     l.pay_amount == null
       ? null

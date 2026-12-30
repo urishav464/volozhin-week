@@ -183,6 +183,11 @@ describe("«לקבוע תשלום והסעה»", () => {
     expect([r.group, r.step, r.to, paymentUnasked(r)]).toEqual(["send", "pay_ask", `/lesson/${l.id}?step=pay`, true]);
     expect(r.strip.find((s) => s.key === "pay")!.state).toBe("now");
 
+    l.pay_none = true; // v30: «בלי תשלום» saved, no transport: the step is done, the message is next
+    r = rowOf(w, "נסגרה");
+    expect([r.step, paymentUnasked(r), r.strip.find((s) => s.key === "pay")!.state]).toEqual(["send", false, "done"]);
+    l.pay_none = false;
+
     l.transport = "one_way"; // a transport asked: the message is next, and the transport's wait is said beside it
     r = rowOf(w, "נסגרה");
     expect([r.step, r.to, r.transportWait]).toEqual(["send", `/lesson/${l.id}?step=msg`, true]);

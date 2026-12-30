@@ -65,11 +65,8 @@ export const QUEUE: readonly { step: QueueStep; label: string }[] = [
   { step: "print_file", label: "חסר קובץ להדפסה" },
 ];
 
-/**
- * Said once under «לקבוע תשלום והסעה»: the Week cannot tell a volunteer with no transport from a lesson nobody asked
- * anything for yet (both: no amount, no transport), so the step stands until the summary message goes out.
- */
-export const PAY_ASK_NOTE = "עוד לא התבקשו תשלום או הסעה. מרצה בהתנדבות ובלי הסעה? ממשיכים מדף השיעור להודעת הסיכום.";
+/** Said once under «לקבוע תשלום והסעה»: how a volunteer with no transport settles it (v30: Lesson.pay_none). */
+export const PAY_ASK_NOTE = "עוד לא התבקשו תשלום או הסעה. מרצה בהתנדבות ובלי הסעה? שומרים «בלי תשלום» בדף השיעור, והשלב נסגר.";
 
 export type Side = "mine" | "waiting" | "closed" | "declined";
 
@@ -204,11 +201,11 @@ export function needsAvailability(week: Pick<Week, "slotAvailability">, row: Pic
 
 /**
  * «לקבוע תשלום והסעה»: a closed lesson whose next step is the summary message, with no amount and no transport asked —
- * the message tells the speaker both, so they are settled first. The message sent, or anything asked, ends it.
+ * the message tells the speaker both, so they are settled first. The message sent, anything asked, or «בלי תשלום» saved (v30) ends it.
  */
 export function paymentUnasked(row: Pick<MineRow, "group" | "lesson">): boolean {
   const l = row.lesson;
-  return row.group === "send" && !!l && l.pay_amount == null && l.transport === "none";
+  return row.group === "send" && !!l && l.pay_amount == null && !l.pay_none && l.transport === "none";
 }
 
 /**

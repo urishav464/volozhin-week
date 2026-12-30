@@ -337,7 +337,8 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "B", setStatus: "בטא", status: "positive" },
     { as: "A", setStatus: "בטא", status: "positive", staleBy: 1 },
     { as: "A", setStatus: "בטא", status: "maybe" },
-    { as: "A", setStatus: "בטא", status: "no_answer", note: "ש".repeat(201) },
+    { as: "A", setStatus: "בטא", status: "no_answer", note: "ש".repeat(5001), is: "bad_value" }, // v30: a call's note is a block of up to 5000 …
+    { as: "A", setStatus: "בטא", status: "no_answer", note: ` ${"ש".repeat(4998)}\r\nב `, is: "ok" }, // … its lines kept
     { as: "A", setStatus: "בטא", status: "no_answer" },
     { as: "A", setStatus: "בטא", status: "no_answer" }, // the same, no note: nothing
     { as: "A", setStatus: "בטא", status: "no_answer", note: "עוד ניסיון" }, // the same, with a note: logged
@@ -481,7 +482,8 @@ export const SCENARIOS: Record<string, Step[]> = {
     { as: "A", pay: [1, 510], amount: 0 },
     { as: "A", pay: [1, 510], amount: 100001 },
     { as: "A", pay: [1, 510], amount: 500, staleBy: 1 },
-    { as: "A", pay: [1, 510], amount: null, is: "ok" }, // nothing asked, as before: nothing
+    { as: "A", pay: [1, 510], amount: null, is: "ok" }, // v30: «בלי תשלום», saved
+    { as: "A", pay: [1, 510], amount: null, is: "ok" }, // … once: nothing
     { as: "A", pay: [1, 510], amount: 500, is: "ok" }, // → pending
     { as: "A", pay: [1, 510], amount: 500, is: "ok" }, // the same again: nothing
     { as: "A", decide: [[1, 510]], decision: "approved", is: "forbidden" }, // a content member never decides — their own request least of all
