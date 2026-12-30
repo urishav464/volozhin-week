@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TEMPLATE_2026 } from "../domain/template2026";
 import type { Day } from "../domain/time";
 import { type GridRow, LESSON_STAGE_DEFAULTS, type Lesson } from "../domain/types";
-import { buildLayout, freeCells, placeDay, rowActive } from "./layout";
+import { buildLayout, freeCells, inactiveSpans, placeDay, rowActive } from "./layout";
 
 const layout = buildLayout(TEMPLATE_2026);
 const band = (start: number) => layout.bands.find((b) => b.row.start_min === start)!;
@@ -44,14 +44,41 @@ describe("placeDay — a row of one day alone (v32)", () => {
   const row = (id: number, start: number, end: number, days: Day[]): GridRow => ({ id, start_min: start, end_min: end, kind: "lesson", label: "", days });
   const own = buildLayout([row(1, 480, 630, [1, 2, 3, 4]), row(2, 570, 630, [0]), row(3, 630, 720, [0, 1, 2, 3, 4])]);
   const [seder, sunday, after] = own.bands;
+  const open = { first_day_from: 570, last_day_until: 1140 };
 
-  it("gives the day's own row its band, and the day's lessons go there", () => {
-    expect([seder.top, sunday.top, after.top]).toEqual([0, 104, 208]);
-    expect(placeDay(own, [lesson(0, 570, 630)], 0).map((p) => [p.top, p.height])).toEqual([[sunday.top, sunday.height]]);
-    expect(placeDay(own, [lesson(1, 480, 630)], 1).map((p) => [p.top, p.height])).toEqual([[seder.top, seder.height]]);
-    // the next row's lesson starts at ITS band — past Sunday's, which Monday does not have
-    expect(placeDay(own, [lesson(1, 630, 720)], 1).map((p) => [p.top, p.height])).toEqual([[after.top, after.height]]);
-    expect(placeDay(own, [lesson(0, 630, 720)], 0).map((p) => [p.top, p.height])).toEqual([[after.top, after.height]]);
+  it("draws the day's own row inside the other days' row, so nothing below it moves", () => {
+    expect(sunday.within).toBe(seder);
+    expect([seder.top, after.top, own.height]).toEqual([0, 104, 208]);
+    // 09:30–10:30 is the last hour of 08:00–10:30's 150 minutes
+    expect(sunday.top).toBeCloseTo((90 / 150) * 104);
+    expect(sunday.top + sunday.height).toBeCloseTo(104);
+    expect(own.yOf(600)).toBeCloseTo((120 / 150) * 104); // the week's mapping is the host's
+  });
+
+  it("puts each day's lessons in that day's row", () => {
+    const at = (day: Day, s: number, e: number) => placeDay(own, [lesson(day, s, e)], day).map((p) => [p.top, p.height]);
+    expect(at(0, 570, 630)).toEqual([[sunday.top, sunday.height]]);
+    expect(at(1, 480, 630)).toEqual([[seder.top, seder.height]]);
+    expect(at(1, 630, 720)).toEqual([[after.top, after.height]]);
+    expect(at(0, 630, 720)).toEqual([[after.top, after.height]]);
+  });
+
+  it("hatches only the host's part before Sunday's row on Sunday, and nothing on the other days", () => {
+    const spans = inactiveSpans(own, seder, 0, open);
+    expect(spans).toHaveLength(1);
+    expect(spans[0].top).toBe(0);
+    expect(spans[0].height).toBeCloseTo(sunday.top);
+    expect(inactiveSpans(own, seder, 1, open)).toEqual([]);
+    expect(inactiveSpans(own, sunday, 1, open)).toEqual([]); // drawn by its host on Monday
+    expect(inactiveSpans(own, sunday, 0, open)).toEqual([]);
+    expect(freeCells(own, 0, [], open).map((c) => [c.row.id, c.top, c.height])).toEqual([[2, sunday.top, sunday.height], [3, after.top, after.height]]);
+    expect(freeCells(own, 1, [], open).map((c) => c.row.id)).toEqual([1, 3]);
+  });
+
+  it("keeps a row its own band when it shares a day with the row it lies in", () => {
+    const both = buildLayout([row(1, 480, 630, [0, 1]), row(2, 570, 630, [0])]);
+    expect(both.bands[1].within).toBeUndefined();
+    expect(both.height).toBe(208);
   });
 
   it("is the week's own mapping on a grid whose rows are every day's", () => {
