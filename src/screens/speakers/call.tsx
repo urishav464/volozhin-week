@@ -57,7 +57,7 @@ export function CallResults({
       <label htmlFor={id} className="block text-sm font-bold text-ink">
         מה נאמר בשיחה <span className="font-normal text-ink-soft">(לא חובה)</span>
       </label>
-      <input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={LIMITS.note} placeholder={`למשל: נושא השיעור, מה ${said} על התנדבות`} className={INPUT} />
+      <textarea id={id} rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={LIMITS.call_note} placeholder={`למשל: נושא השיעור, מה ${said} על התנדבות`} className={`${INPUT} py-2`} />
       <div className="flex flex-wrap gap-1.5">
         {RESULTS.filter((r) => r !== status).map((r) => (
           <Button

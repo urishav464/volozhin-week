@@ -1,13 +1,14 @@
 // What the lesson page's two requests send (TransportRequest.tsx), as plans: pure, so the rules are tested apart from the
 // forms. v25 — the payment and the transport are two requests, each its own call (CONTRACT «v25»):
 //   the payment — set_payment(lesson, version, amount): only when the amount changed, or a rejected one is asked again
-//   (as it was, it re-opens it); «בלי תשלום» is an amount of none;
+//   (as it was, it re-opens it); «בלי תשלום» is an amount of none, saved once (v30: Lesson.pay_none);
 //   the transport — set_transport_request(lesson, {transport, pickup_address, pickup_time, pickup_min}): the kind and the
 //   pickup together (with its minute on the lesson's day) while it is not arranged; «בלי הסעה» withdraws it (the kind
 //   alone). Where the caller may not keep a pickup (a practice or demo week: the read answered null), the kind alone.
 import type { TransportRequestPatch } from "../../data/commands";
 import { pickupInput, pickupMin } from "../../domain/pickup";
 import type { Lesson, Transport, TransportDetails } from "../../domain/types";
+import { NOTHING_NEEDED } from "../../domain/stages";
 import { errorMessage } from "../../errors";
 import { type AmountValue, amountValue } from "../stages/PaymentStage";
 
@@ -35,9 +36,9 @@ export interface PaymentPlan {
 }
 
 /** The payment's plan for the form as it stands (v25: the payment alone — 'pending' only with an amount). */
-export function paymentPlan(l: Pick<Lesson, "pay_amount" | "approval">, f: PaymentInput): PaymentPlan {
+export function paymentPlan(l: Pick<Lesson, "pay_amount" | "pay_none" | "approval" | "transport">, f: PaymentInput): PaymentPlan {
   const value = amountValue(f.kind, f.amount);
-  const changed = value !== l.pay_amount;
+  const changed = value !== l.pay_amount || (value === null && !l.pay_none);
   const again = l.approval === "rejected" && !changed && value != null;
   const problem = value === "empty" ? NEED_AMOUNT : value === "bad" ? errorMessage("bad_amount") : null;
   const sendable = problem == null && (changed || again);
@@ -47,7 +48,7 @@ export function paymentPlan(l: Pick<Lesson, "pay_amount" | "approval">, f: Payme
     label: again ? "בקשה מחדש" : value === null ? "שמירה: בלי תשלום" : "שליחה לאישור",
     problem,
     amount: sendable ? (value as number | null) : undefined,
-    ok: value === null ? "נשמר: בלי תשלום" : "בקשת התשלום נשלחה לאישור",
+    ok: value === null ? (l.transport === "none" ? `נשמר: ${NOTHING_NEEDED}` : "נשמר: בלי תשלום") : "בקשת התשלום נשלחה לאישור",
   };
 }
 

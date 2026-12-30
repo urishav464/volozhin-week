@@ -23,6 +23,8 @@ describe("a closed lesson's five stages", () => {
   it("payment and transport (v25: two parts) — the payment approved or none, the transport none or arranged; each part said", () => {
     const pay = (over: Partial<Lesson>) => stagesOf(lesson(over))[0];
     expect(pay({})).toMatchObject({ state: "na", note: "לא התבקשו" });
+    expect(pay({ pay_none: true })).toMatchObject({ state: "done", note: "בלי תשלום ובלי הסעה" }); // v30: saved so
+    expect(pay({ pay_none: true, transport: "one_way" })).toMatchObject({ state: "waiting" });
     expect(pay({ pay_amount: 200, approval: "pending" })).toMatchObject({ state: "waiting", note: "התשלום ממתין לאישור" });
     expect(pay({ pay_amount: 200, approval: "approved" })).toMatchObject({ state: "done", note: "אושר, טרם שולם" });
     expect(pay({ pay_amount: 200, approval: "approved", paid_at: "2026-11-01T10:00:00Z" })).toMatchObject({ state: "done", note: "אושר ושולם" });
@@ -59,6 +61,7 @@ describe("a closed lesson's five stages", () => {
   it("v25: the tracking table's words for both parts", () => {
     const text = (over: Partial<Lesson>) => requestStatusText(lesson(over));
     expect(text({})).toBe("לא התבקשו");
+    expect(text({ pay_none: true })).toBe("בלי תשלום · בלי הסעה");
     expect(text({ pay_amount: 1500, approval: "pending", transport: "round_trip" })).toBe("1,500 ₪ · ממתין לאישור · הלוך ושוב · התבקשה");
     expect(text({ transport: "one_way", transport_arranged: true })).toBe("בלי תשלום · הלוך · סודרה");
     expect(text({ pay_amount: 200, approval: "approved", paid_at: "2026-11-01T10:00:00Z" })).toBe("200 ₪ · אושר · שולם · בלי הסעה");

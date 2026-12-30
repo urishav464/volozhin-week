@@ -1,8 +1,8 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v26 (ed9aa85), v27 (481e94d) and
-// v28 (847536c, what production runs); each new version adds the commit production runs and drops the oldest
-// (CLAUDE.md; v13–v25 were dropped once production ran v28 and v29 came, and their branches below stay as the
+// that, from the last three versions' bases read from git history — v27 (481e94d), v28 (847536c) and
+// v29 (f34ada0, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v26 were dropped once production ran v29 and v30 came, and their branches below stay as the
 // record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
@@ -57,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "ed9aa85", version: 26 }, // the week built speaker-first
   { commit: "481e94d", version: 27 }, // תשפ"ז's mornings by topic
-  { commit: "847536c", version: 28 }, // a slot's group answers for its lessons — what production runs before v29
+  { commit: "847536c", version: 28 }, // a slot's group answers for its lessons
+  { commit: "f34ada0", version: 29 }, // a second handler, and the handler's group — what production runs before v30
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -396,7 +396,7 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
   });
 
   it("is v29, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(29);
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(30);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -807,6 +807,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     // no follow-up on an old row (s1's is v26's own, below); no asked-at time on an old lesson
     expect((await db.query("select to_char(follow_up_on, 'YYYY-MM-DD') as f from public.approaches where edition_id = $1 and speaker_id <> $2 order by speaker_id", [ed, s1])).rows.map((r) => r.f)).toEqual([null, null]);
     expect((await db.query("select count(*)::int as n from public.lessons where transport_asked_at is not null or pay_asked_at is not null")).rows[0].n).toBe(0);
+    // v30: no old lesson is taken for «בלי תשלום» saved
+    expect((await db.query("select count(*)::int as n from public.lessons where pay_none")).rows[0].n).toBe(0);
     // what v26 wrote between the two runs survived the second
     expect((await db.query("select r.priority, r.note, m.email, r.created_by from public.speaker_recommendations r join public.members m on m.id = r.suggested_to where r.edition_id = $1 and r.speaker_id = $2", [ed, s2])).rows).toEqual([
       { priority: "high", note: "נושא לבדיקה", email: "content@example.org", created_by: String(adminId) },

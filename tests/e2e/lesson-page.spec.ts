@@ -85,6 +85,13 @@ test.describe("demo build — a trainee", () => {
     await expect(pay.locator("h3 button")).toBeFocused();
     // v25: two requests — the payment first, sent for approval
     const payment = pay.getByRole("form", { name: "בקשת תשלום" });
+    // v30: no payment and no transport is saved as it is — the step is done, and may still be changed
+    await payment.getByRole("button", { name: "שמירה: בלי תשלום" }).click();
+    await expect(toast(page, "נשמר: בלי תשלום ובלי הסעה")).toBeVisible();
+    await expect(pay).toHaveAttribute("data-state", "done");
+    await expect(pay.locator("[data-approval]")).toBeFocused();
+    await expect(payment).toHaveCount(0);
+    await pay.getByRole("button", { name: "שינוי הבקשה" }).click();
     await payment.getByRole("radio", { name: "תשלום", exact: true }).check();
     await payment.getByLabel("סכום בשקלים").fill("500");
     await payment.getByRole("button", { name: "שליחה לאישור" }).click();

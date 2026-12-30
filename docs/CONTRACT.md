@@ -209,7 +209,7 @@ a `SECURITY DEFINER` function in `public` (`search_path = ''`) that checks the c
 |---|---|---|
 | one line | runs of ASCII whitespace → one space, trimmed; empty → null; counted in characters (code points) | `bad_value` past the limit |
 | a block (notes) | CRLF → LF, ASCII whitespace trimmed at both ends | `bad_value` past the limit |
-| limits | name 120 · disambiguator 60 · title 40 · affiliation 120 · bio_short 400 (block) · topic 40, at most 10 · status/hand-over note 200 · vetting note 300 · availability note 120 · phone 40 · email 120 · secretary_note 300 (block) · contact notes 1000 (block) | `bad_value` |
+| limits | name 120 · disambiguator 60 · title 40 · affiliation 120 · bio_short 400 (block) · topic 40, at most 10 · hand-over note 200 · a call's note (`set_approach_status`) 5000 (block; v30, before: a line of 200) · vetting note 300 · availability note 120 · phone 40 · email 120 · secretary_note 300 (block) · contact notes 1000 (block) | `bad_value` |
 | name | required; its key (`app.name_key`) must not be empty | `name_required` |
 | title | null, or one of the edition's `settings.titles` (a non-empty array of strings), else ד״ר · פרופ׳ · הרב · הרבנית · עו״ד · הרב ד״ר · הרבנית ד״ר (`DEFAULT_TITLES` ≡ `app.titles`; the last three v17) | `bad_value` |
 | gender | `m`, `f` or null (unknown) — what someone chose, **never guessed** | `bad_value` |
@@ -2758,7 +2758,8 @@ never travel in the Week; the state survives the purge (which deletes the detail
 ## `setPayment(lesson, version, amount)` — `set_payment(p_lesson, p_version, p_pay_amount)` → `void`
 
 The amount alone (the four-argument function is dropped). Editor, handler or admin, closed, the version, `paid_locked`
-as before. The same amount again, not rejected → no-op. Else `pay_amount` := the amount, `approval` := `pending` with
+as before. The same amount again, not rejected → no-op. v30: no amount is an answer that is saved — `pay_none` := no
+amount (false: nobody decided; saved already → no-op; an amount or a reopen clears it). Else `pay_amount` := the amount, `approval` := `pending` with
 an amount and `none` without, the note, `approved_by`, `approved_at` := null, the version + 1. A rejected request asked
 again as it was re-opens it. **The transport is never touched.**
 

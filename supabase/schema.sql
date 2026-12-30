@@ -132,10 +132,14 @@ create schema if not exists app;
 -- the hand-over stay the handler's. No new table; the new functions are app's: none
 -- for a browser. (v29: a groupmate of the handler IS a handler — app.is_handler — so the
 -- record and the call are theirs too, before closing and in any slot; the hand-over is not.)
+-- v30: «בלי תשלום» is an answer that is saved (lessons.pay_none, by set_payment with no
+-- amount), so a volunteer who needs no transport settles the lesson's payment step; and
+-- what was said in a call (set_approach_status) is a block of up to 5000, no longer one
+-- line of 200. No new table or function.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 29 $$;
+  as $$ select 30 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -650,6 +654,11 @@ alter table public.lessons add column if not exists transport_arranged boolean n
 -- «new» to logistics; reopen_lesson clears both with the other stages.
 alter table public.lessons add column if not exists transport_asked_at timestamptz;
 alter table public.lessons add column if not exists pay_asked_at timestamptz;
+-- v30: the handler said there is no payment (set_payment with no amount) — before, that
+-- looked the same as nobody having decided. Never true beside an amount; cleared by an
+-- amount and by reopen_lesson.
+alter table public.lessons add column if not exists pay_none boolean not null default false
+  constraint lessons_pay_none_check check (pay_amount is null or not pay_none);
 
 -- Who teaches a lesson. span/active are copied from the lesson (trigger), so
 -- the speaker constraint can see them: a speaker is never in two CLOSED
@@ -1340,7 +1349,7 @@ create or replace function public.reopen_lesson(p_lesson bigint) returns void
     end if;
     update public.lessons
        set state = 'draft',
-           pay_amount = null, transport = 'none', transport_arranged = false,
+           pay_amount = null, pay_none = false, transport = 'none', transport_arranged = false,
            approval = 'none', approval_note = null, approved_by = null, approved_at = null,
            confirm_sent_at = null, confirm_sent_by = null, needs_reconfirm = false,
            escort_roster_id = null, self_intro = false, escort_note = null,
@@ -2617,7 +2626,7 @@ create or replace function public.set_approach_status(
     if p_set_follow_up and p_follow_up is not null and (p_follow_up < date '2000-01-01' or p_follow_up >= date '3000-01-01') then
       perform app.refuse('bad_value');
     end if;
-    v_note := app.clean_line(p_note, 200);
+    v_note := app.clean_block(p_note, 5000);   -- v30: what was said, as long as the call was
     v_fu := case when p_set_follow_up then p_follow_up else v_a.follow_up_on end;
     if p_status <> 'positive' and exists (select 1 from public.lesson_speakers x
                                            where x.edition_id = v_a.edition_id and x.speaker_id = v_a.speaker_id and x.active) then
@@ -3298,8 +3307,8 @@ create or replace function public.get_transport_details(p_lesson bigint) returns
 -- The payment: what the handler asks «צוות לוגיסטיקה» to approve (v25: the amount
 -- alone — the transport is set_transport_request's, with no approval; the
 -- four-argument signature, amount and transport together, is dropped). An amount
--- is whole shekels, 1–100000 (a typo guard, «הצעה»), or NULL: none asked (a
--- volunteer, or not decided yet) — never a default of ours. The approval is
+-- is whole shekels, 1–100000 (a typo guard, «הצעה»), or NULL: no payment (a
+-- volunteer) — v30: an answer of its own, kept in pay_none. The approval is
 -- 'pending' only with an amount; none → 'none'.
 drop function if exists public.set_payment(bigint, integer, numeric, text);
 create or replace function public.set_payment(p_lesson bigint, p_version integer, p_pay_amount numeric) returns void
@@ -3318,10 +3327,10 @@ create or replace function public.set_payment(p_lesson bigint, p_version integer
     v_amount := p_pay_amount::integer;
     -- a paid amount stays what was paid: «שולם» is undone first (logistics or an admin)
     if v_l.paid_at is not null and v_amount is distinct from v_l.pay_amount then perform app.refuse('paid_locked'); end if;
-    -- the same amount again: nothing — unless it was rejected (then it is asked again)
-    if v_amount is not distinct from v_l.pay_amount and v_l.approval <> 'rejected' then return; end if;
+    -- the same amount again (v30: or «no payment», already saved): nothing — unless it was rejected (then it is asked again)
+    if v_amount is not distinct from v_l.pay_amount and v_l.pay_none = (v_amount is null) and v_l.approval <> 'rejected' then return; end if;
     update public.lessons
-       set pay_amount = v_amount,
+       set pay_amount = v_amount, pay_none = v_amount is null,
            approval = case when v_amount is null then 'none' else 'pending' end,
            approval_note = null, approved_by = null, approved_at = null,
            pay_asked_at = case when v_amount is null then pay_asked_at else now() end,   -- v26: asked (again)

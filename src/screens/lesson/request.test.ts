@@ -4,17 +4,20 @@ import type { Lesson, TransportDetails } from "../../domain/types";
 import { NEED_AMOUNT, NEED_PICKUP, type PaymentInput, paymentPlan, type TransportInput, transportPlan } from "./request";
 
 // v25: the payment and the transport are two requests — each its own plan, its own call.
-type P = Pick<Lesson, "pay_amount" | "approval">;
+type P = Pick<Lesson, "pay_amount" | "pay_none" | "approval" | "transport">;
 type T = Pick<Lesson, "transport" | "start_min">;
-const unpaid: P = { pay_amount: null, approval: "none" };
+const unpaid: P = { pay_amount: null, approval: "none", transport: "none" };
 const noTransport: T = { transport: "none", start_min: 600 };
 const nothingRead: TransportDetails = { pickup_address: null, pickup_time: null, driver_name: null, driver_phone: null, arranged: false };
 const pay = (f: Partial<PaymentInput> = {}): PaymentInput => ({ kind: "none", amount: "", ...f });
 const ride = (f: Partial<TransportInput> = {}): TransportInput => ({ transport: "none", address: null, time: null, ...f });
 
 describe("paymentPlan: the payment alone", () => {
-  it("as it stands: nothing to send", () => {
-    expect(paymentPlan(unpaid, pay())).toMatchObject({ nothing: true, problem: null, amount: undefined, label: "שמירה: בלי תשלום" });
+  it("v30: «בלי תשלום» is saved, with no transport too — once: saved, there is nothing to send", () => {
+    expect(paymentPlan(unpaid, pay())).toMatchObject({ nothing: false, problem: null, amount: null, label: "שמירה: בלי תשלום", ok: "נשמר: בלי תשלום ובלי הסעה" });
+    expect(paymentPlan({ ...unpaid, transport: "one_way" }, pay())).toMatchObject({ nothing: false, amount: null, ok: "נשמר: בלי תשלום" });
+    expect(paymentPlan({ ...unpaid, pay_none: true }, pay())).toMatchObject({ nothing: true, amount: undefined });
+    expect(paymentPlan({ ...unpaid, pay_none: true }, pay({ kind: "paid", amount: "300" }))).toMatchObject({ nothing: false, amount: 300 });
   });
 
   it("an amount: set_payment with it — the request goes to approval", () => {
@@ -30,14 +33,12 @@ describe("paymentPlan: the payment alone", () => {
   });
 
   it("an amount taken back: «בלי תשלום» is a save of its own — an amount of none", () => {
-    expect(paymentPlan({ pay_amount: 500, approval: "pending" }, pay())).toMatchObject({ nothing: false, amount: null, label: "שמירה: בלי תשלום", ok: "נשמר: בלי תשלום" });
+    expect(paymentPlan({ ...unpaid, pay_amount: 500, approval: "pending" }, pay())).toMatchObject({ nothing: false, amount: null, label: "שמירה: בלי תשלום", ok: "נשמר: בלי תשלום ובלי הסעה" });
   });
 
   it("the same amount again: nothing — unless it was rejected, then «בקשה מחדש» re-opens it", () => {
-    expect(paymentPlan({ pay_amount: 500, approval: "pending" }, pay({ kind: "paid", amount: "500" })).nothing).toBe(true);
-    expect(paymentPlan({ pay_amount: 500, approval: "rejected" }, pay({ kind: "paid", amount: "500" }))).toMatchObject({ nothing: false, label: "בקשה מחדש", amount: 500 });
-    // none asked again is no request
-    expect(paymentPlan({ pay_amount: null, approval: "none" }, pay()).nothing).toBe(true);
+    expect(paymentPlan({ ...unpaid, pay_amount: 500, approval: "pending" }, pay({ kind: "paid", amount: "500" })).nothing).toBe(true);
+    expect(paymentPlan({ ...unpaid, pay_amount: 500, approval: "rejected" }, pay({ kind: "paid", amount: "500" }))).toMatchObject({ nothing: false, label: "בקשה מחדש", amount: 500 });
   });
 });
 

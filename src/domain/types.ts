@@ -198,6 +198,8 @@ export interface Lesson {
    */
   transport_asked_at?: string | null;
   pay_asked_at?: string | null;
+  /** v30: the handler saved «בלי תשלום» (set_payment with no amount); absent = false: nobody decided yet. */
+  pay_none?: boolean;
 }
 
 /** A new lesson's stage fields — nothing asked, nothing sent, no escort, sources pending (the database's defaults). */
@@ -223,6 +225,7 @@ export const LESSON_STAGE_DEFAULTS = {
   in_reader: false,
   transport_asked_at: null,
   pay_asked_at: null,
+  pay_none: false,
 } as const satisfies Partial<Lesson>;
 
 /**

@@ -83,7 +83,7 @@ export function Timeline({ lines, failed }: { lines: ReturnType<typeof timeline>
               </span>{" "}
               {l.who && <b>{l.who}: </b>}
               {l.text}
-              {l.note && <span className="block text-ink-soft">«{l.note}»</span>}
+              {l.note && <span className="block whitespace-pre-line break-words text-ink-soft">«{l.note}»</span>}
             </li>
           ))}
         </ol>

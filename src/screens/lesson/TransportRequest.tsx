@@ -66,18 +66,19 @@ export function useTransportDetails(cmds: StageCtx["cmds"], l: Pick<Lesson, "id"
 export function PaymentRequest(ctx: StageCtx) {
   const { lesson: l } = ctx;
   const [changing, setChanging] = useState(false);
-  const formOpen = l.approval === "none" || l.approval === "rejected" || changing;
+  // v30: «בלי תשלום», saved, is an answer like any other — shown, with «שינוי הבקשה»
+  const formOpen = (l.approval === "none" && !l.pay_none) || l.approval === "rejected" || changing;
   const root = useRef<HTMLDivElement>(null);
   const rescue = useFocusRescue();
   const find = (sel: string) => () => root.current?.querySelector<HTMLElement>(sel);
   return (
     <div ref={root} className="space-y-3" data-payment-request>
-      {l.approval !== "none" && <PaymentSummary lesson={l} />}
+      {(l.approval !== "none" || l.pay_none) && <PaymentSummary lesson={l} />}
       {formOpen ? (
         <PaymentForm
           {...ctx}
           onCancel={
-            l.approval === "pending" || l.approval === "approved"
+            l.approval === "pending" || l.approval === "approved" || l.pay_none
               ? () => {
                   setChanging(false);
                   rescue(find("[data-change-payment]"));
@@ -109,7 +110,7 @@ export function PaymentRequest(ctx: StageCtx) {
 
 /** What was asked of the payment and where it stands: the amount, the decision's chip (`data-approval`) and note, and once approved whether it was paid. */
 export function PaymentSummary({ lesson: l }: { lesson: Lesson }) {
-  const state = l.approval === "none" ? null : REQUEST_STATE[l.approval];
+  const state = l.approval !== "none" ? REQUEST_STATE[l.approval] : l.pay_none ? ({ text: "נשמר", tone: "ok" } as const) : null;
   return (
     <div className="space-y-2">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
@@ -162,7 +163,11 @@ function PaymentForm({ lesson: l, cmds, busy, act, onCancel, onDone }: StageCtx 
   };
   return (
     <form onSubmit={(e) => void submit(e)} aria-label="בקשת תשלום" className="space-y-4" noValidate>
-      {l.approval === "none" && l.pay_amount == null && <p className="text-sm text-ink-soft">עוד לא התבקש תשלום. סכום שמבקשים כאן נשלח לאישור צוות לוגיסטיקה.</p>}
+      {l.approval === "none" && l.pay_amount == null && !l.pay_none && (
+        <p className="text-sm text-ink-soft">
+          עוד לא התבקש תשלום. סכום שמבקשים כאן נשלח לאישור צוות לוגיסטיקה.{l.transport === "none" && " אין תשלום ואין הסעה? שומרים «בלי תשלום», והשלב נסגר."}
+        </p>
+      )}
       <Choice
         name={`${id}-paid`}
         legend="תשלום"
