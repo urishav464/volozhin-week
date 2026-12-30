@@ -13,7 +13,7 @@
 //   הדפסות     the lessons whose sources are printed ahead or on the day, by
 //              that and by day: «מרצה – כותרת», the files and their pages.
 // v20 «הסעות וצוות» (transportStaffTable): the week by day — the staff's shifts
-// and the transports at their times, a pickup before 06:30 in the night of the
+// and the transports at their times, a pickup before 06:15 in the night of the
 // day before (the staff's clock), a round trip's way back at the teaching's
 // end; the address and the driver's phone only with «כולל כתובות וטלפונים».
 // v25 «לוח ההסעות» (transportScheduleByDay / transportScheduleByDriver): every
@@ -180,7 +180,7 @@ export interface TransportStaffInput {
  * «הסעות וצוות»: the whole week by day, and in each day by time, the staff's shifts («צוות», who, the hours, the note)
  * and the legs of the transports («הסעה הלוך» at the pickup, «הסעה חזרה» at the teaching's end; who = the speaker; the
  * lesson, the driver, the state — v25: every transport asked, «התבקשה» or «סודרה»). On the staff's clock: a night hour
- * is the day before it («ליל ראשון–שני»), so a pickup before 06:30 sits with the night staff who could take it.
+ * is the day before it («ליל ראשון–שני»), so a pickup before 06:15 sits with the night staff who could take it.
  * `personal`: the pickup address (the way there) and the driver's phone; off, neither column exists.
  */
 export function transportStaffTable({ week, details, rota, personal }: TransportStaffInput): Table {
@@ -282,7 +282,7 @@ function scheduleItems(week: Week, details: readonly LessonTransport[] | null): 
 
 /**
  * v25 «לוח ההסעות», by day: every leg of every transport asked the caller may read (the read's), on the staff's clock —
- * the day (a pickup before 06:30 in the night before), the time (TBD when none is typed), the leg, the speaker, the
+ * the day (a pickup before 06:15 in the night before), the time (TBD when none is typed), the leg, the speaker, the
  * lesson, the state, the driver; `personal` (the opt-in) adds the pickup address and the driver's phone. Nothing else.
  */
 export function transportScheduleByDay({ week, details, personal }: { week: Week; details: readonly LessonTransport[] | null; personal: boolean }): Table {

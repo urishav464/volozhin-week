@@ -348,7 +348,7 @@ test.describe("demo build — logistics", () => {
     await expect(monday).toHaveAttribute("data-state", "requested");
     await expect(monday).toContainText("התבקשה — עוד לא סודרה");
     await expect(monday).toContainText("פרופ׳ מרצה 04");
-    await expect(monday.locator("[data-pickup]")).toHaveText("06:10 (לפני 06:30)");
+    await expect(monday.locator("[data-pickup]")).toHaveText("06:10 (לפני 06:15)");
     await expect(monday.locator("[data-pickup]")).toHaveAttribute("data-clamped", "true");
     // back from the teaching's end (08:30 + 75 minutes), as the card's time, the speaker's message and the escort's page say
     await expect(monday).toContainText("08:30–09:45");

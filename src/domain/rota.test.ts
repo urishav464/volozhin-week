@@ -20,7 +20,7 @@ describe("the shifts", () => {
     // a malformed setting reads as last year's
     expect(rotaShiftsOf({ settings: { rota_shifts: { cuts: null } as never } })).toBe(DEFAULT_ROTA_SHIFTS);
     expect([0, 1, 2].map((s) => shiftBounds(DEFAULT_ROTA_SHIFTS, s as 0 | 1 | 2))).toEqual([
-      { from: 390, to: 870 },
+      { from: 375, to: 870 },
       { from: 870, to: 1350 },
       { from: 1350, to: 1830 },
     ]);
@@ -39,7 +39,7 @@ describe("the shifts", () => {
     expect([0, 1, 2].map((s) => rotaShiftActive(week(null), 0, s as 0 | 1 | 2))).toEqual([true, true, true]);
     expect(rotaShiftRange(week(510), 0, 0)).toEqual({ start: 510, end: 870 });
     expect(rotaShiftRange(week(1200), 0, 1)).toEqual({ start: 1200, end: 1350 });
-    expect(rotaShiftRange(week(null), 0, 0)).toEqual({ start: 390, end: 870 });
+    expect(rotaShiftRange(week(null), 0, 0)).toEqual({ start: 375, end: 870 });
     expect(rotaShiftRange(week(870), 0, 0)).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe("the shifts", () => {
   it("Thursday: a shift that begins at or after the close is not part of the week; one before it is, until the close", () => {
     expect([0, 1, 2].map((s) => rotaShiftActive(week(510, 1140), 4, s as 0 | 1 | 2))).toEqual([true, true, false]);
     expect(rotaShiftRange(week(510, 1140), 4, 1)).toEqual({ start: 870, end: 1140 });
-    expect(rotaShiftRange(week(510, 1140), 4, 0)).toEqual({ start: 390, end: 870 });
+    expect(rotaShiftRange(week(510, 1140), 4, 0)).toEqual({ start: 375, end: 870 });
     // closing at 14:30: the afternoon begins at the close — out
     expect(rotaShiftActive(week(510, 870), 4, 1)).toBe(false);
     expect(rotaShiftActive(week(510, 875), 4, 1)).toBe(true);

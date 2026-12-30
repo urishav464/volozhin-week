@@ -166,7 +166,7 @@ export function GroupChip({
 }
 
 /**
- * A shift by its name and range: «בוקר 06:30–14:30», the range in its own <bdi dir="ltr">. With a day, the range the
+ * A shift by its name and range: «בוקר 06:15–14:30», the range in its own <bdi dir="ltr">. With a day, the range the
  * week has that day (Sunday from the opening, Thursday to the close) — «מחוץ לשבוע» when it has none; without, the
  * whole block.
  */

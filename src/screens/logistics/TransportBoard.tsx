@@ -146,7 +146,7 @@ export function TransportBoard({ port, week, actor, notify, clear, label, reload
       <div className="space-y-1 text-sm text-ink-soft print:hidden">
         <p>{PICKUP_ON_LESSON_PAGE}</p>
         {!arranges && total > 0 && <p data-arrangers-note>{ARRANGERS_NOTE}</p>}
-        <p>בהדפסה ובקבצים: «לוח ההסעות» לפי יום או לפי נהג/ת (הסעה לפני 06:30 עם הלילה שלפניה). בקובץ xlsx — שניהם, ועוד «הסעות וצוות» ורשימת ההסעות.</p>
+        <p>בהדפסה ובקבצים: «לוח ההסעות» לפי יום או לפי נהג/ת (הסעה לפני 06:15 עם הלילה שלפניה). בקובץ xlsx — שניהם, ועוד «הסעות וצוות» ורשימת ההסעות.</p>
       </div>
 
       <div role="group" aria-label="ימים" className="flex flex-wrap gap-1.5 print:hidden">

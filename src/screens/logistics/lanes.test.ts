@@ -111,14 +111,15 @@ describe("the outbound leg", () => {
     expect(t.details).toMatchObject({ lesson_id: 1, pickup_time: "אחרי השיעור" });
   });
 
-  it("a pickup before the start: a bar from it to the start; before 06:30, from the axis' edge and `clamped`", () => {
+  it("a pickup before the start: a bar from it to the start; before 06:15 (v32), from the axis' edge and `clamped`", () => {
     expect(outboundOf(510, 435)).toEqual({ kind: "bar", from: 435, to: 510, clamped: false });
-    expect(outboundOf(510, 390)).toEqual({ kind: "bar", from: 390, to: 510, clamped: false }); // exactly 06:30: on the axis
-    expect(outboundOf(510, 370)).toEqual({ kind: "bar", from: 390, to: 510, clamped: true }); // 06:10
+    expect(outboundOf(510, 390)).toEqual({ kind: "bar", from: 390, to: 510, clamped: false }); // 06:30: on the axis
+    expect(outboundOf(510, 375)).toEqual({ kind: "bar", from: 375, to: 510, clamped: false }); // exactly 06:15: on the axis
+    expect(outboundOf(510, 370)).toEqual({ kind: "bar", from: 375, to: 510, clamped: true }); // 06:10
     expect(outboundOf(510, 0)).toEqual({ kind: "bar", from: AXIS.start, to: 510, clamped: true }); // midnight before the day
     expect(outboundOf(1470, 1420)).toEqual({ kind: "bar", from: 1420, to: 1470, clamped: false }); // 23:40 before a 00:30 lesson
     const w = weekOf([lesson(1, { transport: "round_trip" })]);
-    expect(transportLanes(w, [transport(1, { pickup_time: "06:10", pickup_min: 370 })], null, 0).transports[0].outbound).toEqual({ kind: "bar", from: 390, to: 510, clamped: true });
+    expect(transportLanes(w, [transport(1, { pickup_time: "06:10", pickup_min: 370 })], null, 0).transports[0].outbound).toEqual({ kind: "bar", from: 375, to: 510, clamped: true });
   });
 
   it("a pickup at or after the start (typed so): a marker at the pickup, never a bar backwards", () => {
@@ -310,11 +311,11 @@ describe("the cohorts whose staff can drive (v19), beside the shifts", () => {
 });
 
 describe("the axis", () => {
-  it("06:30 → 06:30 the next morning, a minute's place 0–100, clamped to its edges", () => {
-    expect(AXIS).toEqual({ start: 390, end: 1830 });
-    expect(axisPercent(390)).toBe(0);
+  it("06:15 → 06:30 the next morning (v32), a minute's place 0–100, clamped to its edges", () => {
+    expect(AXIS).toEqual({ start: 375, end: 1830 });
+    expect(axisPercent(375)).toBe(0);
     expect(axisPercent(1830)).toBe(100);
-    expect(axisPercent(1110)).toBe(50);
+    expect(axisPercent(1102.5)).toBe(50);
     expect(axisPercent(370)).toBe(0);
     expect(axisPercent(2000)).toBe(100);
   });
@@ -420,13 +421,13 @@ describe("v20: who could drive a transport", () => {
   const w = weekOf([]);
   const names = (x: ReturnType<typeof driverSuggestions>) => x.staff.map((s) => s.who);
 
-  it("the trip on the staff's clock: the lesson's day from the pickup to the start; before 06:30 from the night before; at or after the start the minute alone", () => {
+  it("the trip on the staff's clock: the lesson's day from the pickup to the start; before 06:15 (v32) from the night before; at or after the start the minute alone", () => {
     expect(tripPieces(1, 450, 510)).toEqual([{ day: 1, from: 450, to: 510 }]);
     expect(tripPieces(1, 370, 510)).toEqual([
       { day: 0, from: 1810, to: 1830 },
-      { day: 1, from: 390, to: 510 },
+      { day: 1, from: 375, to: 510 },
     ]);
-    expect(tripPieces(0, 370, 510)).toEqual([{ day: 0, from: 390, to: 510 }]); // Sunday: no night before it in the week
+    expect(tripPieces(0, 370, 510)).toEqual([{ day: 0, from: 375, to: 510 }]); // Sunday: no night before it in the week
     expect(tripPieces(1, 600, 510)).toEqual([{ day: 1, from: 600, to: 601 }]);
   });
 

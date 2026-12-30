@@ -378,7 +378,7 @@ export const ROTA_CASES: RotaCase[] = [
   { name: "a run's time past the next morning", op: "addShopRun", args: { name: "יציאה", day: 1, time_min: 1835 }, expect: "bad_value" },
   { name: "a phone in a run's name", op: "addShopRun", args: { name: "טל' 1234567", day: 1, time_min: 600 }, expect: "rota_contact_in_text" },
   { name: "a run moved", op: "updateShopRun", args: { day: 0, time_min: 1260 }, expect: "ok", food: { runs: [["מוצ״ש", 0, 1260]] } },
-  { name: "a run moved before 06:30", op: "updateShopRun", args: { time_min: 385 }, expect: "bad_value" },
+  { name: "a run moved before 06:15", op: "updateShopRun", args: { time_min: 370 }, expect: "bad_value" },
   // v24: a run's own lines and «נקנה»
   {
     name: "a run's own lines", op: "addShopLines", run: "R", args: [{ name: " שקיות ", qty: " 2 חבילות ", unit: null }, { name: "כוסות" }], expect: "ok",

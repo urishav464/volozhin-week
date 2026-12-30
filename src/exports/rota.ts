@@ -112,7 +112,7 @@ function codes(data: Pick<RotaData, "cohorts" | "groups">): Map<number, string> 
 
 // ------------------------------------------------------------------ shifts
 
-/** The shift a minute of the day falls in, by the edition's cuts: [390, a) · [a, b) · [b, 1830). */
+/** The shift a minute of the day falls in, by the edition's cuts: [375, a) · [a, b) · [b, 1830). */
 export function shiftAt(edition: RotaEdition, min: number): ShiftIndex {
   const [a, b] = rotaShiftsOf(edition).cuts;
   return min < a ? 0 : min < b ? 1 : 2;
@@ -126,7 +126,7 @@ export function shiftOfStart(edition: RotaEdition, day: Day, min: number): Shift
   return shiftAt(edition, day === 0 && edition.first_day_from != null ? Math.max(min, edition.first_day_from) : min);
 }
 
-/** «בוקר ‎06:30–14:30» — the shift as the week has it that day (Sunday from the opening, Thursday to the close); the base block when no day is given. */
+/** «בוקר ‎06:15–14:30» — the shift as the week has it that day (Sunday from the opening, Thursday to the close); the base block when no day is given. */
 export function shiftText(edition: RotaEdition, shift: ShiftIndex, day?: Day): string {
   const label = rotaShiftsOf(edition).labels[shift];
   if (day == null) {

@@ -57,7 +57,7 @@ export const ROTA_VIEWS: readonly [RotaView, string][] = [
   ["loads", "עומס"],
 ];
 
-/** On a phone, how many leading cells make a row's card heading («בוקר 06:30–14:30 · מטבח»). */
+/** On a phone, how many leading cells make a row's card heading («בוקר 06:15–14:30 · מטבח»). */
 const CARD_KEYS: Partial<Record<RotaView, number>> = { board: 2, day: 2, kitchen: 2, staff: 2, lodging: 2, campus: 2 };
 
 /** Printed across the page: the wide ones. */

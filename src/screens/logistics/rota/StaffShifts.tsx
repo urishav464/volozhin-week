@@ -10,13 +10,13 @@
 // The transports (the logistics side only — this screen is the edition's logistics team's and admins'): ONE
 // cmds.transports() read (get_transports_for, so only what app.may_see_transport lets this viewer read); each one the
 // board shows (v25: requested or arranged — said so) a chip «הסעה HH:MM · <מרצה>» in the row holding its
-// pickup on the staff's clock (a pickup before 06:30 is the night of the day before), and for «הלוך ושוב» «הסעה חזרה»
+// pickup on the staff's clock (a pickup before 06:15 is the night of the day before), and for «הלוך ושוב» «הסעה חזרה»
 // at the teaching's end; a click opens that day on the transport board. Nothing of a transport is written to the rota, and /print/rota (every member's) never shows one. No phones.
 import { type FormEvent, Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { NewStaffShift, RotaStaffShift } from "../../../data/rota";
 import { ROTA_DAYS } from "../../../domain/rota";
-import { DAY_END, DAY_NAMES, STAFF_DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, parseClock } from "../../../domain/time";
+import { DAY_END, DAY_NAMES, type Day, fmt, fmtRange, LRM, nightLabel, onDayClock, parseClock } from "../../../domain/time";
 import { transportLegs } from "../../../exports/logistics";
 import { cohortsInOrder, staffWho } from "../../../exports/rota";
 import { dayRowIndexes, legText, OUTSIDE_ROWS, type PlacedLeg, placeLegs, rowEndsFrom, rowNight, staffSchedule, type StaffSchedule } from "../../../exports/staffSchedule";
@@ -39,15 +39,10 @@ type Panel = { kind: "new"; day: Day; row: number } | { kind: "edit" | "delete";
 const COLS = "8rem repeat(5, minmax(0, 1fr))";
 const HATCH = "bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(35_67_119/0.07)_6px_8px)]";
 
-/**
- * A typed time as the staff clock's minutes (06:30 → 06:30, STAFF_DAY_START — v27 moved the grid's opening only):
- * before 06:30 the night after the day; «06:30» as an end is the next morning's (1830).
- */
+/** A typed time as the day's minutes (v32: 06:15 → 06:30): before 06:15 the night after the day; as an end, up to «06:30» the next morning's (onDayClock). */
 function minutes(s: string, end: boolean): number | null {
   const v = parseClock(s);
-  if (v == null) return null;
-  const t = v % 1440;
-  return t < STAFF_DAY_START || (end && t === STAFF_DAY_START) ? t + 1440 : t;
+  return v == null ? null : onDayClock(v % 1440, end);
 }
 
 /** «‎02:00 (ליל ראשון–שני)», «‎06:30 (הבוקר שאחרי)» — an end in the extension's list. */
@@ -436,7 +431,7 @@ function StaffForm({ ctx, sched, rowIdx, title, initial, preset, day: day0, busy
     void onSave(
       v,
       formRefusal(setProblem, {
-        bad_value: "אחד הערכים לא תקין. השעות: «מ-» לפני «עד», בקפיצות של 5 דקות, מ-06:30 עד 06:30 למחרת.",
+        bad_value: "אחד הערכים לא תקין. השעות: «מ-» לפני «עד», בקפיצות של 5 דקות, מ-06:15 עד 06:30 למחרת.",
         name_required: who === "cohort" ? "צריך לבחור מכינה." : "צריך שם.",
       }),
     );

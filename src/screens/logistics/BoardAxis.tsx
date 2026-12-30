@@ -1,4 +1,4 @@
-// The transport board's time axis (the reset, phase 3): one day, 06:30 → 06:30 the next morning, time running with the
+// The transport board's time axis (the reset, phase 3): one day, 06:15 → 06:30 the next morning, time running with the
 // page (insetInlineStart: right to left). A lane per transport — the lesson a faint block, the outbound leg a bar from
 // the pickup to the start (or a hollow marker at the start when the pickup time is unknown), the return of «הלוך ושוב»
 // a marker at the teaching's end with no length — then a lane per staff shift (v20: no lead). Drawn for the eye only
@@ -80,7 +80,7 @@ function TransportTrack({ lane: t, onPick }: { lane: TransportLane; onPick: (les
         {/* the lesson itself: its teaching, as the list, the message and the escort's page say it (app.teach_end) */}
         <span data-teach={`${l.start_min}-${t.teachEnd}`} className="absolute inset-y-1.5 rounded border border-sage bg-sage-soft" style={pos(l.start_min, t.teachEnd)} />
         {o.kind === "bar" ? (
-          // a pickup before 06:30 starts at the axis' edge, square there, with a stroke: it began earlier (the list says when)
+          // a pickup before 06:15 starts at the axis' edge, square there, with a stroke: it began earlier (the list says when)
           <span data-outbound="bar" data-clamped={o.clamped} className={`absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full ${o.clamped ? "rounded-s-none" : ""} ${LEG[t.state]}`} style={pos(o.from, o.to)}>
             {o.clamped && <span className="absolute -inset-y-1.5 start-0 w-0.5 bg-ink" />}
           </span>

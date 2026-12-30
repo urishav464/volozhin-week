@@ -391,7 +391,7 @@ export function demoLogisticsStart(nowIso: string): string {
  * `?as=logistics` (the reset, phase 3 — that mode only; the default and trainee demos keep no pickup_min and the rota's
  * own three staff shifts): what the transport board draws, synthetic — the demo's three transports get pickup times
  * (Sunday's 08:30, arranged: 07:15; Monday's 08:30, the round trip requested beside a payment that waits: 06:10, before
- * the board's 06:30; Wednesday's 10:00, requested: a pickup row of its own at 08:45, no driver yet), and two
+ * the board's 06:15; Wednesday's 10:00, requested: a pickup row of its own at 08:45, no driver yet), and two
  * more staff shifts — Monday morning a name as typed, Wednesday the logistics member's. Placeholder words only («כתובת
  * לדוגמה»), never a number or an address that could be someone's.
  * Phase 4 (v19) adds: cohort «ב»'s staff can drive; and two items to buy («פריט לדוגמה 1/2», «2 (לדוגמה)» each) — v24:

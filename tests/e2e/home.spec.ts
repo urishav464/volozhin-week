@@ -291,7 +291,7 @@ test.describe("demo build — «עזרה»", () => {
     await expect(page.locator('[data-help-section="תורנויות"]')).toHaveCount(0);
     await page.locator('[data-help-all="all"]').click();
     await expect(page).toHaveURL(/\/help\?all=1$/);
-    await expect(page.locator('bdi[dir="ltr"]', { hasText: "06:30–14:30" })).toBeVisible();
+    await expect(page.locator('bdi[dir="ltr"]', { hasText: "06:15–14:30" })).toBeVisible();
     await noSidewaysScroll(page);
   });
 

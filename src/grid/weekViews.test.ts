@@ -146,14 +146,14 @@ describe("«הסעות»: the transports per shift", () => {
   const cells = transportCells(week, details);
   const at = (day: Day, s: 0 | 1 | 2) => cells[day][s].transports.map((t) => `${t.lessonId}:${t.leg}`);
 
-  it("the pickup in the shift its time falls in; a pickup before 06:30 in the night of the day before", () => {
+  it("the pickup in the shift its time falls in; a pickup before 06:15 (v32) in the night of the day before", () => {
     expect(at(0, 0)).toEqual(["3:pickup", "1:pickup"]); // in time order
     expect(cells[0][0].transports[1]).toMatchObject({ min: 435, at: 435, lessonDay: 0, state: "arranged", driver: "נהג/ת לדוגמה", text: `הסעה ${LRM}07:15 · מרצה לדוגמה 1` });
     // Monday's 06:10 is Sunday's night on the staff's clock
     expect(at(0, 2)).toEqual(["2:pickup"]);
     expect(cells[0][2].transports[0]).toMatchObject({ min: 370, at: 1810, lessonDay: 1, state: "requested", driver: null, text: `הסעה ${LRM}06:10 · מרצה לדוגמה 2` });
-    // Sunday's 06:00 has no night before it in the week: Sunday's morning, at 06:30
-    expect(cells[0][0].transports[0]).toMatchObject({ lessonId: 3, min: 360, at: 390, lessonDay: 0, text: `הסעה ${LRM}06:00 · מרצה לדוגמה 3` });
+    // Sunday's 06:00 has no night before it in the week: Sunday's morning, at 06:15
+    expect(cells[0][0].transports[0]).toMatchObject({ lessonId: 3, min: 360, at: 375, lessonDay: 0, text: `הסעה ${LRM}06:00 · מרצה לדוגמה 3` });
     // a 14:00 pickup for a 15:00 lesson: the morning (to 14:30), where its time is
     expect(at(3, 0)).toEqual(["5:pickup"]);
     expect(at(3, 1)).toEqual([]);

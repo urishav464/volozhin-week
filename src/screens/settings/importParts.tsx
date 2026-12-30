@@ -927,7 +927,7 @@ export function TrackingReview({
         )}
         <Fold title={plans ? `כל השיעורים (${plans.length})` : "כל השיעורים"} hint={plans ? `${kept === 1 ? "שיעור אחד לייבוא" : `${kept} לייבוא`} · ${plans.length - kept === 1 ? "מדולג אחד" : `${plans.length - kept} מדולגים`}` : "אחרי ההחלטה על «כפולה»"}>
           <p className="mb-2 text-sm text-ink-soft">
-            שעה לפני 06:30 שייכת ללילה שאחרי היום שנכתב («שלישי 00:30» ← ליל שלישי–רביעי) <Badge tone="accent">הצעה</Badge>
+            שעה לפני 06:15 שייכת ללילה שאחרי היום שנכתב («שלישי 00:30» ← ליל שלישי–רביעי) <Badge tone="accent">הצעה</Badge>
           </p>
           {groupRest.length > 0 && (
             <ul aria-label="קבוצות כפולה" className="mb-2 space-y-2">

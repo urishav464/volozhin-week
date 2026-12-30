@@ -90,7 +90,7 @@ export function buildModel(week: Week): GridModel {
     const free = freeCells(layout, day, week.lessons, week.edition);
     return {
       day,
-      placed: placeDay(layout, dayLessons),
+      placed: placeDay(layout, dayLessons, day),
       free,
       memorialFree: freeCells(layout, day, week.lessons, week.edition, "memorial"),
       balance: dayBalance(day, week, free.length),

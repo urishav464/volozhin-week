@@ -1,7 +1,7 @@
 // «משמרות צוות» as a schedule (v20, the owner's «לו"ז הצוות: יום × שעות הלו"ז, כמו ברשת») — pure. A column a day, a row
 // a time row of the grid that is active on some day of the week (walked as groupSchedule walks them: rowActive, so
 // Sunday before the opening and Thursday after the close are not the week's), and in each cell the staff whose hours
-// overlap the row's — by name, a team member's or typed, or «צוות <מכינה>». A night row (00:00–06:30) is the day's
+// overlap the row's — by name, a team member's or typed, or «צוות <מכינה>». A night row (00:00–06:15) is the day's
 // before it, as the grid's minutes are. A staff shift that overlaps no row of its day (a grid with gaps, after the
 // close) is never lost: it is listed apart (`outside`), the sheet's last row.
 //
@@ -10,11 +10,11 @@
 // transports into its own view (src/screens/logistics/rota/StaffShifts.tsx) through `placeLegs` — given legs it
 // computed from ONE get_transports_for read, for whom the database let read them.
 //
-// The two clocks: a staff shift runs 390–1830 on its day (06:30 → 06:30 the next morning); a transport's pickup_min
-// counts from 00:00 of the LESSON's day (0–1830). So a pickup before 06:30 is the previous day's night on the staff's
+// The two clocks: a staff shift runs 375–1830 on its day (06:15 → 06:30 the next morning, v32); a transport's pickup_min
+// counts from 00:00 of the LESSON's day (0–1830). So a pickup before 06:15 is the previous day's night on the staff's
 // clock (`onStaffClock`: minute + 1440 the day before) — and on Sunday, with no day before it in the week, Sunday's.
 import type { RotaData, RotaStaffShift } from "../data/rota";
-import { DAY_END, DAY_NAMES, STAFF_DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, overlaps } from "../domain/time";
+import { DAY_END, DAY_NAMES, DAY_START, type Day, fmt, fmtRange, LRM, nightLabel, overlaps } from "../domain/time";
 import type { Edition, GridRow, Week } from "../domain/types";
 import { rowActive } from "../grid/layout";
 import { SHEET, staffInOrder, staffWho } from "./rota";
@@ -85,7 +85,7 @@ export function rowEndsFrom(rows: readonly StaffScheduleRow[], day: Day, index: 
   return [...new Set(ends)].sort((a, b) => a - b);
 }
 
-/** A staff shift in a cell: in its first row «שם ‎06:30–14:30», in the rows after it the name alone. */
+/** A staff shift in a cell: in its first row «שם ‎06:15–14:30», in the rows after it the name alone. */
 function cellText(data: Pick<RotaData, "cohorts">, s: RotaStaffShift, isFirst: boolean): string {
   return isFirst ? `${staffWho(data, s)} ${LRM}${fmtRange(s.start_min, s.end_min)}` : staffWho(data, s);
 }
@@ -117,9 +117,9 @@ export const OUTSIDE_ROWS = "מחוץ לשורות הלו״ז";
 
 // ------------------------------------------------------------------ the transports (the logistics side only)
 
-/** A minute of a lesson's day (pickup_min's clock, 0–1830) on the staff's clock: before 06:30 it is the night of the day before; Sunday's stays Sunday's (null). */
+/** A minute of a lesson's day (pickup_min's clock, 0–1830) on the staff's clock: before 06:15 it is the night of the day before; Sunday's stays Sunday's (null). */
 export function onStaffClock(day: Day, min: number): { day: Day; min: number } | null {
-  if (min >= STAFF_DAY_START) return { day, min: Math.min(min, DAY_END) };
+  if (min >= DAY_START) return { day, min: Math.min(min, DAY_END) };
   if (day === 0) return null;
   return { day: (day - 1) as Day, min: min + 1440 };
 }
@@ -141,7 +141,7 @@ export interface TransportLeg {
   state: "requested" | "arranged";
 }
 
-/** A leg in the schedule: its column (the staff's clock — a pickup before 06:30 is the night before) and its row. */
+/** A leg in the schedule: its column (the staff's clock — a pickup before 06:15 is the night before) and its row. */
 export interface PlacedLeg extends TransportLeg {
   col: Day;
   row: number;
