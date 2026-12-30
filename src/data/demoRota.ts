@@ -31,7 +31,7 @@ import {
   type RotaShiftsSetting, type RotaStaffShift, STAFF_NUMBERS, staffCountsOf, type StaffPatch,
   // v24
   cleanBaseN, cleanDiet, cleanItemName, cleanItemQty, cleanLineKey, cleanLineName, cleanLineQty, cleanMealItem, cleanMealKey, cleanMealKind, cleanRunDay, cleanRunName,
-  checkLodgingChange, checkStay, cleanLodging, cleanPeople, cleanStay, type LodgingPatch, type NewLodging, type NewStay, type RotaLodging, type RotaLodgingStay,
+  checkLodgingChange, checkStay, cleanLodging, cleanPeople, cleanStay, type LodgingKind, type LodgingPatch, type NewLodging, type NewStay, type RotaLodging, type RotaLodgingStay,
   cleanRunTime, cleanShopLine, cleanShopRun, cleanUnit, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun, ROTA_LIMITS,
   type RotaMealItem, type RotaMealSetting, type RotaShopExtra, type RotaShopRun, type ShopLinePatch, type ShopRunPatch,
 } from "./rota";
@@ -732,10 +732,12 @@ export class DemoRota implements RotaPort {
   async updateLodging(id: number, patch: LodgingPatch): Promise<void> {
     const v = cleanLodging({ name: "-", ...patch });
     const p: LodgingPatch = {};
-    for (const k of ["name", "kind", "gender", "beds", "map_col", "map_row"] as const) if (patch[k] !== undefined) Object.assign(p, { [k]: v[k] });
+    for (const k of ["name", "kind", "gender", "beds", "map_x", "map_y"] as const) if (patch[k] !== undefined) Object.assign(p, { [k]: v[k] });
+    if (patch.map_x !== undefined) p.map_angle = v.map_angle; // v33: the angle goes with the place
     if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
     const { lodgings, stays } = this.beds;
     const l = this.row(lodgings, id);
+    cleanLodging({ ...l, ...p }); // v33: a «place» has neither beds nor whose
     checkLodgingChange({ ...l, ...p }, stays.filter((s) => s.lodging_id === id));
     if (p.name !== undefined && lodgings.some((x) => x.edition_id === l.edition_id && x.id !== id && x.name === p.name)) fail("rota_lodging_exists");
     Object.assign(l, p);
@@ -868,17 +870,18 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
     ["פריט לדוגמה ללא גלוטן", 2, "יח׳", "gf"],
   ];
   menu.forEach(([name, qty, unit, diet], i) => t.mealItems.push({ id: nextId(t.mealItems), edition_id: edition.id, ...dinner, name, qty, unit, diet, sort: i + 1 }));
-  // v31: five made-up buildings, one with its beds unknown, and «א»'s men in the first on Sunday night
+  // v31: five made-up buildings (v33: and a hall's name on the map), one with its beds unknown, and «א»'s men in the first on Sunday night
   t.lodgings ??= [];
   t.lodgingStays ??= [];
-  const buildings: [string, "caravan" | "yurt", "m" | "f" | null, number | null, number, number][] = [
-    ["קרוואן לדוגמה 1", "caravan", "m", 8, 2, 2],
-    ["קרוואן לדוגמה 2", "caravan", "m", null, 4, 2],
-    ["קרוואן לדוגמה 3", "caravan", "f", 8, 2, 5],
-    ["קרוואן לדוגמה 4", "caravan", "f", 6, 4, 5],
-    ["יורטה לדוגמה", "yurt", null, 25, 8, 3],
+  const buildings: [string, LodgingKind, "m" | "f" | null, number | null, number, number, number][] = [
+    ["קרוואן לדוגמה 1", "caravan", "m", 8, 160, 90, -20],
+    ["קרוואן לדוגמה 2", "caravan", "m", null, 330, 75, 10],
+    ["קרוואן לדוגמה 3", "caravan", "f", 8, 330, 700, 12],
+    ["קרוואן לדוגמה 4", "caravan", "f", 6, 400, 900, 0],
+    ["יורטה לדוגמה", "yurt", null, 25, 820, 90, 0],
+    ["אולם לדוגמה", "place", null, null, 345, 577, 25],
   ];
-  buildings.forEach(([name, kind, gender, beds, map_col, map_row], i) => t.lodgings!.push({ id: nextId(t.lodgings!), edition_id: edition.id, name, kind, gender, beds, map_col, map_row, sort: i + 1 }));
+  buildings.forEach(([name, kind, gender, beds, map_x, map_y, map_angle], i) => t.lodgings!.push({ id: nextId(t.lodgings!), edition_id: edition.id, name, kind, gender, beds, map_x, map_y, map_angle, sort: i + 1 }));
   const first = t.lodgings.find((l) => l.edition_id === edition.id)!;
   t.lodgingStays.push({ id: nextId(t.lodgingStays), edition_id: edition.id, lodging_id: first.id, day: 0, cohort_id: ofLetter("א"), who: "trainees", gender: "m", people: 6 });
 }

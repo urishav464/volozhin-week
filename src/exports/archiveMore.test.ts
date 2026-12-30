@@ -51,7 +51,7 @@ describe("the archive's 5ב-2 files", () => {
     const files = archiveFiles({ week: w, extras, more, schemaVersion: 11, exportedAt: AT });
     expect(Object.keys(files).sort()).toEqual(["README.txt", "edition.json", "kk.json", "memorial.json", PERSONAL_FILE, "sources.json", "speakers.json", "tracking.xlsx"].sort());
     const json = (k: string) => JSON.parse(strFromU8(files[k]));
-    expect(json("edition.json")).toMatchObject({ format_version: 14, escort_ticks: [{ lesson_id: 1, item: "met" }] });
+    expect(json("edition.json")).toMatchObject({ format_version: 15, escort_ticks: [{ lesson_id: 1, item: "met" }] });
     // v26 (format 11): the staff's recommendations and the areas' owners, as the Week holds them — no day owners
     expect(json("edition.json")).toMatchObject({ recommendations: w.recommendations, area_owners: w.areaOwners });
     expect(json("edition.json")).not.toHaveProperty("day_owners");
@@ -259,7 +259,7 @@ describe("the archive's «תורנויות» (v16)", () => {
     for (const [name, bytes] of Object.entries(files)) if (!name.endsWith(".xlsx")) expect(strFromU8(bytes), name).not.toMatch(/טלפון שדלף|head_phone/);
     expect(files[PERSONAL_FILE]).toBeUndefined(); // no phone given: no personal-data file
     expect(strFromU8(files["README.txt"])).toContain("rota.json: התורנויות");
-    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(14);
+    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(15);
     // v24 (format 9): the food's four lists, as load_rota answered them — none in this rota
     expect([json.meals, json.mealItems, json.shopRuns, json.shopExtras]).toEqual([[], [], [], []]);
     // not read (an older caller): no rota.json, and the README says so
@@ -306,7 +306,7 @@ describe("the archive's «תורנויות» (v16)", () => {
       shopRuns: [{ id: 1, edition_id: 1, name: "מוצ״ש", day: -1, time_min: 1260 }],
       shopExtras: [{ id: 1, edition_id: 1, run_id: 1, kind: "line", name: "פריט נוסף לדוגמה", qty: "2", unit: null, line_key: null, bought: true, sort: 1 }],
       // v31 (format 14)
-      lodgings: [{ id: 1, edition_id: 1, name: "קרוואן לדוגמה", kind: "caravan", gender: "m", beds: 8, map_col: 1, map_row: 1, sort: 1 }],
+      lodgings: [{ id: 1, edition_id: 1, name: "קרוואן לדוגמה", kind: "caravan", gender: "m", beds: 8, map_x: 1, map_y: 1, map_angle: 0, sort: 1 }],
       lodgingStays: [{ id: 1, edition_id: 1, lodging_id: 1, day: 0, cohort_id: 1, who: "trainees", gender: "m", people: 4 }],
     };
     const json = JSON.parse(strFromU8(archiveFiles({ week: w, extras, more: { ...base, rota: r, rotaPhones: [] }, schemaVersion: 24, exportedAt: AT })["rota.json"]));

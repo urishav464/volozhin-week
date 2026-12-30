@@ -357,7 +357,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(32);
+        expect(w.schema_version).toBe(33);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );
@@ -501,7 +501,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       "rota_lodging_stays.cohort_id:INSERT", "rota_lodging_stays.day:INSERT", "rota_lodging_stays.edition_id:INSERT", "rota_lodging_stays.gender:INSERT",
       "rota_lodging_stays.lodging_id:INSERT", "rota_lodging_stays.people:INSERT,UPDATE", "rota_lodging_stays.who:INSERT",
       "rota_lodgings.beds:INSERT,UPDATE", "rota_lodgings.edition_id:INSERT", "rota_lodgings.gender:INSERT,UPDATE", "rota_lodgings.kind:INSERT,UPDATE",
-      "rota_lodgings.map_col:INSERT,UPDATE", "rota_lodgings.map_row:INSERT,UPDATE", "rota_lodgings.name:INSERT,UPDATE", "rota_lodgings.sort:INSERT,UPDATE",
+      "rota_lodgings.map_angle:INSERT,UPDATE", "rota_lodgings.map_x:INSERT,UPDATE", "rota_lodgings.map_y:INSERT,UPDATE", "rota_lodgings.name:INSERT,UPDATE", "rota_lodgings.sort:INSERT,UPDATE",
       "rota_meal_items.day:INSERT", "rota_meal_items.diet:INSERT,UPDATE", "rota_meal_items.edition_id:INSERT", "rota_meal_items.name:INSERT,UPDATE",
       "rota_meal_items.qty:INSERT,UPDATE", "rota_meal_items.sort:INSERT,UPDATE", "rota_meal_items.start_min:INSERT", "rota_meal_items.unit:INSERT,UPDATE",
       "rota_meal_settings.base_n:INSERT,UPDATE", "rota_meal_settings.catering_sent_at:INSERT,UPDATE", "rota_meal_settings.day:INSERT",

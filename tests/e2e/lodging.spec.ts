@@ -1,8 +1,8 @@
 // «מכינות ותורנויות ← לינה» (schema v31) in a real browser, at every width, on the demo build (the instructor; five made-up
 // buildings, «א»'s 6 men in the first on Sunday night): the page is the area's seventh pill; a night's taken and free beds
-// and who still has none; the map on a computer leads to the building's card, a phone has the list alone; a cohort placed
+// and who still has none; the drawn map (v33) shows the free beds, a phone comes closer with a tap, and a building picked opens beside it; a cohort placed
 // for two nights at once, a refusal said beside the form with nothing written, a number fixed, a line removed; a pasted
-// list of buildings; a building edited and deleted behind a Confirm. Nothing scrolls sideways. Synthetic data only.
+// list of buildings, and one that only moves them on the map; a building placed by a click on its form's map, edited and deleted behind a Confirm. Nothing scrolls sideways. Synthetic data only.
 import { expect, type Page, test } from "@playwright/test";
 import { noSidewaysScroll } from "./helpers";
 
@@ -16,24 +16,28 @@ test.describe("demo build", () => {
     await expect(page).toHaveURL(/\/logistics\/rota\/lodging$/);
     const night = page.locator("[data-lodging-night]");
     await expect(night).toHaveAttribute("data-lodging-night", "0");
+    await night.locator("summary", { hasText: "כל המבנים ברשימה" }).click();
     const first = night.locator('[data-lodging="קרוואן לדוגמה 1"]');
     await expect(first).toContainText("תפוס 6 · פנוי 2");
     await expect(night.locator('[data-lodging="קרוואן לדוגמה 2"]')).toContainText("פנוי TBD");
     await expect(night.locator("[data-lodging-sum]")).toContainText("תפוסות 6 מיטות");
     await noSidewaysScroll(page);
 
-    // the map: a computer's; its cell opens the building's card and takes the focus there
-    const map = night.locator("[data-lodging-map]");
-    const head = first.locator("button").first();
-    if (page.viewportSize()!.width >= 768) {
-      await map.getByRole("button", { name: /^קרוואן לדוגמה 1/ }).click();
-      await expect(head).toBeFocused();
-    } else {
-      await expect(map).toBeHidden();
-      await head.click();
+    // the map: a building on it opens its own part, which takes the focus; a phone's shows the numbers first, a tap comes closer
+    const map = night.locator("[data-campus-map]");
+    const open = night.locator('[data-lodging-open="קרוואן לדוגמה 1"]');
+    const onMap = map.getByRole("button", { name: /^קרוואן לדוגמה 1, בנים, 2 פנויות/ });
+    if (page.viewportSize()!.width < 768) {
+      await expect(map).not.toContainText("קרוואן לדוגמה 1");
+      await onMap.click();
+      await expect(open).toHaveCount(0);
     }
-    await expect(head).toHaveAttribute("aria-expanded", "true");
-    const add = first.getByRole("form", { name: "שיבוץ מכינה: קרוואן לדוגמה 1" });
+    await expect(map).toContainText("קרוואן לדוגמה 1");
+    await onMap.click();
+    await expect(open.getByRole("heading", { name: "קרוואן לדוגמה 1" })).toBeFocused();
+    await expect(onMap).toHaveAttribute("aria-pressed", "true");
+    const head = open;
+    const add = open.getByRole("form", { name: "שיבוץ מכינה: קרוואן לדוגמה 1" });
     await noSidewaysScroll(page);
 
     // staff beside trainees: refused in words, nothing written
@@ -54,7 +58,7 @@ test.describe("demo build", () => {
     await expect(head).toContainText("מלא");
 
     // a number fixed, a line removed
-    const line = first.getByRole("form", { name: /^שינוי:/ }).first();
+    const line = open.getByRole("form", { name: /^שינוי:/ }).first();
     await line.getByRole("textbox").fill("5");
     await line.getByRole("button", { name: "שמירה" }).click();
     await expect(head).toContainText("תפוס 7 · פנוי 1");
@@ -71,7 +75,7 @@ test.describe("demo build", () => {
     await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, בנים, שמונה");
     await paste.getByRole("button", { name: "הוספה" }).click();
     await expect(paste.getByRole("alert")).toContainText("יש שורה שלא הובנה");
-    await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, בנים, 8, 6, 2\nיורטה לדוגמה 9, , 25");
+    await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, בנים, 8\nיורטה לדוגמה 9, , 25");
     await paste.getByRole("button", { name: "הוספה" }).click();
     await expect(toast(page, "נוספו 2 מבנים")).toBeVisible();
     await expect(night.locator("[data-lodging]")).toHaveCount(7);
@@ -80,7 +84,27 @@ test.describe("demo build", () => {
     const edit = buildings.getByRole("form", { name: "עריכה: קרוואן לדוגמה 8" });
     await edit.getByLabel(/^מיטות/).fill("6");
     await edit.getByRole("button", { name: "שמירה" }).click();
-    await expect(night.locator('[data-lodging="קרוואן לדוגמה 8"]')).toContainText("פנוי 6");
+    const eighth = night.locator('[data-lodging="קרוואן לדוגמה 8"]');
+    await expect(eighth).toContainText("פנוי 6");
+    // a name already there: the paste only moves it; then a click on the form's own map
+    await expect(eighth).toContainText("לא על המפה");
+    await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, , , 600, 300, 20\nאולם לדוגמה 2, שם במפה, , 500, 500");
+    await paste.getByRole("button", { name: "הוספה" }).click();
+    await expect(toast(page, "נוסף מבנה אחד · מבנה אחד זז במפה")).toBeVisible();
+    await expect(eighth).not.toContainText("לא על המפה");
+    await expect(eighth).toContainText("פנוי 6");
+    await expect(night.locator("[data-lodging]")).toHaveCount(7);
+    await buildings.getByRole("button", { name: "עריכה: קרוואן לדוגמה 8" }).click();
+    await edit.locator("summary", { hasText: "מקום על המפה" }).click();
+    const drawing = edit.locator("[data-campus-map] svg");
+    if (page.viewportSize()!.width < 768) await edit.getByRole("button", { name: "הגדלת המפה" }).click({ clickCount: 3 });
+    await drawing.click({ position: { x: 200, y: 150 } });
+    await expect(edit.getByLabel(/^משמאל/)).not.toHaveValue("600");
+    await edit.getByRole("button", { name: "סיבוב ימינה" }).click();
+    await expect(edit.getByLabel(/^זווית/)).toHaveValue("30");
+    await noSidewaysScroll(page);
+    await edit.getByRole("button", { name: "שמירה" }).click();
+    await expect(edit).toHaveCount(0);
     await buildings.getByRole("button", { name: "מחיקה: קרוואן לדוגמה 1" }).click();
     const confirm = buildings.getByRole("group", { name: "אישור" });
     await expect(confirm).toContainText("יימחק גם מי שמשובצים בו, בכל הלילות.");

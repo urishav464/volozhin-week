@@ -1,35 +1,38 @@
 // «מכינות ותורנויות ← לינה» (schema v31) — which cohort sleeps in which caravan or yurt, night by night: counts, never a
 // name (the names are a later step). Two parts:
-//   «מי ישנים איפה»  a night picker (the nights people sleep here), how many of each cohort still have no bed, a simple
-//                     map (a computer's width; a phone has the list alone) and every building: taken, free (TBD where its
-//                     beds are), who sleeps in it — opened: a cohort added for one night or several in ONE insert (all or
-//                     nothing), a number fixed, a line removed.
-//   «המבנים»          a building added, changed, deleted, or a list pasted (parseLodgings).
+//   «מי ישנים איפה»  a night picker (the nights people sleep here), how many of each cohort still have no bed, the drawn
+//                     map (v33, CampusMap) and the same buildings as a list: taken, free (TBD where its beds are). A building
+//                     picked in either opens beside the map: who sleeps in it, a cohort added for one night or several in
+//                     ONE insert (all or nothing), a number fixed, a line removed.
+//   «המבנים»          a building (or a hall's name on the map) added, changed, moved, deleted, or a list pasted
+//                     (parseLodgings; a name already there: only its place on the map changes).
 // The rules are the database's (the owner's: men and women apart, trainees and staff apart, no staff in a yurt, never more
 // than the beds), said beside the form. Who writes is the rota's (app.may_write_rota); everyone else here reads.
-import { type FormEvent, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  cleanLodging, cleanPeople, type LodgingKind, type NewLodging, parseLodgings, ROTA_LIMITS, type RotaLodging, type RotaLodgingStay, type StayWho,
+  cleanLodging, cleanPeople, type LodgingKind, type NewLodging, parseLodgings, ROTA_LIMITS, type RotaData, type RotaLodging, type RotaLodgingStay, type StayWho,
 } from "../../../data/rota";
-import { type BuildingNight, type CohortNight, lodgingAt, lodgingDays, type ToPlace } from "../../../domain/lodging";
+import { type BuildingNight, type CohortNight, freeBy, lodgingAt, lodgingDays, nightGender, type ToPlace } from "../../../domain/lodging";
 import { presentAt } from "../../../domain/rota";
 import type { Day } from "../../../domain/time";
 import { cohortsInOrder, nightName } from "../../../exports/rota";
 import { Badge, Button, CHOICE, CHOICE_OFF, CHOICE_ON, Confirm, Field, Fold, INPUT, useFocusBack } from "../../settings/kit";
+import { CampusMap, freeWords, mapColor } from "./CampusMap";
 import { CARD, formRefusal, intOrNull, LineActions, Part, Problem, refusalOf, type RotaCtx } from "./parts";
 
 const WHOSE = { m: "בנים", f: "בנות" } as const;
 const WHO: Record<StayWho, string> = { trainees: "חניכים", staff: "צוות" };
-const KIND: Record<LodgingKind, string> = { caravan: "קרוואן", yurt: "יורטה" };
-/** A building's name takes no phone or e-mail; the map's cell takes both numbers. */
+const KIND: Record<LodgingKind, string> = { caravan: "קרוואן", yurt: "יורטה", place: "שם במפה" };
+/** A building's name takes no phone or e-mail; a place on the map takes both numbers. */
 const WORDS = {
   rota_contact_in_text: "יש כאן טלפון או מייל. בשם של מבנה לא כותבים אותם.",
-  bad_value: `השם עד ${ROTA_LIMITS.lodgingName} תווים, המיטות מ-1 עד ${ROTA_LIMITS.beds}, ובמפה בוחרים גם טור וגם שורה (או אף אחד מהם).`,
+  bad_value: `השם עד ${ROTA_LIMITS.lodgingName} תווים, המיטות מ-1 עד ${ROTA_LIMITS.beds}, ובמפה רושמים את שני המספרים (או אף אחד מהם), והזווית מ-‎90- עד 90.`,
 };
 
 const whose = (g: "m" | "f" | null) => (g ? WHOSE[g] : "בנים או בנות");
 const bedsWord = (n: number | null) => (n == null ? "מיטות: TBD" : n === 1 ? "מיטה אחת" : `${n} מיטות`);
 const freeWord = (b: BuildingNight) => (b.free == null ? `תפוס ${b.taken} · פנוי TBD` : b.free === 0 ? "מלא" : `תפוס ${b.taken} · פנוי ${b.free}`);
+const cohortName = (data: RotaData, id: number) => data.cohorts.find((c) => c.id === id)?.name ?? "?";
 /** A line of a building's night: «א׳ · חניכים · בנים · 6». */
 const stayWho = (s: Pick<RotaLodgingStay, "who" | "gender">) => `${WHO[s.who]} · ${WHOSE[s.gender]}`;
 
@@ -51,14 +54,24 @@ function Night({ ctx, days, day, pick }: { ctx: RotaCtx; days: Day[]; day: Day; 
   const { data } = ctx;
   const name = useId();
   const at = useMemo(() => lodgingAt(data, day), [data, day]);
-  const [open, setOpen] = useState<number | null>(null);
-  const cards = useRef(new Map<number, HTMLButtonElement>());
-  const known = at.buildings.filter((b) => b.free != null);
-  const tbd = at.buildings.length - known.length;
-  const show = (id: number) => {
+  const places = useMemo(() => (data.lodgings ?? []).filter((l) => l.kind === "place"), [data.lodgings]);
+  const [openId, setOpen] = useState<number | null>(null);
+  const open = at.buildings.find((b) => b.lodging.id === openId);
+  const panel = useRef<HTMLHeadingElement>(null);
+  const [picks, setPicks] = useState(0);
+  const tbd = at.buildings.filter((b) => b.free == null).length;
+  const placed = at.buildings.filter((b) => b.lodging.map_x != null).length;
+  const free = freeBy(at.buildings);
+  const pickOne = (id: number) => {
     setOpen(id);
-    cards.current.get(id)?.focus();
+    setPicks((n) => n + 1);
   };
+  // the picked building's own part takes the focus, and comes into sight on a phone
+  useEffect(() => {
+    if (picks === 0) return;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "nearest" });
+  }, [picks]);
   return (
     <Part title="מי ישנים איפה" data-lodging-night={String(day)}>
       <fieldset>
@@ -77,29 +90,41 @@ function Night({ ctx, days, day, pick }: { ctx: RotaCtx; days: Day[]; day: Day; 
       ) : (
         <>
           <p data-lodging-sum className="text-sm text-ink">
-            תפוסות {at.buildings.reduce((n, b) => n + b.taken, 0)} מיטות · פנויות {known.reduce((n, b) => n + b.free!, 0)}
-            {tbd > 0 && ` (בלי ${tbd === 1 ? "מבנה אחד שהמיטות שלו" : `${tbd} מבנים שהמיטות שלהם`} TBD)`}
+            תפוסות {at.buildings.reduce((n, b) => n + b.taken, 0)} מיטות · פנויות:
+            {([["m", "לבנים"], ["f", "לבנות"], [null, "לבנים או לבנות"]] as const).map(([g, label]) => (
+              <span key={label} className="ms-3 inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-3.5 rounded-sm" style={{ background: mapColor(g).bed }} />
+                {label} <b className="text-lg text-navy">{free[g ?? "either"]}</b>
+              </span>
+            ))}
+            {tbd > 0 && <span className="ms-3 text-ink-soft">(בלי {tbd === 1 ? "מבנה אחד שהמיטות שלו" : `${tbd} מבנים שהמיטות שלהם`} TBD)</span>}
           </p>
           <ToPlaceList cohorts={at.cohorts} />
-          <LodgingMap buildings={at.buildings} open={open} show={show} />
-          <ul aria-label={`המבנים ב${nightName(day)}`} className="grid items-start gap-2 md:grid-cols-2 xl:grid-cols-3">
-            {at.buildings.map((b) => (
-              <Building
-                key={`${b.lodging.id}-${day}`}
-                ctx={ctx}
-                b={b}
-                day={day}
-                days={days}
-                cohorts={at.cohorts}
-                open={open === b.lodging.id}
-                toggle={() => setOpen(open === b.lodging.id ? null : b.lodging.id)}
-                headRef={(el) => {
-                  if (el) cards.current.set(b.lodging.id, el);
-                  else cards.current.delete(b.lodging.id);
-                }}
-              />
-            ))}
-          </ul>
+          <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_19rem]">
+            {placed > 0 ? (
+              <CampusMap buildings={at.buildings} places={places} selected={openId} label={(b) => `${b.lodging.name}, ${whose(b.lodging.gender)}, ${freeWords(b.free)}`} pick={pickOne} />
+            ) : (
+              <p className="rounded-lg bg-sand-soft p-3 text-sm text-ink">עוד אין מבנים על המפה. מוסיפים להם מקום ב«המבנים» למטה.</p>
+            )}
+            <div data-lodging-open={open?.lodging.name ?? ""} className="rounded-xl border border-line bg-card p-3">
+              {open ? <Building key={`${open.lodging.id}-${day}`} ctx={ctx} b={open} day={day} days={days} cohorts={at.cohorts} headRef={panel} /> : <p className="text-sm text-ink-soft">בוחרים מבנה במפה או ברשימה, וכאן רואים מי ישנים בו ומשבצים.</p>}
+            </div>
+          </div>
+          <Fold title="כל המבנים ברשימה" size="sm" defaultOpen={placed < at.buildings.length}>
+            <ul aria-label={`המבנים ב${nightName(day)}`} className="grid items-start gap-2 md:grid-cols-2 xl:grid-cols-3">
+              {at.buildings.map((b) => (
+                <li key={b.lodging.id} data-lodging={b.lodging.name} className={`min-w-0 rounded-lg border bg-card ${b === open ? "border-navy" : "border-line"}`}>
+                  <button type="button" aria-pressed={b === open} onClick={() => pickOne(b.lodging.id)} className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg p-3 text-start hover:bg-accent-soft">
+                    <span className="font-bold text-navy">{b.lodging.name}</span>
+                    <Badge>{whose(b.lodging.gender)}</Badge>
+                    {b.lodging.map_x == null && <span className="text-sm text-ink-soft">לא על המפה</span>}
+                    <span className="ms-auto text-sm text-ink">{freeWord(b)}</span>
+                    {b.stays.length > 0 && <span className="basis-full text-sm text-ink-soft">{b.stays.map((s) => `${cohortName(data, s.cohort_id)} · ${stayWho(s)}: ${s.people}`).join(" | ")}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Fold>
         </>
       )}
     </Part>
@@ -137,80 +162,37 @@ function ToPlaceList({ cohorts }: { cohorts: CohortNight[] }) {
   );
 }
 
-/** The simple map: a cell per building placed on it, the grid's left the map's left; a cell leads to the building's card. */
-function LodgingMap({ buildings, open, show }: { buildings: BuildingNight[]; open: number | null; show: (id: number) => void }) {
-  const cells = new Map<string, BuildingNight[]>();
-  for (const b of buildings) {
-    if (b.lodging.map_col == null) continue;
-    const k = `${b.lodging.map_col}-${b.lodging.map_row}`;
-    cells.set(k, [...(cells.get(k) ?? []), b]);
-  }
-  if (cells.size === 0) return null;
-  return (
-    <div data-lodging-map role="group" aria-label="מפה סכמטית" className="hidden rounded-lg border border-line bg-paper-light p-2 md:block">
-      <div dir="ltr" className="grid gap-1" style={{ gridTemplateColumns: `repeat(${ROTA_LIMITS.mapCols}, minmax(0, 1fr))` }}>
-        {[...cells.values()].map((here) => (
-          <div key={here[0].lodging.id} className="space-y-1" style={{ gridColumn: here[0].lodging.map_col!, gridRow: here[0].lodging.map_row! }}>
-            {here.map((b) => (
-              <button
-                key={b.lodging.id}
-                type="button"
-                dir="rtl"
-                aria-pressed={open === b.lodging.id}
-                onClick={() => show(b.lodging.id)}
-                className={`block min-h-14 w-full rounded-md border px-1 py-1 text-center text-xs text-ink hover:border-navy ${b.free === 0 ? "bg-sand-soft" : "bg-card"} ${open === b.lodging.id ? "border-navy ring-1 ring-navy" : "border-line"}`}
-              >
-                <span className="block font-bold break-words text-navy">{b.lodging.name}</span>
-                <span className="block">{whose(b.lodging.gender)}</span>
-                <span className="block">{b.free === 0 ? "מלא" : `פנוי ${b.free ?? "TBD"}`}</span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Building({ ctx, b, day, days, cohorts, open, toggle, headRef }: {
-  ctx: RotaCtx;
-  b: BuildingNight;
-  day: Day;
-  days: Day[];
-  cohorts: CohortNight[];
-  open: boolean;
-  toggle: () => void;
-  headRef: (el: HTMLButtonElement | null) => void;
-}) {
-  const { data, mayWrite } = ctx;
+/** The picked building on the picked night: its beds, who sleeps in it, and a cohort placed. */
+function Building({ ctx, b, day, days, cohorts, headRef }: { ctx: RotaCtx; b: BuildingNight; day: Day; days: Day[]; cohorts: CohortNight[]; headRef: RefObject<HTMLHeadingElement | null> }) {
   const l = b.lodging;
-  const letter = (id: number) => data.cohorts.find((c) => c.id === id)?.name ?? "?";
+  const c = mapColor(nightGender(b));
   return (
-    <li data-lodging={l.name} className={`min-w-0 rounded-lg border bg-card ${open ? "border-navy md:col-span-2 xl:col-span-3" : "border-line"}`}>
-      <button ref={headRef} type="button" aria-expanded={open} onClick={toggle} className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg p-3 text-start hover:bg-accent-soft">
-        <span className="font-bold text-navy">{l.name}</span>
-        <Badge>{whose(l.gender)}</Badge>
-        <span className="ms-auto text-sm text-ink">{freeWord(b)}</span>
-        {!open && b.stays.length > 0 && (
-          <span className="basis-full text-sm text-ink-soft">{b.stays.map((s) => `${letter(s.cohort_id)} · ${stayWho(s)}: ${s.people}`).join(" | ")}</span>
-        )}
-      </button>
-      {open && (
-        <div className="space-y-3 border-t border-line p-3">
-          <p className="text-sm text-ink-soft">
-            {KIND[l.kind]} · {bedsWord(l.beds)}
-          </p>
-          {b.stays.length === 0 ? <p className="text-sm text-ink-soft">אף אחד עוד לא ישן כאן ב{nightName(day)}.</p> : (
-            <ul className="divide-y divide-line">
-              {b.stays.map((s) => (
-                <Stay key={s.id} ctx={ctx} s={s} who={`${letter(s.cohort_id)} · ${stayWho(s)}`} />
-              ))}
-            </ul>
-          )}
-          {mayWrite && <AddStay ctx={ctx} b={b} day={day} days={days} cohorts={cohorts} />}
+    <div className="space-y-3">
+      <div>
+        <h4 ref={headRef} tabIndex={-1} className="font-display text-xl font-bold text-navy">
+          {l.name}
+        </h4>
+        <p className="text-sm text-ink-soft">
+          {KIND[l.kind]} · {whose(l.gender)} · {bedsWord(l.beds)} · {nightName(day)}
+        </p>
+      </div>
+      {l.beds != null && l.beds <= 40 && (
+        <div aria-hidden="true" className="flex flex-wrap gap-1">
+          {Array.from({ length: l.beds }, (_, i) => (
+            <span key={i} className="h-6 w-5 rounded border" style={{ borderColor: c.line, background: i < b.taken ? c.bed : "transparent" }} />
+          ))}
         </div>
       )}
-    </li>
+      <p className="font-bold text-ink">{freeWord(b)}</p>
+      {b.stays.length === 0 ? <p className="text-sm text-ink-soft">אף אחד עוד לא ישן כאן ב{nightName(day)}.</p> : (
+        <ul className="divide-y divide-line">
+          {b.stays.map((s) => (
+            <Stay key={s.id} ctx={ctx} s={s} who={`${cohortName(ctx.data, s.cohort_id)} · ${stayWho(s)}`} />
+          ))}
+        </ul>
+      )}
+      {ctx.mayWrite && <AddStay ctx={ctx} b={b} day={day} days={days} cohorts={cohorts} />}
+    </div>
   );
 }
 
@@ -353,9 +335,10 @@ function Buildings({ ctx }: { ctx: RotaCtx }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const all = data.lodgings ?? [];
+  const sleeping = all.filter((l) => l.kind !== "place").length;
   if (!mayWrite) return null;
   return (
-    <Part title="המבנים" aside={all.length === 0 ? undefined : all.length === 1 ? "מבנה אחד" : `${all.length} מבנים`} data-lodging-buildings="">
+    <Part title="המבנים" aside={sleeping === 0 ? undefined : sleeping === 1 ? "מבנה אחד" : `${sleeping} מבנים`} data-lodging-buildings="">
       {all.length > 0 && (
         <Fold title="רשימת המבנים" hint="עריכה ומחיקה" size="sm">
           <ul className="divide-y divide-line">
@@ -370,7 +353,9 @@ function Buildings({ ctx }: { ctx: RotaCtx }) {
                   {editing === l.id ? <LodgingForm ctx={ctx} lodging={l} done={done} /> : (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="min-w-0 text-sm">
-                        <span className="font-bold text-navy">{l.name}</span> · {KIND[l.kind]} · {whose(l.gender)} · {bedsWord(l.beds)}
+                        <span className="font-bold text-navy">{l.name}</span> · {KIND[l.kind]}
+                        {l.kind !== "place" && ` · ${whose(l.gender)} · ${bedsWord(l.beds)}`}
+                        {l.map_x == null && " · לא על המפה"}
                       </span>
                       <LineActions
                         name={l.name}
@@ -409,11 +394,14 @@ function Buildings({ ctx }: { ctx: RotaCtx }) {
   );
 }
 
+/** A whole number, below 0 too; empty: null; anything else: NaN (the cleaner refuses it). */
+const signed = (v: string) => (v.trim() === "" ? null : /^-?\d+$/.test(v.trim()) ? Number(v) : Number.NaN);
+
 function LodgingForm({ ctx, lodging: l, done }: { ctx: RotaCtx; lodging?: RotaLodging; done?: () => void }) {
-  const { port, week, busy, act } = ctx;
+  const { port, week, data, busy, act } = ctx;
   const id = useId();
   const str = (n: number | null | undefined) => (n == null ? "" : String(n));
-  const start = { name: l?.name ?? "", kind: l?.kind ?? ("caravan" as LodgingKind), gender: l?.gender ?? "", beds: str(l?.beds), col: str(l?.map_col), row: str(l?.map_row) };
+  const start = { name: l?.name ?? "", kind: l?.kind ?? ("caravan" as LodgingKind), gender: l?.gender ?? "", beds: str(l?.beds), x: str(l?.map_x), y: str(l?.map_y), angle: str(l?.map_angle) };
   const [f, setF] = useState(start);
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Partial<typeof start>) => setF((x) => ({ ...x, ...patch }));
@@ -421,7 +409,11 @@ function LodgingForm({ ctx, lodging: l, done }: { ctx: RotaCtx; lodging?: RotaLo
   const save = (ev: FormEvent) => {
     ev.preventDefault();
     setProblem(null);
-    const row: NewLodging = { name: f.name, kind: f.kind, gender: f.gender === "" ? null : (f.gender as "m" | "f"), beds: intOrNull(f.beds), map_col: intOrNull(f.col), map_row: intOrNull(f.row) };
+    const isPlace = f.kind === "place";
+    const row: NewLodging = {
+      name: f.name, kind: f.kind, gender: isPlace || f.gender === "" ? null : (f.gender as "m" | "f"), beds: isPlace ? null : intOrNull(f.beds),
+      map_x: intOrNull(f.x), map_y: intOrNull(f.y), map_angle: signed(f.angle),
+    };
     const refused = formRefusal(setProblem, WORDS);
     if (refused(refusalOf(() => cleanLodging(row)))) return;
     void act(k, () => (l ? port.rota.updateLodging(l.id, row) : port.rota.addLodgings(week.edition.id, [row])), l ? "המבנה נשמר" : "המבנה נוסף", refused).then((ok) => {
@@ -430,7 +422,13 @@ function LodgingForm({ ctx, lodging: l, done }: { ctx: RotaCtx; lodging?: RotaLo
       else setF(start);
     });
   };
-  const cells = (n: number) => Array.from({ length: n }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>);
+  // the map in the form: the others as they are, this one where the form says
+  const others = (data.lodgings ?? []).filter((x) => x.id !== l?.id);
+  const here: RotaLodging = {
+    id: l?.id ?? 0, edition_id: week.edition.id, sort: 0, name: f.name, kind: f.kind, gender: f.gender === "" ? null : (f.gender as "m" | "f"), beds: intOrNull(f.beds),
+    map_x: intOrNull(f.x), map_y: intOrNull(f.y), map_angle: signed(f.angle),
+  };
+  const drawn = [...others, ...(here.map_x != null && here.map_y != null ? [here] : [])];
   return (
     <form onSubmit={save} aria-label={l ? `עריכה: ${l.name}` : "מבנה חדש"} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -441,31 +439,51 @@ function LodgingForm({ ctx, lodging: l, done }: { ctx: RotaCtx; lodging?: RotaLo
           <select id={`${id}-kind`} value={f.kind} onChange={(ev) => set({ kind: ev.target.value as LodgingKind })} className={INPUT}>
             <option value="caravan">{KIND.caravan}</option>
             <option value="yurt">{KIND.yurt}</option>
+            <option value="place">{KIND.place} (אולם, משרד)</option>
           </select>
         </Field>
-        <Field id={`${id}-gender`} label="של מי">
-          <select id={`${id}-gender`} value={f.gender} onChange={(ev) => set({ gender: ev.target.value })} className={INPUT}>
-            <option value="">{whose(null)}</option>
-            <option value="m">{WHOSE.m}</option>
-            <option value="f">{WHOSE.f}</option>
-          </select>
-        </Field>
-        <Field id={`${id}-beds`} label="מיטות (ריק: לא ידוע)">
-          <input id={`${id}-beds`} inputMode="numeric" value={f.beds} onChange={(ev) => set({ beds: ev.target.value })} className={INPUT} />
-        </Field>
-        <Field id={`${id}-col`} label="טור במפה (1 משמאל)">
-          <select id={`${id}-col`} value={f.col} onChange={(ev) => set({ col: ev.target.value })} className={INPUT}>
-            <option value="">לא במפה</option>
-            {cells(ROTA_LIMITS.mapCols)}
-          </select>
-        </Field>
-        <Field id={`${id}-row`} label="שורה במפה (1 למעלה)">
-          <select id={`${id}-row`} value={f.row} onChange={(ev) => set({ row: ev.target.value })} className={INPUT}>
-            <option value="">לא במפה</option>
-            {cells(ROTA_LIMITS.mapRows)}
-          </select>
-        </Field>
+        {f.kind !== "place" && (
+          <>
+            <Field id={`${id}-gender`} label="של מי">
+              <select id={`${id}-gender`} value={f.gender} onChange={(ev) => set({ gender: ev.target.value })} className={INPUT}>
+                <option value="">{whose(null)}</option>
+                <option value="m">{WHOSE.m}</option>
+                <option value="f">{WHOSE.f}</option>
+              </select>
+            </Field>
+            <Field id={`${id}-beds`} label="מיטות (ריק: לא ידוע)">
+              <input id={`${id}-beds`} inputMode="numeric" value={f.beds} onChange={(ev) => set({ beds: ev.target.value })} className={INPUT} />
+            </Field>
+          </>
+        )}
       </div>
+      <Fold title="מקום על המפה" hint={here.map_x == null ? "עוד לא נבחר" : undefined} size="sm">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-end gap-3">
+            {([["x", "משמאל (0–1000)"], ["y", "מלמעלה (0–1000)"], ["angle", "זווית (90- עד 90)"]] as const).map(([k2, label]) => (
+              <div key={k2} className="w-32">
+                <Field id={`${id}-${k2}`} label={label}>
+                  <input id={`${id}-${k2}`} dir="ltr" value={f[k2]} onChange={(ev) => set({ [k2]: ev.target.value })} className={INPUT} />
+                </Field>
+              </div>
+            ))}
+            <Button onClick={() => set({ angle: String(Math.max(-90, (signed(f.angle) || 0) - 10)) })} aria-label="סיבוב שמאלה">
+              סיבוב שמאלה
+            </Button>
+            <Button onClick={() => set({ angle: String(Math.min(90, (signed(f.angle) || 0) + 10)) })} aria-label="סיבוב ימינה">
+              סיבוב ימינה
+            </Button>
+            <Button onClick={() => set({ x: "", y: "", angle: "" })}>הורדה מהמפה</Button>
+          </div>
+          <CampusMap
+            buildings={drawn.filter((x) => x.kind !== "place").map((lodging) => ({ lodging, stays: [], taken: 0, free: lodging.beds }))}
+            places={drawn.filter((x) => x.kind === "place")}
+            selected={here.id}
+            label={(b) => b.lodging.name}
+            point={(x, y) => set({ x: String(x), y: String(y) })}
+          />
+        </div>
+      </Fold>
       <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button type="submit" kind="primary" busy={busy === k}>
@@ -478,7 +496,7 @@ function LodgingForm({ ctx, lodging: l, done }: { ctx: RotaCtx; lodging?: RotaLo
 }
 
 function Paste({ ctx, defaultOpen }: { ctx: RotaCtx; defaultOpen: boolean }) {
-  const { port, week, busy, act } = ctx;
+  const { port, week, data, busy, act } = ctx;
   const id = useId();
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -487,18 +505,27 @@ function Paste({ ctx, defaultOpen }: { ctx: RotaCtx; defaultOpen: boolean }) {
     setProblem(null);
     let rows: NewLodging[] = [];
     const refused = formRefusal(setProblem, {
-      ...WORDS, name_required: "באחת השורות חסר שם.", bad_value: "יש שורה שלא הובנה. הסדר: שם, בנים או בנות (או ריק), מיטות, טור, שורה.",
+      ...WORDS, name_required: "באחת השורות חסר שם.", bad_value: "יש שורה שלא הובנה. הסדר: שם, בנים או בנות (או ריק), מיטות, ואז המקום במפה: משמאל, מלמעלה, זווית.",
       rota_lodging_exists: "אחד השמות ברשימה כבר קיים, או מופיע בה פעמיים. לא נוסף כלום.",
     });
     if (refused(refusalOf(() => (rows = parseLodgings(text))))) return;
     if (rows.length === 0) return setProblem("הרשימה ריקה.");
-    void act("lodging-paste", () => port.rota.addLodgings(week.edition.id, rows), rows.length === 1 ? "נוסף מבנה אחד" : `נוספו ${rows.length} מבנים`, refused).then((ok) => ok && setText(""));
+    // a name already there, with a place on the map: only its place changes (a second paste of the same list is safe)
+    const known = new Map((data.lodgings ?? []).map((l) => [l.name, l.id]));
+    const moved = rows.filter((r) => known.has(r.name) && r.map_x != null);
+    const added = rows.filter((r) => !moved.includes(r));
+    const said = [added.length === 1 ? "נוסף מבנה אחד" : added.length > 0 && `נוספו ${added.length} מבנים`, moved.length === 1 ? "מבנה אחד זז במפה" : moved.length > 0 && `${moved.length} מבנים זזו במפה`];
+    const write = async () => {
+      if (added.length > 0) await port.rota.addLodgings(week.edition.id, added);
+      for (const r of moved) await port.rota.updateLodging(known.get(r.name)!, { map_x: r.map_x, map_y: r.map_y, map_angle: r.map_angle });
+    };
+    void act("lodging-paste", write, said.filter(Boolean).join(" · "), refused).then((ok) => ok && setText(""));
   };
   return (
     <Fold title="הדבקת רשימה" size="sm" defaultOpen={defaultOpen}>
       <form onSubmit={save} aria-label="הדבקת רשימת מבנים" className="space-y-2">
         <label htmlFor={`${id}-text`} className="block text-sm text-ink-soft">
-          שורה לכל מבנה: שם, בנים או בנות (ריק: שניהם אפשריים), מיטות (ריק: לא ידוע), טור ושורה במפה (אפשר בלי). למשל «קרוואן לדוגמה, בנים, 8, 2, 3». שם עם המילה «יורטה» נרשם כיורטה.
+          שורה לכל מבנה: שם, בנים או בנות (ריק: שניהם אפשריים), מיטות (ריק: לא ידוע), ואם רוצים גם המקום במפה: משמאל, מלמעלה וזווית. למשל «קרוואן לדוגמה, בנים, 8, 200, 300, -15». שם עם המילה «יורטה» נרשם כיורטה, ו«שם במפה» במקום בנים או בנות הוא רק שם על המפה. מבנה שכבר קיים: רק המקום שלו מתעדכן.
         </label>
         <textarea id={`${id}-text`} rows={6} value={text} onChange={(ev) => setText(ev.target.value)} className={`${INPUT} py-2`} />
         <Problem>{problem}</Problem>

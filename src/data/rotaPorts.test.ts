@@ -84,7 +84,7 @@ async function fixture(r: RotaPort, e: number): Promise<Map<string, number>> {
 /** v31: the edition's lodging as a case compares it (LodgingState), from load(). */
 function lodgingOf(d: RotaData): Required<LodgingState> {
   return {
-    buildings: d.lodgings!.map((l) => [l.name, l.kind, l.gender, l.beds, l.map_col, l.map_row]),
+    buildings: d.lodgings!.map((l) => [l.name, l.kind, l.gender, l.beds, l.map_x, l.map_y, l.map_angle]),
     stays: d.lodgingStays!.map((s) => [d.lodgings!.find((l) => l.id === s.lodging_id)!.name, s.day, d.cohorts.find((c) => c.id === s.cohort_id)!.letter, s.who, s.gender, s.people]),
   };
 }

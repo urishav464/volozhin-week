@@ -623,6 +623,8 @@ the heading the paragraph names.
   the two guards, the cleaners and `parseLodgings` (the pasted list) in `src/data/rota.ts`; the pure night
   `src/domain/lodging.ts` (`lodgingAt`: taken and free per building, who is still without a bed per cohort). The real
   buildings are never in the repo (it is public). Tests: `rotaCases.ts`, `lodging.test.ts`, e2e `lodging.spec.ts`. CONTRACT «v31».
+  **The drawn map (v33):** `CampusMap.tsx` (zoom, a building picked, a place pointed at in the form) over the constant drawing
+  `campusGround.ts` (shapes, no names); `map_x` / `map_y` / `map_angle`, and `kind` «place»; `freeBy`, `nightGender`. CONTRACT «v33».
 - **Meals, the caterer and shopping runs (schema v24, 15.12):** «מכינות ותורנויות ← אוכל וקניות» (`/logistics/rota/food`,
   areas.ts; `src/screens/logistics/rota/FoodPage.tsx`, one `RotaTab` read). Four rota tables, the rota's model (RLS, a
   guard each, `app.may_write_rota` writes, the team reads, in `load_rota`, never in Realtime): `rota_meal_settings` (a

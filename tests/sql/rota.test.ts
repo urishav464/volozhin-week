@@ -164,8 +164,8 @@ describe("תורנויות (v16)", () => {
     // v31: the lodging — three buildings, and 5 of «א»'s men in H1 on Monday night
     const h = ROTA_FIXTURE.lodging;
     for (const b of h.buildings) {
-      ids[b.ref] = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
-        [edition, b.name, b.kind, b.gender, b.beds, b.map_col, b.map_row, b.sort]);
+      ids[b.ref] = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_x, map_y, map_angle, sort) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id",
+        [edition, b.name, b.kind, b.gender, b.beds, b.map_x, b.map_y, b.map_angle, b.sort]);
     }
     ids[h.stay.ref] = await num(run, "owner", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, $3, $4, $5, $6, $7) returning id",
       [edition, ids[h.stay.lodging], h.stay.day, ids[h.stay.cohort], h.stay.who, h.stay.gender, h.stay.people]);
@@ -176,7 +176,7 @@ describe("תורנויות (v16)", () => {
   async function lodgingOf(run: Run, edition: number): Promise<Required<LodgingState>> {
     const rows = async (sql: string) => (await run("owner", sql, [edition])).rows;
     return {
-      buildings: (await rows("select name, kind, gender, beds, map_col, map_row from public.rota_lodgings where edition_id = $1 order by sort, id")).map((l) => [l.name, l.kind, l.gender, l.beds, l.map_col, l.map_row]),
+      buildings: (await rows("select name, kind, gender, beds, map_x, map_y, map_angle from public.rota_lodgings where edition_id = $1 order by sort, id")).map((l) => [l.name, l.kind, l.gender, l.beds, l.map_x, l.map_y, l.map_angle]),
       stays: (await rows(`select l.name, s.day, c.letter, s.who, s.gender, s.people from public.rota_lodging_stays s join public.rota_lodgings l on l.id = s.lodging_id
                             join public.rota_cohorts c on c.id = s.cohort_id where s.edition_id = $1 order by s.day, s.lodging_id, s.cohort_id, s.who`)).map((s) => [s.name, s.day, s.letter, s.who, s.gender, s.people]),
     };
@@ -366,8 +366,8 @@ describe("תורנויות (v16)", () => {
       case "addLodgings": {
         const last = await num(run, who, "select coalesce(max(sort), 0) from public.rota_lodgings where edition_id = $1", [edition]);
         return attempt("rota_lodgings", run(who,
-          `insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort)
-           select $1, r.x ->> 'name', r.x ->> 'kind', r.x ->> 'gender', (r.x ->> 'beds')::integer, (r.x ->> 'map_col')::integer, (r.x ->> 'map_row')::integer, $3 + r.o
+          `insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_x, map_y, map_angle, sort)
+           select $1, r.x ->> 'name', r.x ->> 'kind', r.x ->> 'gender', (r.x ->> 'beds')::integer, (r.x ->> 'map_x')::integer, (r.x ->> 'map_y')::integer, (r.x ->> 'map_angle')::integer, $3 + r.o
              from jsonb_array_elements($2::jsonb) with ordinality as r(x, o) returning id`, [edition, JSON.stringify(c.args), last]));
       }
       case "updateLodging": {
@@ -1010,7 +1010,7 @@ describe("תורנויות (v16)", () => {
         await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [ed.live, r2, 'פריט א|ק"ג']);
         // v31: the lodging, scrambled
         const h2 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, sort) values ($1, 'קרוואן ב', 2) returning id", [ed.live]);
-        const h1 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort) values ($1, 'יורטה א', 'yurt', 'f', 20, 4, 5, 1) returning id", [ed.live]);
+        const h1 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_x, map_y, sort) values ($1, 'יורטה א', 'yurt', 'f', 20, 4, 5, 1) returning id", [ed.live]);
         await run("owner", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 3, $4, 'trainees', 'f', 4), ($1, $3, 0, $4, 'staff', 'm', 1), ($1, $2, 0, $4, 'trainees', 'f', 2)", [ed.live, h1, h2, c1]);
 
         for (const who of [C, L, ED_ADMIN, ADMIN]) {
@@ -1069,8 +1069,8 @@ describe("תורנויות (v16)", () => {
           );
           // v31: the buildings by order; who sleeps where by night, then building
           expect(rota.lodgings).toEqual([
-            { id: h1, edition_id: ed.live, name: "יורטה א", kind: "yurt", gender: "f", beds: 20, map_col: 4, map_row: 5, sort: 1 },
-            { id: h2, edition_id: ed.live, name: "קרוואן ב", kind: "caravan", gender: null, beds: null, map_col: null, map_row: null, sort: 2 },
+            { id: h1, edition_id: ed.live, name: "יורטה א", kind: "yurt", gender: "f", beds: 20, map_x: 4, map_y: 5, map_angle: 0, sort: 1 },
+            { id: h2, edition_id: ed.live, name: "קרוואן ב", kind: "caravan", gender: null, beds: null, map_x: null, map_y: null, map_angle: null, sort: 2 },
           ]);
           expect(Object.keys(rota.lodgingStays[0]).sort()).toEqual(["cohort_id", "day", "edition_id", "gender", "id", "lodging_id", "people", "who"]);
           expect(rota.lodgingStays.map((s) => [s.day, s.lodging_id, s.who, s.people])).toEqual([[0, h2, "staff", 1], [0, h1, "trainees", 2], [3, h1, "trainees", 4]]);

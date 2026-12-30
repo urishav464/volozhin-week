@@ -82,7 +82,7 @@ describe("v32 — תשפ״ז's Sunday morning, on a v29 database", () => {
   });
 
   it("is v32; before 10:30 Sunday has its own 09:30–10:30 «פתיחה לוולוז'ין» and opens at 09:30; the other days and from 10:30 as they were", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(32);
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(33);
     const after = await grid(ed);
     const sundayless = new Set([375, 420, 480]);
     expect(after).toEqual(
