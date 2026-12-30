@@ -82,9 +82,9 @@ export const ROTA_FIXTURE = {
   /** v31 «לינה»: the buildings, and 5 of «א»'s men in H1 on Monday night. */
   lodging: {
     buildings: [
-      { ref: "H1", name: "קרוואן לדוגמה 1", kind: "caravan", gender: "m", beds: 8, map_col: 2, map_row: 3, sort: 1 },
-      { ref: "H2", name: "קרוואן לדוגמה 2", kind: "caravan", gender: "f", beds: null, map_col: null, map_row: null, sort: 2 },
-      { ref: "Y", name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: 10, map_col: 9, map_row: 1, sort: 3 },
+      { ref: "H1", name: "קרוואן לדוגמה 1", kind: "caravan", gender: "m", beds: 8, map_x: 200, map_y: 300, map_angle: -30, sort: 1 },
+      { ref: "H2", name: "קרוואן לדוגמה 2", kind: "caravan", gender: "f", beds: null, map_x: null, map_y: null, map_angle: null, sort: 2 },
+      { ref: "Y", name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: 10, map_x: 900, map_y: 100, map_angle: 0, sort: 3 },
     ],
     stay: { ref: "ST", lodging: "H1", day: 1, cohort: "A", who: "trainees", gender: "m", people: 5 },
   },
@@ -93,7 +93,7 @@ export const ROTA_FIXTURE = {
 /** v31: the edition's lodging after a case — only the lists a case gives are compared. */
 export interface LodgingState {
   /** name, kind, whose, beds, map column and row — in order. */
-  buildings?: [string, string, string | null, number | null, number | null, number | null][];
+  buildings?: [string, string, string | null, number | null, number | null, number | null, number | null][];
   /** building, night, cohort's letter, who, men or women, how many — by night and building. */
   stays?: [string, number, string, string, string, number][];
 }
@@ -173,9 +173,9 @@ export type RotaCase =
   | { name: string; op: "setStayPeople"; args: unknown; expect: string; lodging?: LodgingState }
   | { name: string; op: "deleteStay"; expect: string; lodging?: LodgingState };
 
-const H1: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 1", "caravan", "m", 8, 2, 3];
-const H2: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 2", "caravan", "f", null, null, null];
-const Y: NonNullable<LodgingState["buildings"]>[number] = ["יורטה לדוגמה", "yurt", null, 10, 9, 1];
+const H1: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 1", "caravan", "m", 8, 200, 300, -30];
+const H2: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 2", "caravan", "f", null, null, null, null];
+const Y: NonNullable<LodgingState["buildings"]>[number] = ["יורטה לדוגמה", "yurt", null, 10, 900, 100, 0];
 const ST: NonNullable<LodgingState["stays"]>[number] = ["קרוואן לדוגמה 1", 1, "א", "trainees", "m", 5];
 const stay = (lodging: Ref, over: Partial<StayArgs> = {}): StayArgs => ({ lodging, day: 1, cohort: "N", who: "trainees", gender: "m", people: 3, ...over });
 
@@ -400,8 +400,8 @@ export const ROTA_CASES: RotaCase[] = [
   // v31 «לינה»: the buildings
   {
     name: "two buildings, after the last", op: "addLodgings", expect: "ok",
-    args: [{ name: " קרוואן  לדוגמה 3 ", kind: "caravan", gender: null, beds: 6, map_col: 1, map_row: 8 }, { name: "יורטה לדוגמה 2", kind: "yurt", gender: "f", beds: null, map_col: null, map_row: null }],
-    lodging: { buildings: [H1, H2, Y, ["קרוואן לדוגמה 3", "caravan", null, 6, 1, 8], ["יורטה לדוגמה 2", "yurt", "f", null, null, null]] },
+    args: [{ name: " קרוואן  לדוגמה 3 ", kind: "caravan", gender: null, beds: 6, map_x: 0, map_y: 1000 }, { name: "יורטה לדוגמה 2", kind: "yurt", gender: "f", beds: null, map_x: null, map_y: null }],
+    lodging: { buildings: [H1, H2, Y, ["קרוואן לדוגמה 3", "caravan", null, 6, 0, 1000, 0], ["יורטה לדוגמה 2", "yurt", "f", null, null, null, null]] },
   },
   { name: "a building with no name", op: "addLodgings", args: [{ name: " ", kind: "caravan" }], expect: "name_required" },
   { name: "a building's name too long", op: "addLodgings", args: [{ name: "א".repeat(41), kind: "caravan" }], expect: "bad_value" },
@@ -409,10 +409,17 @@ export const ROTA_CASES: RotaCase[] = [
   { name: "an unknown kind of building", op: "addLodgings", args: [{ name: "אוהל", kind: "tent" }], expect: "bad_value" },
   { name: "a building of neither", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", gender: "x" }], expect: "bad_value" },
   { name: "no beds at all", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", beds: 0 }], expect: "bad_value" },
-  { name: "a map cell without its row", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_col: 3 }], expect: "bad_value" },
-  { name: "a map cell off the map", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_col: 11, map_row: 1 }], expect: "bad_value" },
+  { name: "half a place on the map", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_x: 3 }], expect: "bad_value" },
+  { name: "a building off the map", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_x: 1001, map_y: 1 }], expect: "bad_value" },
+  { name: "an angle past a quarter turn", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_x: 1, map_y: 1, map_angle: 91 }], expect: "bad_value" },
+  // v33: «place» — a name on the map
+  { name: "a hall's name on the map", op: "addLodgings", args: [{ name: "אולם לדוגמה", kind: "place", map_x: 10, map_y: 20, map_angle: 90 }], expect: "ok", lodging: { buildings: [H1, H2, Y, ["אולם לדוגמה", "place", null, null, 10, 20, 90]] } },
+  { name: "a hall with beds", op: "addLodgings", args: [{ name: "אולם", kind: "place", beds: 4 }], expect: "bad_value" },
+  { name: "a building with beds made a name", op: "updateLodging", ref: "H1", args: { kind: "place" }, expect: "bad_value" },
+  { name: "a building people sleep in made a name", op: "updateLodging", ref: "H1", args: { kind: "place", gender: null, beds: null }, expect: "rota_lodging_place" },
+  { name: "a building moved on the map", op: "updateLodging", ref: "H2", args: { map_x: 5, map_y: 6, map_angle: 7 }, expect: "ok", lodging: { buildings: [H1, ["קרוואן לדוגמה 2", "caravan", "f", null, 5, 6, 7], Y] } },
   { name: "a building's name taken: nothing of the list added", op: "addLodgings", args: [{ name: "קרוואן לדוגמה 3", kind: "caravan" }, { name: "קרוואן לדוגמה 1", kind: "caravan" }], expect: "rota_lodging_exists" },
-  { name: "a building renamed, its beds known, taken off the map", op: "updateLodging", ref: "H1", args: { name: "אחר לדוגמה", beds: 5, map_col: null, map_row: null }, expect: "ok", lodging: { buildings: [["אחר לדוגמה", "caravan", "m", 5, null, null], H2, Y] } },
+  { name: "a building renamed, its beds known, taken off the map", op: "updateLodging", ref: "H1", args: { name: "אחר לדוגמה", beds: 5, map_x: null, map_y: null }, expect: "ok", lodging: { buildings: [["אחר לדוגמה", "caravan", "m", 5, null, null, null], H2, Y] } },
   { name: "a building renamed to another's", op: "updateLodging", ref: "H1", args: { name: "קרוואן לדוגמה 2" }, expect: "rota_lodging_exists" },
   { name: "fewer beds than sleep in it", op: "updateLodging", ref: "H1", args: { beds: 4 }, expect: "rota_lodging_full" },
   { name: "a men's building made the women's while men sleep in it", op: "updateLodging", ref: "H1", args: { gender: "f" }, expect: "rota_lodging_mixed" },

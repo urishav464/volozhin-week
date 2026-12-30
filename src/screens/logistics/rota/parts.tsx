@@ -40,7 +40,7 @@ export const FORM_CODES = new Set([
   // v23
   "rota_staff_diets_exceed", "rota_lodging_exceed",
   // v31
-  "rota_lodging_exists", "rota_lodging_mixed", "rota_lodging_staff_apart", "rota_lodging_yurt_staff", "rota_lodging_full",
+  "rota_lodging_exists", "rota_lodging_mixed", "rota_lodging_staff_apart", "rota_lodging_yurt_staff", "rota_lodging_place", "rota_lodging_full",
 ]);
 
 /** onRefused for a form: its own codes into `set`, the rest left to the toast. */

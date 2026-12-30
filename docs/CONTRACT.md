@@ -3055,3 +3055,18 @@ The port: `addLodgings` (one insert, after the last), `updateLodging` (the map's
 buildings, never the stays (`rota_lodgings` in its dry run). The archive's `format_version` is 14 (`rota.json`: `lodgings`,
 `lodgingStays`). No new browser function: the Security Advisor stays at 81. Tests: the shared cases
 (`src/testing/rotaCases.ts`), `tests/sql/rota.test.ts`, `src/data/rotaPorts.test.ts`.
+
+---
+
+# v33 — «לינה»'s drawn map (schema v33)
+
+`rota_lodgings.map_col` / `map_row` are dropped (what they held with them). In their place:
+
+- **`map_x`, `map_y`** 0–1000 (the centre, from the left and from the top) and **`map_angle`** −90–90 degrees: all three or
+  none; the guard and `cleanLodging` write 0 for an angle not given, and null with no place. Else `bad_value`.
+- **`kind` 'place'** — a name on the map (a hall): no `gender`, no `beds` (`bad_value`), and nobody sleeps there: a stay in
+  one, or a building with stays made one, is **`rota_lodging_place`** (checked first after `bad_value`). `lodgingAt` leaves
+  them out, and so does `start_edition`'s dry run count; `start_edition` carries them.
+
+`updateLodging`: `map_x` and `map_y` together, the angle with them. A pasted list: a name already there, with a place, only
+moves (one `updateLodging` each); the rest is one insert. The archive's `format_version` is 15. No new browser function: 81.

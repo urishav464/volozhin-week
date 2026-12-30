@@ -128,7 +128,7 @@ function readRota(d: Record<string, unknown[] | undefined>): RotaData {
     // v31: the lodging
     lodgings: rows("lodgings").map((l) => ({
       id: num(l.id), edition_id: num(l.edition_id), name: String(l.name), kind: l.kind === "yurt" ? "yurt" : "caravan", gender: l.gender === "m" || l.gender === "f" ? l.gender : null,
-      beds: numOrNull(l.beds), map_col: numOrNull(l.map_col), map_row: numOrNull(l.map_row), sort: num(l.sort ?? 0),
+      beds: numOrNull(l.beds), map_x: numOrNull(l.map_x), map_y: numOrNull(l.map_y), map_angle: numOrNull(l.map_angle), sort: num(l.sort ?? 0),
     })),
     lodgingStays: rows("lodgingStays").map((s) => ({
       id: num(s.id), edition_id: num(s.edition_id), lodging_id: num(s.lodging_id), day: num(s.day) as Day, cohort_id: num(s.cohort_id),
@@ -528,10 +528,11 @@ export class SupabaseRota implements RotaPort {
   }
 
   async updateLodging(id: number, patch: LodgingPatch): Promise<void> {
-    // each field given, by the cleaner's own rule (the map's two cells go together)
+    // each field given, by the cleaner's own rule (the map's three numbers go together)
     const v = cleanLodging({ name: "-", ...patch });
     const p: Record<string, unknown> = {};
-    for (const k of ["name", "kind", "gender", "beds", "map_col", "map_row"] as const) if (patch[k] !== undefined) p[k] = v[k];
+    for (const k of ["name", "kind", "gender", "beds", "map_x", "map_y"] as const) if (patch[k] !== undefined) p[k] = v[k];
+    if (patch.map_x !== undefined) p.map_angle = v.map_angle;
     if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
     await one(this.sb.from("rota_lodgings").update(p).eq("id", id).select("id"), "rota_lodging_exists");
   }

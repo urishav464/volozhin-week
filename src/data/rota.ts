@@ -257,7 +257,8 @@ export type ShopLinePatch = Partial<NewShopLine & { bought: boolean; sort: numbe
 
 // ------------------------------------------------------------------ v31: לינה
 
-export type LodgingKind = "caravan" | "yurt";
+/** v33 «place»: only a name on the map (a hall) — no beds, whose or stays. */
+export type LodgingKind = "caravan" | "yurt" | "place";
 /** Whose bed: a cohort's trainees, or its staff — never in one building on one night. */
 export type StayWho = "trainees" | "staff";
 
@@ -271,9 +272,10 @@ export interface RotaLodging {
   gender: "m" | "f" | null;
   /** null = TBD: nothing is held against it. */
   beds: number | null;
-  /** Its cell on the page's simple map (1–10 from the left, 1–8 from the top); both null: not on the map. */
-  map_col: number | null;
-  map_row: number | null;
+  /** v33: its centre on the drawn map (0–1000 from the left, from the top) and its angle (−90–90); all null: not on the map. */
+  map_x: number | null;
+  map_y: number | null;
+  map_angle: number | null;
   sort: number;
 }
 
@@ -289,8 +291,8 @@ export interface RotaLodgingStay {
   people: number;
 }
 
-export type NewLodging = Pick<RotaLodging, "name"> & Partial<Pick<RotaLodging, "kind" | "gender" | "beds" | "map_col" | "map_row">>;
-export type LodgingPatch = Partial<Pick<RotaLodging, "name" | "kind" | "gender" | "beds" | "map_col" | "map_row" | "sort">>;
+export type NewLodging = Pick<RotaLodging, "name"> & Partial<Pick<RotaLodging, "kind" | "gender" | "beds" | "map_x" | "map_y" | "map_angle">>;
+export type LodgingPatch = Partial<Pick<RotaLodging, "name" | "kind" | "gender" | "beds" | "map_x" | "map_y" | "map_angle" | "sort">>;
 export type NewStay = Omit<RotaLodgingStay, "id" | "edition_id">;
 
 /** Everything the rota screens read (public.load_rota) — never a phone. */
@@ -508,11 +510,10 @@ export const ROTA_LIMITS = {
   lineQty: 40,
   lineKey: 120,
   menuPaste: 200,
-  /** v31: a building's name, its beds (and a stay's people), the map's cells. */
+  /** v31: a building's name, its beds (and a stay's people); v33: the drawn map's side. */
   lodgingName: 40,
   beds: 200,
-  mapCols: 10,
-  mapRows: 8,
+  map: 1000,
 } as const;
 
 const fail = (code: string): never => {
@@ -826,16 +827,18 @@ export function cleanLineKey(v: string | null | undefined): string {
 
 const oneOf = <T extends string>(v: unknown, all: readonly T[]): T => (all.includes(v as T) ? (v as T) : fail("bad_value"));
 
-/** A building as the guard writes it: the name, then its kind, whose it is, its beds, its map cell (both or neither). */
+/** A building as the guard writes it: the name, then its kind, whose it is, its beds, its place on the map (both numbers or neither). */
 export function cleanLodging(r: NewLodging): Omit<RotaLodging, "id" | "edition_id" | "sort"> {
   const name = noContact(cleanLine(r?.name, ROTA_LIMITS.lodgingName)) ?? fail("name_required");
-  const kind = r.kind === undefined ? "caravan" : oneOf(r.kind, ["caravan", "yurt"] as const);
+  const kind = r.kind === undefined ? "caravan" : oneOf(r.kind, ["caravan", "yurt", "place"] as const);
   const gender = r.gender == null ? null : oneOf(r.gender, ["m", "f"] as const);
   const beds = intOrNull(r.beds, 1, ROTA_LIMITS.beds);
-  const map_col = intOrNull(r.map_col, 1, ROTA_LIMITS.mapCols);
-  const map_row = intOrNull(r.map_row, 1, ROTA_LIMITS.mapRows);
-  if ((map_col == null) !== (map_row == null)) fail("bad_value");
-  return { name, kind, gender, beds, map_col, map_row };
+  if (kind === "place" && (gender != null || beds != null)) fail("bad_value");
+  const map_x = intOrNull(r.map_x, 0, ROTA_LIMITS.map);
+  const map_y = intOrNull(r.map_y, 0, ROTA_LIMITS.map);
+  const angle = intOrNull(r.map_angle, -90, 90);
+  if ((map_x == null) !== (map_y == null)) fail("bad_value");
+  return { name, kind, gender, beds, map_x, map_y, map_angle: map_x == null ? null : (angle ?? 0) };
 }
 
 export const cleanPeople = (v: unknown): number => intIn(v, 1, ROTA_LIMITS.beds);
@@ -851,10 +854,11 @@ type Placed = Pick<RotaLodgingStay, "day" | "who" | "gender" | "people">;
 
 /**
  * v31 (app.rota_lodging_stays_guard): may these people sleep in this building that night, beside `others` (the rest of the
- * building's rows, any night)? In order: staff in a yurt, men and women together, trainees and staff together, the beds.
+ * building's rows, any night)? In order: a «place», staff in a yurt, men and women together, trainees and staff together, the beds.
  */
 export function checkStay(l: Pick<RotaLodging, "kind" | "gender" | "beds">, others: readonly Placed[], s: Placed): void {
   const there = others.filter((o) => o.day === s.day);
+  if (l.kind === "place") fail("rota_lodging_place");
   if (s.who === "staff" && l.kind === "yurt") fail("rota_lodging_yurt_staff");
   if ((l.gender != null && l.gender !== s.gender) || there.some((o) => o.gender !== s.gender)) fail("rota_lodging_mixed");
   if (there.some((o) => o.who !== s.who)) fail("rota_lodging_staff_apart");
@@ -863,6 +867,7 @@ export function checkStay(l: Pick<RotaLodging, "kind" | "gender" | "beds">, othe
 
 /** v31 (app.rota_lodgings_guard): the building as changed still holds everyone who sleeps in it. */
 export function checkLodgingChange(l: Pick<RotaLodging, "kind" | "gender" | "beds">, stays: readonly Placed[]): void {
+  if (l.kind === "place" && stays.length > 0) fail("rota_lodging_place");
   if (l.kind === "yurt" && stays.some((s) => s.who === "staff")) fail("rota_lodging_yurt_staff");
   if (l.gender != null && stays.some((s) => s.gender !== l.gender)) fail("rota_lodging_mixed");
   const { beds } = l;
@@ -871,17 +876,18 @@ export function checkLodgingChange(l: Pick<RotaLodging, "kind" | "gender" | "bed
 
 /**
  * v31 «הדבקת רשימה»: a building per line, by commas or a spreadsheet's columns — name, whose («בנים» / «בנות» / empty),
- * beds (empty or TBD: not known), and, if given, its map cell (column, row). «יורטה» in the name makes it a yurt.
+ * beds (empty or TBD: not known), and, if given, its place on the map (v33: from the left, from the top, the angle).
+ * «יורטה» in the name makes it a yurt; «שם במפה» in place of whose: only a name on the map.
  */
 export function parseLodgings(text: string): NewLodging[] {
   const lines = text.split(/\r\n?|\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length > ROTA_LIMITS.prepPaste) fail("bad_value");
-  const n = (v: string | undefined) => (!v || /^tbd$/i.test(v) ? null : /^\d+$/.test(v) ? Number(v) : fail("bad_value"));
+  const n = (v: string | undefined) => (!v || /^tbd$/i.test(v) ? null : /^-?\d+$/.test(v) ? Number(v) : fail("bad_value"));
   return lines.map((line) => {
-    const [name, whose = "", beds, col, row, ...rest] = line.split(line.includes("\t") ? "\t" : ",").map((x) => x.trim());
-    if (rest.length > 0 || !["", "בנים", "בנות"].includes(whose)) fail("bad_value");
+    const [name, whose = "", beds, x, y, angle, ...rest] = line.split(line.includes("\t") ? "\t" : ",").map((x) => x.trim());
+    if (rest.length > 0 || !["", "בנים", "בנות", "שם במפה"].includes(whose)) fail("bad_value");
     return cleanLodging({
-      name, kind: /יורט/.test(name) ? "yurt" : "caravan", gender: whose === "בנים" ? "m" : whose === "בנות" ? "f" : null, beds: n(beds), map_col: n(col), map_row: n(row),
+      name, kind: whose === "שם במפה" ? "place" : /יורט/.test(name) ? "yurt" : "caravan", gender: whose === "בנים" ? "m" : whose === "בנות" ? "f" : null, beds: n(beds), map_x: n(x), map_y: n(y), map_angle: n(angle),
     });
   });
 }

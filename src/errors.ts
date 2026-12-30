@@ -131,6 +131,7 @@ export const ERRORS: Record<string, string> = {
   rota_lodging_mixed: "בנים ובנות לא ישנים באותו מבנה באותו לילה, ומבנה של בנים או של בנות הוא רק שלהם.",
   rota_lodging_staff_apart: "צוות וחניכים לא ישנים באותו מבנה באותו לילה.",
   rota_lodging_yurt_staff: "צוות לא ישן ביורטה.",
+  rota_lodging_place: "זה רק שם במפה, לא מבנה שישנים בו.",
   rota_lodging_full: "אין מספיק מיטות במבנה הזה לכל מי שישנים בו באותו לילה.",
   // v26: the speaker-first week
   bad_suggested_to: "אפשר להציע מרצה רק לחניך/ה פעיל/ה מצוות התוכן של המחזור.",

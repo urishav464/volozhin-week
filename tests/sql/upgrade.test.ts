@@ -1,8 +1,8 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v29 (f34ada0), v30 (dd40bec) and
-// v31 (a00aeff, what production runs); each new version adds the commit production runs and drops the oldest
-// (CLAUDE.md; v13–v28 were dropped once production ran v31 and v32 came, and their branches below stay as the
+// that, from the last three versions' bases read from git history — v30 (dd40bec), v31 (a00aeff) and
+// v32 (11f4c88, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v29 were dropped once production ran v32 and v33 came, and their branches below stay as the
 // record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
@@ -57,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "f34ada0", version: 29 }, // a second handler, and the handler's group
   { commit: "dd40bec", version: 30 }, // «no payment» saved, a call's long note
-  { commit: "a00aeff", version: 31 }, // «לינה» — what production runs before v32
+  { commit: "a00aeff", version: 31 }, // «לינה»
+  { commit: "11f4c88", version: 32 }, // Sunday morning alone, the staff's clock from 06:15 — what production runs before v33
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -341,6 +341,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     for (const [i, run] of notices.entries()) {
       const heard = (n: { message?: string }) => run.push(n.message ?? "");
       db.on("notice", heard);
+      // v33: a building on v31's coarse map — kept, off the drawn map
+      if (i === 0 && version >= 31) await db.query("insert into public.rota_lodgings (edition_id, name, gender, beds, map_col, map_row) values ($1, 'קרוואן מלפני v33', 'f', 6, 3, 2)", [ed]);
       await db.query(SCHEMA);
       db.off("notice", heard);
       if (i === 0) {
@@ -399,8 +401,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v32, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(32);
+  it("is v33, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(33);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -409,11 +411,15 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       rota_cohorts: old + (version === 19 ? 1 : 0) + 1, rota_prep_tasks: old + 1, rota_duties: old + 1, rota_groups: old, rota_staff_shifts: old,
       rota_cohort_duties: old + 1, rota_cohort_contacts: 1,
       rota_meal_settings: 1, rota_meal_items: 1, rota_shop_runs: item + 1, rota_shop_extras: item + 2,
-      rota_lodgings: 1, rota_lodging_stays: 1,
+      rota_lodgings: (version >= 31 ? 1 : 0) + 1, rota_lodging_stays: 1,
     };
     for (const t of ROTA_TABLES) {
       expect((await db.query(`select count(*)::int as n from public.${t}`)).rows[0].n, t).toBe(written[t] ?? 0);
     }
+    expect((await db.query("select name, kind, gender, beds, map_x, map_y, map_angle from public.rota_lodgings order by id")).rows).toEqual([
+      ...(version >= 31 ? [{ name: "קרוואן מלפני v33", kind: "caravan", gender: "f", beds: 6, map_x: null, map_y: null, map_angle: null }] : []),
+      { name: "קרוואן לבדיקה", kind: "caravan", gender: "m", beds: 8, map_x: null, map_y: null, map_angle: null },
+    ]);
     // nothing carried into the old edition's settings: its shifts are last year's
     expect((await db.query("select settings ? 'rota_shifts' as k from public.editions where id = $1", [ed])).rows[0].k).toBe(false);
     // v17 writes no title list into an edition: one with none keeps reading the default list

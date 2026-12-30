@@ -254,7 +254,7 @@ export class DemoSettings implements SettingsPort {
       rota_cohort_duties: from ? this.s.shared.rota.cohortDuties.filter((x) => x.edition_id === from.id).length : 0,
       rota_meal_items: from ? (this.s.shared.rota.mealItems ?? []).filter((x) => x.edition_id === from.id).length : 0, // v24
       rota_shop_runs: from ? (this.s.shared.rota.shopRuns ?? []).filter((x) => x.edition_id === from.id).length : 0,
-      rota_lodgings: from ? (this.s.shared.rota.lodgings ?? []).filter((x) => x.edition_id === from.id).length : 0, // v31
+      rota_lodgings: from ? (this.s.shared.rota.lodgings ?? []).filter((x) => x.edition_id === from.id && x.kind !== "place").length : 0, // v31
       titles: Array.isArray(from?.settings.titles) && from.settings.titles.length > 0,
       deactivate: deactivateTeam ? of(false) : 0,
       admins_stay: of(true),
