@@ -136,10 +136,15 @@ create schema if not exists app;
 -- amount), so a volunteer who needs no transport settles the lesson's payment step; and
 -- what was said in a call (set_approach_status) is a block of up to 5000, no longer one
 -- line of 200. No new table or function.
+-- v31: «לינה» — two tables of «תורנויות» (its model: direct writes under RLS, a guard each, app.may_write_rota
+-- writes, the edition's team reads): rota_lodgings (a caravan or a yurt: its beds, whose it is) and
+-- rota_lodging_stays (how many of a cohort — its trainees or its staff, men or women — sleep in it on a night).
+-- The guards hold the owner's rules: never men and women in one building on one night, never trainees and staff,
+-- no staff in a yurt, never more than its beds. Counts alone: no name of who sleeps where. No new function for a browser.
 -- -----------------------------------------------------------------------------
 create or replace function public.schema_version() returns integer
   language sql immutable set search_path = ''
-  as $$ select 30 $$;
+  as $$ select 31 $$;
 
 -- -----------------------------------------------------------------------------
 -- Editions — one per year's week (and practice/demo sandboxes, and archived
@@ -1703,6 +1708,10 @@ create or replace function public.start_edition(
        where x.run_id = v_old.id and x.kind = 'line'
        order by x.sort, x.id;
     end loop;
+    -- v31: the buildings as they are; who slept in them stays last year's
+    insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort)
+    select v, l.name, l.kind, l.gender, l.beds, l.map_col, l.map_row, l.sort
+      from public.rota_lodgings l where l.edition_id = v_from order by l.sort, l.id;
     return v;
   end
   $$;
@@ -7338,6 +7347,7 @@ create or replace function public.start_edition_preview(p_deactivate_team boolea
       'rota_cohort_duties', (select count(*) from public.rota_cohort_duties x where x.edition_id = v_from.id)::integer,
       'rota_meal_items', (select count(*) from public.rota_meal_items i where i.edition_id = v_from.id)::integer,     -- v24
       'rota_shop_runs', (select count(*) from public.rota_shop_runs r where r.edition_id = v_from.id)::integer,
+      'rota_lodgings', (select count(*) from public.rota_lodgings l where l.edition_id = v_from.id)::integer,         -- v31
       'titles', coalesce(jsonb_typeof(v_from.settings -> 'titles') = 'array' and jsonb_array_length(v_from.settings -> 'titles') > 0, false),   -- v17
       'deactivate', case when coalesce(p_deactivate_team, false) then
                       (select count(*) from public.members m
@@ -7722,6 +7732,45 @@ create table if not exists public.rota_shop_extras (
 );
 create index if not exists rota_shop_extras_edition on public.rota_shop_extras (edition_id);
 alter table public.rota_shop_extras enable row level security;
+
+-- v31 «לינה» (the owner, 30.12: «אסור לערבב בין בנים לבנות ובין צוות לחניכים, ושלא ישנו ביורטים גם»):
+--   rota_lodgings       a building people sleep in: its name, a caravan or a yurt, whose it is ('m' / 'f'; NULL: either,
+--                       never both on one night), its beds (NULL = TBD: nothing to hold), and its cell on the page's
+--                       simple map (NULL: not on the map).
+--   rota_lodging_stays  a night × building × cohort × (trainees | staff): men or women, and how many. A night is the
+--                       day it starts on. One row per cohort and kind of people in a building on a night.
+create table if not exists public.rota_lodgings (
+  id         bigint generated always as identity primary key,
+  edition_id bigint not null references public.editions (id) on delete cascade,
+  name       text not null check (btrim(name) <> '' and char_length(name) <= 40),
+  kind       text not null default 'caravan' check (kind in ('caravan', 'yurt')),
+  gender     text check (gender in ('m', 'f')),
+  beds       integer check (beds between 1 and 200),
+  map_col    integer check (map_col between 1 and 10),
+  map_row    integer check (map_row between 1 and 8),
+  sort       integer not null default 0,
+  check ((map_col is null) = (map_row is null)),
+  unique (id, edition_id),
+  unique (edition_id, name)
+);
+alter table public.rota_lodgings enable row level security;
+
+create table if not exists public.rota_lodging_stays (
+  id         bigint generated always as identity primary key,
+  edition_id bigint not null,
+  lodging_id bigint not null,
+  day        integer not null check (day between 0 and 4),
+  cohort_id  bigint not null,
+  who        text not null check (who in ('trainees', 'staff')),
+  gender     text not null check (gender in ('m', 'f')),
+  people     integer not null check (people between 1 and 200),
+  unique (lodging_id, day, cohort_id, who),
+  foreign key (lodging_id, edition_id) references public.rota_lodgings (id, edition_id) on delete cascade,
+  foreign key (cohort_id, edition_id) references public.rota_cohorts (id, edition_id) on delete cascade
+);
+create index if not exists rota_lodging_stays_edition on public.rota_lodging_stays (edition_id);
+create index if not exists rota_lodging_stays_cohort on public.rota_lodging_stays (cohort_id);
+alter table public.rota_lodging_stays enable row level security;
 
 -- ------------------------------------------------------------- who
 
@@ -8160,6 +8209,89 @@ drop trigger if exists rota_shop_extras_guard on public.rota_shop_extras;
 create trigger rota_shop_extras_guard before insert or update on public.rota_shop_extras
   for each row execute function app.rota_shop_extras_guard();
 
+-- v31: a building (src/data/rota.ts cleanLodging, then checkLodgingChange): it stays in its edition; its name one line
+-- ≤ 40, required (`name_required`), no phone or e-mail; its kind, whose it is, its beds 1–200 and its map cell — both
+-- or neither (`bad_value`). A change holds against who already sleeps in it: a yurt with staff
+-- (`rota_lodging_yurt_staff`), the other gender's (`rota_lodging_mixed`), fewer beds than a night's people
+-- (`rota_lodging_full`). The row's own lock keeps a stay from being written meanwhile (the stays' guard takes it too).
+create or replace function app.rota_lodgings_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  begin
+    if tg_op = 'UPDATE' and new.edition_id is distinct from old.edition_id then perform app.refuse('bad_value'); end if;
+    new.name := app.rota_no_contact(app.clean_line(new.name, 40));
+    if new.name is null then perform app.refuse('name_required'); end if;
+    if new.kind is null or new.kind not in ('caravan', 'yurt')
+       or (new.gender is not null and new.gender not in ('m', 'f'))
+       or (new.beds is not null and new.beds not between 1 and 200)
+       or (new.map_col is null) <> (new.map_row is null)
+       or (new.map_col is not null and (new.map_col not between 1 and 10 or new.map_row not between 1 and 8)) then
+      perform app.refuse('bad_value');
+    end if;
+    new.sort := coalesce(new.sort, 0);
+    if tg_op = 'UPDATE' then
+      if new.kind = 'yurt' and exists (select 1 from public.rota_lodging_stays s where s.lodging_id = new.id and s.who = 'staff') then
+        perform app.refuse('rota_lodging_yurt_staff');
+      end if;
+      if new.gender is not null and exists (select 1 from public.rota_lodging_stays s where s.lodging_id = new.id and s.gender <> new.gender) then
+        perform app.refuse('rota_lodging_mixed');
+      end if;
+      if new.beds is not null and exists (select 1 from public.rota_lodging_stays s where s.lodging_id = new.id group by s.day having sum(s.people) > new.beds) then
+        perform app.refuse('rota_lodging_full');
+      end if;
+    end if;
+    return new;
+  end
+  $$;
+drop trigger if exists rota_lodgings_guard on public.rota_lodgings;
+create trigger rota_lodgings_guard before insert or update on public.rota_lodgings
+  for each row execute function app.rota_lodgings_guard();
+
+-- v31: who sleeps in a building on a night (src/data/rota.ts cleanStay, then checkStay): only how many changes once
+-- written (`bad_value`). In this order: staff in a yurt (`rota_lodging_yurt_staff`); men where women sleep, or in a
+-- building of the other gender (`rota_lodging_mixed`); staff where trainees sleep, or the other way
+-- (`rota_lodging_staff_apart`); more than its beds that night (`rota_lodging_full`; beds TBD: nothing to hold). The
+-- building's row is locked first, so two people placing at once are held one after the other. A building not the
+-- edition's is the foreign key's (`stale`); the same cohort and people twice the unique index's (`duplicate`).
+-- First, on an INSERT from a browser, the policy's own check, else `forbidden` (as app.speaker_recommendations_guard): a
+-- trigger runs before RLS's WITH CHECK, and a code from below would tell a stranger who sleeps in another edition's building.
+create or replace function app.rota_lodging_stays_guard() returns trigger
+  language plpgsql security definer set search_path = ''
+  as $$
+  declare
+    v_in public.rota_lodgings;
+  begin
+    if tg_op = 'INSERT' and current_setting('role', true) = 'authenticated' and not app.may_write_rota(new.edition_id) then perform app.refuse('forbidden'); end if;
+    if tg_op = 'UPDATE' and (new.edition_id, new.lodging_id, new.day, new.cohort_id, new.who, new.gender)
+                            is distinct from (old.edition_id, old.lodging_id, old.day, old.cohort_id, old.who, old.gender) then
+      perform app.refuse('bad_value');
+    end if;
+    if new.day is null or new.day not between 0 and 4 or new.who is null or new.who not in ('trainees', 'staff')
+       or new.gender is null or new.gender not in ('m', 'f') or new.people is null or new.people not between 1 and 200 then
+      perform app.refuse('bad_value');
+    end if;
+    select * into v_in from public.rota_lodgings l where l.id = new.lodging_id and l.edition_id = new.edition_id for update;
+    if not found then return new; end if;
+    if new.who = 'staff' and v_in.kind = 'yurt' then perform app.refuse('rota_lodging_yurt_staff'); end if;
+    if v_in.gender <> new.gender or exists (select 1 from public.rota_lodging_stays s
+                                             where s.lodging_id = new.lodging_id and s.day = new.day and s.id is distinct from new.id and s.gender <> new.gender) then
+      perform app.refuse('rota_lodging_mixed');
+    end if;
+    if exists (select 1 from public.rota_lodging_stays s
+                where s.lodging_id = new.lodging_id and s.day = new.day and s.id is distinct from new.id and s.who <> new.who) then
+      perform app.refuse('rota_lodging_staff_apart');
+    end if;
+    if new.people + coalesce((select sum(s.people) from public.rota_lodging_stays s
+                               where s.lodging_id = new.lodging_id and s.day = new.day and s.id is distinct from new.id), 0) > v_in.beds then
+      perform app.refuse('rota_lodging_full');
+    end if;
+    return new;
+  end
+  $$;
+drop trigger if exists rota_lodging_stays_guard on public.rota_lodging_stays;
+create trigger rota_lodging_stays_guard before insert or update on public.rota_lodging_stays
+  for each row execute function app.rota_lodging_stays_guard();
+
 -- ------------------------------------------------------------- policies
 
 -- The seven (v20: and the duties a cohort helps in — read, inserted and deleted,
@@ -8278,6 +8410,25 @@ create policy rota_shop_extras_update on public.rota_shop_extras for update to a
   using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
 drop policy if exists rota_shop_extras_delete on public.rota_shop_extras;
 create policy rota_shop_extras_delete on public.rota_shop_extras for delete to authenticated using (app.may_write_rota(edition_id));
+-- v31: «לינה»'s two — the same rule
+drop policy if exists rota_lodgings_read on public.rota_lodgings;
+create policy rota_lodgings_read on public.rota_lodgings for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists rota_lodgings_insert on public.rota_lodgings;
+create policy rota_lodgings_insert on public.rota_lodgings for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists rota_lodgings_update on public.rota_lodgings;
+create policy rota_lodgings_update on public.rota_lodgings for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists rota_lodgings_delete on public.rota_lodgings;
+create policy rota_lodgings_delete on public.rota_lodgings for delete to authenticated using (app.may_write_rota(edition_id));
+drop policy if exists rota_lodging_stays_read on public.rota_lodging_stays;
+create policy rota_lodging_stays_read on public.rota_lodging_stays for select to authenticated using (app.can_see_edition(edition_id));
+drop policy if exists rota_lodging_stays_insert on public.rota_lodging_stays;
+create policy rota_lodging_stays_insert on public.rota_lodging_stays for insert to authenticated with check (app.may_write_rota(edition_id));
+drop policy if exists rota_lodging_stays_update on public.rota_lodging_stays;
+create policy rota_lodging_stays_update on public.rota_lodging_stays for update to authenticated
+  using (app.may_write_rota(edition_id)) with check (app.may_write_rota(edition_id));
+drop policy if exists rota_lodging_stays_delete on public.rota_lodging_stays;
+create policy rota_lodging_stays_delete on public.rota_lodging_stays for delete to authenticated using (app.may_write_rota(edition_id));
 
 -- v26: the logistics areas' owners (the table is with v26's, above) — the edition's team reads, the rota's writers
 -- write: the edition's admins (a global admin too), and its logistics roles while it is live.
@@ -8450,7 +8601,8 @@ end $$;
 -- v23: a cohort's staff numbers (lodging among them); a preparation's cohort, never
 -- a group. v24: the food — `meals` (each meal's settings, by day and start),
 -- `mealItems` (the base menus, by meal and their order), `shopRuns` (by day and
--- time) and `shopExtras` (by run and order). NULL for an edition the caller cannot see. The orders are the
+-- time) and `shopExtras` (by run and order). v31: `lodgings` (by order) and
+-- `lodgingStays` (by night and building). NULL for an edition the caller cannot see. The orders are the
 -- contract's (cohorts by sort and letter, compared by code point as JavaScript
 -- compares strings; groups by cohort and number; …), so DemoRota gives the same.
 create or replace function public.load_rota(p_edition bigint) returns jsonb
@@ -8498,7 +8650,14 @@ create or replace function public.load_rota(p_edition bigint) returns jsonb
       'shopExtras', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'edition_id', x.edition_id, 'run_id', x.run_id, 'kind', x.kind, 'name', x.name,
                                                                   'qty', x.qty, 'unit', x.unit, 'line_key', x.line_key, 'bought', x.bought, 'sort', x.sort)
                                                order by x.run_id, x.sort, x.id)
-                                from public.rota_shop_extras x where x.edition_id = p_edition), '[]'::jsonb)
+                                from public.rota_shop_extras x where x.edition_id = p_edition), '[]'::jsonb),
+      'lodgings', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'edition_id', l.edition_id, 'name', l.name, 'kind', l.kind, 'gender', l.gender,
+                                                                'beds', l.beds, 'map_col', l.map_col, 'map_row', l.map_row, 'sort', l.sort) order by l.sort, l.id)
+                              from public.rota_lodgings l where l.edition_id = p_edition), '[]'::jsonb),
+      'lodgingStays', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'edition_id', s.edition_id, 'lodging_id', s.lodging_id, 'day', s.day,
+                                                                    'cohort_id', s.cohort_id, 'who', s.who, 'gender', s.gender, 'people', s.people)
+                                                 order by s.day, s.lodging_id, s.cohort_id, s.who collate "C")
+                                  from public.rota_lodging_stays s where s.edition_id = p_edition), '[]'::jsonb)
     )
     where app.can_see_edition(p_edition)
   $$;
@@ -8893,6 +9052,11 @@ grant insert (edition_id, day, start_min, name, qty, unit, diet, sort),
 grant insert (edition_id, name, day, time_min), update (name, day, time_min) on public.rota_shop_runs to authenticated;
 grant insert (edition_id, run_id, kind, name, qty, unit, line_key, bought, sort),
       update (name, qty, unit, bought, sort) on public.rota_shop_extras to authenticated;
+-- v31: «לינה» — of a stay only how many changes (another night, building or people is another row)
+grant select, delete on public.rota_lodgings, public.rota_lodging_stays to authenticated;
+grant insert (edition_id, name, kind, gender, beds, map_col, map_row, sort),
+      update (name, kind, gender, beds, map_col, map_row, sort) on public.rota_lodgings to authenticated;
+grant insert (edition_id, lodging_id, day, cohort_id, who, gender, people), update (people) on public.rota_lodging_stays to authenticated;
 grant select on public.rota_group_contacts, public.rota_cohort_contacts to authenticated;
 grant execute on function app.may_write_rota(bigint) to authenticated;
 grant execute on function app.may_see_rota_contacts(bigint) to authenticated;
@@ -8975,6 +9139,7 @@ begin
                            'rota_cohorts', 'rota_presence', 'rota_groups', 'rota_group_contacts', 'rota_duties', 'rota_assignments',
                            'rota_staff_shifts', 'rota_prep_tasks', 'speaker_photos', 'rota_cohort_duties', 'rota_cohort_contacts',
                            'rota_meal_settings', 'rota_meal_items', 'rota_shop_runs', 'rota_shop_extras',
+                           'rota_lodgings', 'rota_lodging_stays',
                            'speaker_recommendations', 'logistics_area_owners', 'logistics_visits'] loop
     if exists (select 1 from pg_publication_tables
                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then

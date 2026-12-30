@@ -8,12 +8,12 @@ import { addDays, israelDate } from "../domain/israelTime";
 import { rotaSlots } from "../domain/rota";
 import { suggestRota } from "../domain/rotaSuggest";
 import { assertWeekOnly, PERSONAL_KEYS } from "../offline/snapshot";
-import { type FoodState, MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../testing/rotaCases";
+import { type FoodState, type LodgingState, MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../testing/rotaCases";
 import { CommandError } from "./commands";
 import { DemoPort } from "./demoPort";
 import type { Actor } from "./engine";
 import {
-  LAST_YEAR_DUTIES, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun, type PrepKind, type PrepPatch, type RotaData,
+  LAST_YEAR_DUTIES, type MealItemPatch, type MealKey, type MealPatch, type LodgingPatch, type NewLodging, type NewMealItem, type NewStay, type NewShopLine, type NewShopRun, type PrepKind, type PrepPatch, type RotaData,
   type RotaPort, type ShopLinePatch, type ShopRunPatch, staffCountsOf,
 } from "./rota";
 
@@ -71,7 +71,22 @@ async function fixture(r: RotaPort, e: number): Promise<Map<string, number>> {
   d = await r.load(e);
   refs.set(f.item.ref, d.mealItems[0].id);
   refs.set(f.line.ref, d.shopExtras.find((x) => x.kind === "line")!.id);
+  // v31: the lodging
+  const h = ROTA_FIXTURE.lodging;
+  await r.addLodgings(e, h.buildings.map(({ ref: _ref, sort: _sort, ...b }) => b));
+  d = await r.load(e);
+  for (const b of h.buildings) refs.set(b.ref, d.lodgings!.find((x) => x.name === b.name)!.id);
+  await r.addStays(e, [{ lodging_id: refs.get(h.stay.lodging)!, day: h.stay.day, cohort_id: refs.get(h.stay.cohort)!, who: h.stay.who, gender: h.stay.gender, people: h.stay.people }]);
+  refs.set(h.stay.ref, (await r.load(e)).lodgingStays![0].id);
   return refs;
+}
+
+/** v31: the edition's lodging as a case compares it (LodgingState), from load(). */
+function lodgingOf(d: RotaData): Required<LodgingState> {
+  return {
+    buildings: d.lodgings!.map((l) => [l.name, l.kind, l.gender, l.beds, l.map_col, l.map_row]),
+    stays: d.lodgingStays!.map((s) => [d.lodgings!.find((l) => l.id === s.lodging_id)!.name, s.day, d.cohorts.find((c) => c.id === s.cohort_id)!.letter, s.who, s.gender, s.people]),
+  };
 }
 
 /** v24: the edition's food as a case compares it (FoodState), from load(). */
@@ -147,6 +162,19 @@ function run(r: RotaPort, e: number, refs: Map<string, number>, c: RotaCase): Pr
       return r.updateShopLine(ref("L"), c.args as ShopLinePatch);
     case "setBought":
       return r.setBought(e, ref(c.run), c.key, c.bought);
+    // v31
+    case "addLodgings":
+      return r.addLodgings(e, c.args as unknown as NewLodging[]);
+    case "updateLodging":
+      return r.updateLodging(ref(c.ref), c.args as LodgingPatch);
+    case "deleteLodging":
+      return r.deleteLodging(ref(c.ref));
+    case "addStays":
+      return r.addStays(e, c.args.map(({ lodging, cohort, ...s }) => ({ ...s, lodging_id: ref(lodging), cohort_id: ref(cohort) }) as NewStay));
+    case "setStayPeople":
+      return r.setStayPeople(ref("ST"), c.args as number);
+    case "deleteStay":
+      return r.deleteStay(ref("ST"));
   }
 }
 
@@ -180,6 +208,11 @@ describe("the shared cases (src/testing/rotaCases.ts) on the demo", () => {
       if ("food" in c && c.food) {
         const now = foodOf(await port.rota.load(e));
         for (const k of Object.keys(c.food) as (keyof FoodState)[]) expect(now[k], k).toEqual(c.food[k]);
+      }
+      // v31: the lodging afterwards
+      if ("lodging" in c && c.lodging) {
+        const now = lodgingOf(await port.rota.load(e));
+        for (const k of Object.keys(c.lodging) as (keyof LodgingState)[]) expect(now[k], k).toEqual(c.lodging[k]);
       }
     });
   }

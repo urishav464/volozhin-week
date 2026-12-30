@@ -3,7 +3,7 @@
 // time, the page given by LogisticsScreen's tree (areas.ts): «מכינות» (the cohorts, the meals, when each is on campus),
 // «קבוצות», «תורנויות» (the duties and the shifts' hours), «לוח השיבוץ» (the board, the fair suggestion, the warnings,
 // the loads), «מוצ״ש» (the Saturday-night preparations), v24 «אוכל וקניות» (the meals' menus, the shopping runs, the
-// caterer) and «צוות» (the staff's shifts). Everything is read once on
+// caterer), v31 «לינה» (the buildings, who sleeps where) and «צוות» (the staff's shifts). Everything is read once on
 // entry (port.rota.load — never a phone) and again after every write: the rota is not in Realtime; moving between its
 // pages keeps this one read. The edition's admins write, its logistics team while it is not archived
 // (app.may_write_rota); anyone else here reads. The pages to print are «תוצרים ← תורנויות» (/print/rota), every member's.
@@ -21,12 +21,13 @@ import { CohortsPage } from "./CohortsPage";
 import { DutiesPage } from "./DutiesPage";
 import { FoodPage } from "./FoodPage";
 import { Groups } from "./GroupsPage";
+import { LodgingPage } from "./LodgingPage";
 import type { Act, RotaCtx } from "./parts";
 import { PrepTasks } from "./PrepTasks";
 import { StaffShifts } from "./StaffShifts";
 
-/** The rota's pages: the area «מכינות ותורנויות»'s six (v24: «אוכל וקניות»), and «צוות»'s one (areas.ts). */
-export type RotaPage = "cohorts" | "groups" | "duties" | "board" | "prep" | "food" | "staff";
+/** The rota's pages: the area «מכינות ותורנויות»'s seven (v24: «אוכל וקניות», v31: «לינה»), and «צוות»'s one (areas.ts). */
+export type RotaPage = "cohorts" | "groups" | "duties" | "board" | "prep" | "food" | "lodging" | "staff";
 
 /** app.may_write_rota in the browser: an admin of the edition, or its logistics team while it is neither an archive nor archived. */
 export function mayWriteRota(actor: Pick<Actor, "isAdmin" | "role">, week: Week): boolean {
@@ -73,6 +74,7 @@ export function RotaTab({ port, week, actor, notify, clear, reloadWeek, page }: 
       {page === "board" && <Board ctx={ctx} />}
       {page === "prep" && <PrepTasks ctx={ctx} />}
       {page === "food" && <FoodPage ctx={ctx} />}
+      {page === "lodging" && <LodgingPage ctx={ctx} />}
       {page === "staff" && <StaffShifts ctx={ctx} />}
     </div>
   );

@@ -31,6 +31,7 @@ import {
   type RotaShiftsSetting, type RotaStaffShift, STAFF_NUMBERS, staffCountsOf, type StaffPatch,
   // v24
   cleanBaseN, cleanDiet, cleanItemName, cleanItemQty, cleanLineKey, cleanLineName, cleanLineQty, cleanMealItem, cleanMealKey, cleanMealKind, cleanRunDay, cleanRunName,
+  checkLodgingChange, checkStay, cleanLodging, cleanPeople, cleanStay, type LodgingPatch, type NewLodging, type NewStay, type RotaLodging, type RotaLodgingStay,
   cleanRunTime, cleanShopLine, cleanShopRun, cleanUnit, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun, ROTA_LIMITS,
   type RotaMealItem, type RotaMealSetting, type RotaShopExtra, type RotaShopRun, type ShopLinePatch, type ShopRunPatch,
 } from "./rota";
@@ -87,6 +88,9 @@ function ordered(t: RotaStore, editionId: number): RotaData {
     mealItems: mine(t.mealItems ?? []).sort((a, b) => a.day - b.day || a.start_min - b.start_min || a.sort - b.sort || a.id - b.id),
     shopRuns: mine(t.shopRuns ?? []).sort((a, b) => a.day - b.day || a.time_min - b.time_min || a.id - b.id),
     shopExtras: mine(t.shopExtras ?? []).sort((a, b) => a.run_id - b.run_id || a.sort - b.sort || a.id - b.id),
+    // v31: the lodging
+    lodgings: mine(t.lodgings ?? []).sort((a, b) => a.sort - b.sort || a.id - b.id),
+    lodgingStays: mine(t.lodgingStays ?? []).sort((a, b) => a.day - b.day || a.lodging_id - b.lodging_id || a.cohort_id - b.cohort_id || cmp(a.who, b.who)),
   });
 }
 
@@ -195,6 +199,7 @@ export class DemoRota implements RotaPort {
     t.presence = t.presence.filter((x) => x.cohort_id !== c.id);
     t.staff = t.staff.filter((x) => x.cohort_id !== c.id); // a cohort's staff shift goes with it (cascade)
     t.cohortDuties = (t.cohortDuties ?? []).filter((x) => x.cohort_id !== c.id); // v20: cascade
+    t.lodgingStays = (t.lodgingStays ?? []).filter((x) => x.cohort_id !== c.id); // v31: cascade
     delete this.s.shared.rotaCohortContacts[c.id]; // v20: rota_cohort_contacts, cascade
     for (const task of t.prep) if (task.cohort_id === c.id) task.cohort_id = null; // v23: on delete set null (cohort_id)
     this.done();
@@ -701,6 +706,82 @@ export class DemoRota implements RotaPort {
     }
     this.done();
   }
+
+  // ------------------------------------------------------------------ v31: לינה
+
+  private get beds(): { lodgings: RotaLodging[]; stays: RotaLodgingStay[] } {
+    return { lodgings: (this.t.lodgings ??= []), stays: (this.t.lodgingStays ??= []) };
+  }
+
+  async addLodgings(editionId: number, rows: NewLodging[]): Promise<void> {
+    if (rows.length > ROTA_LIMITS.prepPaste) fail("bad_value");
+    const vs = rows.map(cleanLodging);
+    if (vs.length === 0) return;
+    this.writable(editionId);
+    const all = this.beds.lodgings;
+    const names = new Set(all.filter((l) => l.edition_id === editionId).map((l) => l.name));
+    for (const v of vs) {
+      if (names.has(v.name)) fail("rota_lodging_exists");
+      names.add(v.name);
+    }
+    const last = all.filter((l) => l.edition_id === editionId).reduce((m, l) => Math.max(m, l.sort), 0);
+    vs.forEach((v, i) => all.push({ id: nextId(all), edition_id: editionId, ...v, sort: last + 1 + i }));
+    this.done();
+  }
+
+  async updateLodging(id: number, patch: LodgingPatch): Promise<void> {
+    const v = cleanLodging({ name: "-", ...patch });
+    const p: LodgingPatch = {};
+    for (const k of ["name", "kind", "gender", "beds", "map_col", "map_row"] as const) if (patch[k] !== undefined) Object.assign(p, { [k]: v[k] });
+    if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
+    const { lodgings, stays } = this.beds;
+    const l = this.row(lodgings, id);
+    checkLodgingChange({ ...l, ...p }, stays.filter((s) => s.lodging_id === id));
+    if (p.name !== undefined && lodgings.some((x) => x.edition_id === l.edition_id && x.id !== id && x.name === p.name)) fail("rota_lodging_exists");
+    Object.assign(l, p);
+    this.done();
+  }
+
+  async deleteLodging(id: number): Promise<void> {
+    const { lodgings, stays } = this.beds;
+    const l = this.row(lodgings, id);
+    this.t.lodgings = lodgings.filter((x) => x !== l);
+    this.t.lodgingStays = stays.filter((s) => s.lodging_id !== id); // cascade
+    this.done();
+  }
+
+  async addStays(editionId: number, rows: NewStay[]): Promise<void> {
+    const vs = rows.map(cleanStay);
+    if (vs.length === 0) return;
+    this.writable(editionId);
+    const { lodgings, stays } = this.beds;
+    const next = [...stays];
+    for (const v of vs) {
+      const l = this.parent(lodgings, v.lodging_id, editionId);
+      const there = next.filter((s) => s.lodging_id === l.id);
+      checkStay(l, there, v);
+      if (there.some((s) => s.day === v.day && s.cohort_id === v.cohort_id && s.who === v.who)) fail("duplicate");
+      this.parent(this.t.cohorts, v.cohort_id, editionId);
+      next.push({ id: nextId(next), edition_id: editionId, ...v });
+    }
+    this.t.lodgingStays = next;
+    this.done();
+  }
+
+  async setStayPeople(id: number, people: number): Promise<void> {
+    const n = cleanPeople(people);
+    const { lodgings, stays } = this.beds;
+    const s = this.row(stays, id);
+    checkStay(lodgings.find((l) => l.id === s.lodging_id)!, stays.filter((x) => x.lodging_id === s.lodging_id && x !== s), { ...s, people: n });
+    s.people = n;
+    this.done();
+  }
+
+  async deleteStay(id: number): Promise<void> {
+    const s = this.row(this.beds.stays, id);
+    this.t.lodgingStays = this.beds.stays.filter((x) => x !== s);
+    this.done();
+  }
 }
 
 /**
@@ -787,4 +868,17 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
     ["פריט לדוגמה ללא גלוטן", 2, "יח׳", "gf"],
   ];
   menu.forEach(([name, qty, unit, diet], i) => t.mealItems.push({ id: nextId(t.mealItems), edition_id: edition.id, ...dinner, name, qty, unit, diet, sort: i + 1 }));
+  // v31: five made-up buildings, one with its beds unknown, and «א»'s men in the first on Sunday night
+  t.lodgings ??= [];
+  t.lodgingStays ??= [];
+  const buildings: [string, "caravan" | "yurt", "m" | "f" | null, number | null, number, number][] = [
+    ["קרוואן לדוגמה 1", "caravan", "m", 8, 2, 2],
+    ["קרוואן לדוגמה 2", "caravan", "m", null, 4, 2],
+    ["קרוואן לדוגמה 3", "caravan", "f", 8, 2, 5],
+    ["קרוואן לדוגמה 4", "caravan", "f", 6, 4, 5],
+    ["יורטה לדוגמה", "yurt", null, 25, 8, 3],
+  ];
+  buildings.forEach(([name, kind, gender, beds, map_col, map_row], i) => t.lodgings!.push({ id: nextId(t.lodgings!), edition_id: edition.id, name, kind, gender, beds, map_col, map_row, sort: i + 1 }));
+  const first = t.lodgings.find((l) => l.edition_id === edition.id)!;
+  t.lodgingStays.push({ id: nextId(t.lodgingStays), edition_id: edition.id, lodging_id: first.id, day: 0, cohort_id: ofLetter("א"), who: "trainees", gender: "m", people: 6 });
 }

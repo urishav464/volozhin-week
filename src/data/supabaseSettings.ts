@@ -88,6 +88,7 @@ export class SupabaseSettings implements SettingsPort {
       rota_cohort_duties: n(p.rota_cohort_duties),
       rota_meal_items: n(p.rota_meal_items),
       rota_shop_runs: n(p.rota_shop_runs),
+      rota_lodgings: n(p.rota_lodgings),
       titles: p.titles === true,
       deactivate: n(p.deactivate),
       admins_stay: n(p.admins_stay),

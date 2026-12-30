@@ -332,7 +332,7 @@ test.describe("demo build — `?as=logistics`", () => {
     await strip(page).getByRole("link", { name: "מכינות ותורנויות" }).click();
     await expect(page).toHaveURL(/\/logistics\/rota\/cohorts$/);
     const pages = page.getByRole("navigation", { name: "מכינות ותורנויות" });
-    await expect(pages.getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות"]);
+    await expect(pages.getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות", "לינה"]);
     await expect(pages.locator("[aria-current]")).toHaveCount(1);
     await expect(pages.getByRole("link", { name: "מכינות" })).toHaveAttribute("aria-current", "page");
     await expect(strip(page).getByRole("link", { name: "מכינות ותורנויות" })).toHaveAttribute("aria-current", "true");

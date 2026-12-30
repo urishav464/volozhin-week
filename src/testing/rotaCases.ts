@@ -31,6 +31,11 @@
 // `updateMealItem` (MI), `addShopRun`, `updateShopRun` (R), `addShopLines`, `updateShopLine` (L), `setBought` (a mark
 // upserted, or deleted) — and on an "ok", `food` is the edition's food afterwards, each list in load_rota's order (only
 // the lists given are compared). A Saturday-night item is refused since v24 (`bad_value`): the shopping list is a run's.
+//
+// v31 «לינה»: the fixture has three buildings — H1 (men's, 8 beds), H2 (women's, beds TBD) and Y (a yurt, either's, 10) — and
+// ST: 5 of «א»'s men, trainees, in H1 on Monday night. The ops send the raw values: `addLodgings` (after the last),
+// `updateLodging`, `deleteLodging`, `addStays` (refs for the building and the cohort; one insert, all or nothing),
+// `setStayPeople` and `deleteStay` (ST) — and on an "ok", `lodging` is the edition's lodging afterwards (the lists given).
 import type { NewAssignment, NewCohort, NewDuty, NewGroup, NewStaffShift, PrepKind, RotaShiftsSetting } from "../data/rota";
 
 /** The id no row has, for a ref «MISSING». */
@@ -74,7 +79,33 @@ export const ROTA_FIXTURE = {
     line: { ref: "L", name: "פריט נוסף לדוגמה", qty: "2", unit: null },
     mark: 'פריט לדוגמה|ק"ג',
   },
+  /** v31 «לינה»: the buildings, and 5 of «א»'s men in H1 on Monday night. */
+  lodging: {
+    buildings: [
+      { ref: "H1", name: "קרוואן לדוגמה 1", kind: "caravan", gender: "m", beds: 8, map_col: 2, map_row: 3, sort: 1 },
+      { ref: "H2", name: "קרוואן לדוגמה 2", kind: "caravan", gender: "f", beds: null, map_col: null, map_row: null, sort: 2 },
+      { ref: "Y", name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: 10, map_col: 9, map_row: 1, sort: 3 },
+    ],
+    stay: { ref: "ST", lodging: "H1", day: 1, cohort: "A", who: "trainees", gender: "m", people: 5 },
+  },
 } as const;
+
+/** v31: the edition's lodging after a case — only the lists a case gives are compared. */
+export interface LodgingState {
+  /** name, kind, whose, beds, map column and row — in order. */
+  buildings?: [string, string, string | null, number | null, number | null, number | null][];
+  /** building, night, cohort's letter, who, men or women, how many — by night and building. */
+  stays?: [string, number, string, string, string, number][];
+}
+/** A stay to write, by refs. */
+export interface StayArgs {
+  lodging: Ref;
+  day: number;
+  cohort: Ref;
+  who: unknown;
+  gender: unknown;
+  people: unknown;
+}
 
 /** v24: the edition's food after a case, each list in load_rota's order — only the lists a case gives are compared. */
 export interface FoodState {
@@ -133,7 +164,20 @@ export type RotaCase =
   | { name: string; op: "updateShopRun"; args: Record<string, unknown>; expect: string; food?: FoodState }
   | { name: string; op: "addShopLines"; run: Ref; args: Record<string, unknown>[]; expect: string; food?: FoodState }
   | { name: string; op: "updateShopLine"; args: Record<string, unknown>; expect: string; food?: FoodState }
-  | { name: string; op: "setBought"; run: Ref; key: string; bought: boolean; expect: string; food?: FoodState };
+  | { name: string; op: "setBought"; run: Ref; key: string; bought: boolean; expect: string; food?: FoodState }
+  // v31
+  | { name: string; op: "addLodgings"; args: Record<string, unknown>[]; expect: string; lodging?: LodgingState }
+  | { name: string; op: "updateLodging"; ref: Ref; args: Record<string, unknown>; expect: string; lodging?: LodgingState }
+  | { name: string; op: "deleteLodging"; ref: Ref; expect: string; lodging?: LodgingState }
+  | { name: string; op: "addStays"; args: StayArgs[]; expect: string; lodging?: LodgingState }
+  | { name: string; op: "setStayPeople"; args: unknown; expect: string; lodging?: LodgingState }
+  | { name: string; op: "deleteStay"; expect: string; lodging?: LodgingState };
+
+const H1: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 1", "caravan", "m", 8, 2, 3];
+const H2: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 2", "caravan", "f", null, null, null];
+const Y: NonNullable<LodgingState["buildings"]>[number] = ["יורטה לדוגמה", "yurt", null, 10, 9, 1];
+const ST: NonNullable<LodgingState["stays"]>[number] = ["קרוואן לדוגמה 1", 1, "א", "trainees", "m", 5];
+const stay = (lodging: Ref, over: Partial<StayArgs> = {}): StayArgs => ({ lodging, day: 1, cohort: "N", who: "trainees", gender: "m", people: 3, ...over });
 
 const staff = (over: Partial<NewStaffShift> = {}): Omit<NewStaffShift, "cohort_id"> => ({
   day: 1, start_min: 510, end_min: 780, member_id: null, name: "איש/אשת צוות לדוגמה", note: null, ...over,
@@ -353,6 +397,52 @@ export const ROTA_CASES: RotaCase[] = [
   { name: "a mark of a run that is not there", op: "setBought", run: "MISSING", key: "פריט|", bought: true, expect: "stale" },
   { name: "a mark with no key", op: "setBought", run: "R", key: " ", bought: true, expect: "name_required" },
   { name: "a mark's key too long", op: "setBought", run: "R", key: "א".repeat(121), bought: true, expect: "bad_value" },
+  // v31 «לינה»: the buildings
+  {
+    name: "two buildings, after the last", op: "addLodgings", expect: "ok",
+    args: [{ name: " קרוואן  לדוגמה 3 ", kind: "caravan", gender: null, beds: 6, map_col: 1, map_row: 8 }, { name: "יורטה לדוגמה 2", kind: "yurt", gender: "f", beds: null, map_col: null, map_row: null }],
+    lodging: { buildings: [H1, H2, Y, ["קרוואן לדוגמה 3", "caravan", null, 6, 1, 8], ["יורטה לדוגמה 2", "yurt", "f", null, null, null]] },
+  },
+  { name: "a building with no name", op: "addLodgings", args: [{ name: " ", kind: "caravan" }], expect: "name_required" },
+  { name: "a building's name too long", op: "addLodgings", args: [{ name: "א".repeat(41), kind: "caravan" }], expect: "bad_value" },
+  { name: "a phone in a building's name", op: "addLodgings", args: [{ name: "קרוואן 000-000-0055", kind: "caravan" }], expect: "rota_contact_in_text" },
+  { name: "an unknown kind of building", op: "addLodgings", args: [{ name: "אוהל", kind: "tent" }], expect: "bad_value" },
+  { name: "a building of neither", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", gender: "x" }], expect: "bad_value" },
+  { name: "no beds at all", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", beds: 0 }], expect: "bad_value" },
+  { name: "a map cell without its row", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_col: 3 }], expect: "bad_value" },
+  { name: "a map cell off the map", op: "addLodgings", args: [{ name: "קרוואן", kind: "caravan", map_col: 11, map_row: 1 }], expect: "bad_value" },
+  { name: "a building's name taken: nothing of the list added", op: "addLodgings", args: [{ name: "קרוואן לדוגמה 3", kind: "caravan" }, { name: "קרוואן לדוגמה 1", kind: "caravan" }], expect: "rota_lodging_exists" },
+  { name: "a building renamed, its beds known, taken off the map", op: "updateLodging", ref: "H1", args: { name: "אחר לדוגמה", beds: 5, map_col: null, map_row: null }, expect: "ok", lodging: { buildings: [["אחר לדוגמה", "caravan", "m", 5, null, null], H2, Y] } },
+  { name: "a building renamed to another's", op: "updateLodging", ref: "H1", args: { name: "קרוואן לדוגמה 2" }, expect: "rota_lodging_exists" },
+  { name: "fewer beds than sleep in it", op: "updateLodging", ref: "H1", args: { beds: 4 }, expect: "rota_lodging_full" },
+  { name: "a men's building made the women's while men sleep in it", op: "updateLodging", ref: "H1", args: { gender: "f" }, expect: "rota_lodging_mixed" },
+  { name: "a men's building made either's", op: "updateLodging", ref: "H1", args: { gender: null }, expect: "ok" },
+  { name: "a building of trainees made a yurt", op: "updateLodging", ref: "H1", args: { kind: "yurt" }, expect: "ok" },
+  { name: "a building deleted, and who sleeps in it", op: "deleteLodging", ref: "H1", expect: "ok", lodging: { buildings: [H2, Y], stays: [] } },
+  { name: "a cohort with no trainees known", op: "addStays", args: [stay("Y", { cohort: "Z" })], expect: "ok", lodging: { stays: [ST, ["יורטה לדוגמה", 1, "ז", "trainees", "m", 3]] } },
+  // who sleeps where
+  { name: "another cohort's men in the beds left", op: "addStays", args: [stay("H1")], expect: "ok", lodging: { stays: [ST, ["קרוואן לדוגמה 1", 1, "נ", "trainees", "m", 3]] } },
+  { name: "one more than the beds", op: "addStays", args: [stay("H1", { people: 4 })], expect: "rota_lodging_full" },
+  { name: "the other nights have their own beds", op: "addStays", args: [stay("H1", { day: 0, people: 8 }), stay("H1", { day: 2, people: 8 })], expect: "ok", lodging: { stays: [["קרוואן לדוגמה 1", 0, "נ", "trainees", "m", 8], ST, ["קרוואן לדוגמה 1", 2, "נ", "trainees", "m", 8]] } },
+  { name: "several nights, one of them full: none written", op: "addStays", args: [stay("H1", { day: 0, people: 4 }), stay("H1", { people: 4 })], expect: "rota_lodging_full" },
+  { name: "two rows of one insert over the beds", op: "addStays", args: [stay("Y", { people: 6 }), stay("Y", { cohort: "Z", people: 6 })], expect: "rota_lodging_full" },
+  { name: "beds TBD hold nothing", op: "addStays", args: [stay("H2", { gender: "f", people: 30 })], expect: "ok" },
+  { name: "women in the men's building", op: "addStays", args: [stay("H1", { day: 2, gender: "f" })], expect: "rota_lodging_mixed" },
+  { name: "men and women in either's building on one night", op: "addStays", args: [stay("Y"), stay("Y", { cohort: "Z", gender: "f" })], expect: "rota_lodging_mixed" },
+  { name: "men one night and women the next", op: "addStays", args: [stay("Y"), stay("Y", { day: 2, gender: "f" })], expect: "ok" },
+  { name: "staff in a yurt", op: "addStays", args: [stay("Y", { who: "staff" })], expect: "rota_lodging_yurt_staff" },
+  { name: "staff beside trainees", op: "addStays", args: [stay("H1", { who: "staff", people: 1 })], expect: "rota_lodging_staff_apart" },
+  { name: "the staff of two cohorts together", op: "addStays", args: [stay("H1", { day: 2, who: "staff", people: 2 }), stay("H1", { day: 2, cohort: "A", who: "staff", people: 1 })], expect: "ok" },
+  { name: "the same cohort again", op: "addStays", args: [stay("H1", { cohort: "A", people: 1 })], expect: "duplicate" },
+  { name: "a building that is not there", op: "addStays", args: [stay("MISSING")], expect: "stale" },
+  { name: "a cohort that is not there", op: "addStays", args: [stay("H1", { cohort: "MISSING" })], expect: "stale" },
+  { name: "nobody", op: "addStays", args: [stay("H1", { people: 0 })], expect: "bad_value" },
+  { name: "a night out of the week", op: "addStays", args: [stay("H1", { day: 5 })], expect: "bad_value" },
+  { name: "guests of no kind", op: "addStays", args: [stay("H1", { who: "guests" })], expect: "bad_value" },
+  { name: "how many, up to the beds", op: "setStayPeople", args: 8, expect: "ok", lodging: { stays: [["קרוואן לדוגמה 1", 1, "א", "trainees", "m", 8]] } },
+  { name: "how many, past the beds", op: "setStayPeople", args: 9, expect: "rota_lodging_full" },
+  { name: "how many: none", op: "setStayPeople", args: 0, expect: "bad_value" },
+  { name: "a line taken off", op: "deleteStay", expect: "ok", lodging: { buildings: [H1, H2, Y], stays: [] } },
   // the shifts
   { name: "other cuts and names", op: "setShifts", args: { cuts: [840, 1320], labels: ["בוקר", "צהריים", "לילה"] }, expect: "forbidden" },
   { name: "back to last year's", op: "setShifts", args: null, expect: "forbidden" },

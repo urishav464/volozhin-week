@@ -15,6 +15,9 @@
 // rows (a line typed by hand, or a «נקנה» mark of a computed line). The computing is src/domain/shopping.ts's. A
 // Saturday-night row is a task alone again: v19's shopping list moved to a run «מוצ״ש» (cleanPrepKind refuses an item).
 //
+// v31 «לינה»: the buildings people sleep in (a caravan or a yurt, its beds, whose it is) and how many of a cohort sleep in
+// each on each night — counts, never a name. The owner's rules are checkStay's and checkLodgingChange's (≡ the guards).
+//
 // Two implementations, as every port: SupabaseRota (src/data/supabaseRota.ts — direct writes under RLS with guard
 // triggers, the knowledge notes' way; the heads' phones through two functions) and DemoRota (src/data/demoRota.ts — in
 // memory, the same refusals). The edition's logistics team and its admins write; every member of the edition reads.
@@ -252,6 +255,44 @@ export type ShopRunPatch = Partial<NewShopRun>;
 export type NewShopLine = { name: string; qty?: string | null; unit?: string | null };
 export type ShopLinePatch = Partial<NewShopLine & { bought: boolean; sort: number }>;
 
+// ------------------------------------------------------------------ v31: לינה
+
+export type LodgingKind = "caravan" | "yurt";
+/** Whose bed: a cohort's trainees, or its staff — never in one building on one night. */
+export type StayWho = "trainees" | "staff";
+
+/** v31: a building people sleep in. */
+export interface RotaLodging {
+  id: number;
+  edition_id: number;
+  name: string;
+  kind: LodgingKind;
+  /** null: men or women — never both on one night. */
+  gender: "m" | "f" | null;
+  /** null = TBD: nothing is held against it. */
+  beds: number | null;
+  /** Its cell on the page's simple map (1–10 from the left, 1–8 from the top); both null: not on the map. */
+  map_col: number | null;
+  map_row: number | null;
+  sort: number;
+}
+
+/** v31: how many of a cohort sleep in a building on a night (the day it starts on). */
+export interface RotaLodgingStay {
+  id: number;
+  edition_id: number;
+  lodging_id: number;
+  day: Day;
+  cohort_id: number;
+  who: StayWho;
+  gender: "m" | "f";
+  people: number;
+}
+
+export type NewLodging = Pick<RotaLodging, "name"> & Partial<Pick<RotaLodging, "kind" | "gender" | "beds" | "map_col" | "map_row">>;
+export type LodgingPatch = Partial<Pick<RotaLodging, "name" | "kind" | "gender" | "beds" | "map_col" | "map_row" | "sort">>;
+export type NewStay = Omit<RotaLodgingStay, "id" | "edition_id">;
+
 /** Everything the rota screens read (public.load_rota) — never a phone. */
 export interface RotaData {
   cohorts: RotaCohort[];
@@ -271,10 +312,15 @@ export interface RotaData {
   shopRuns: RotaShopRun[];
   /** v24: the runs' own lines and «נקנה» marks, by run and order. */
   shopExtras: RotaShopExtra[];
+  /** v31: the buildings, by order; absent = none (load always gives both). */
+  lodgings?: RotaLodging[];
+  /** v31: who sleeps where, by night and building. */
+  lodgingStays?: RotaLodgingStay[];
 }
 
 export const EMPTY_ROTA: RotaData = {
   cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
+  lodgings: [], lodgingStays: [],
 };
 
 /** A group head's phone (public.get_rota_contacts) — only for those who may see it. */
@@ -417,6 +463,18 @@ export interface RotaPort {
   deleteShopLine(id: number): Promise<void>;
   /** «נקנה» of a computed line (its key, shopLineKey): true writes the run's mark (once — again changes nothing), false deletes it. */
   setBought(editionId: number, runId: number, lineKey: string, bought: boolean): Promise<void>;
+
+  // v31: לינה
+  /** One or more buildings (a paste) — ONE insert, after the edition's last, in order; a name there already → rota_lodging_exists. */
+  addLodgings(editionId: number, rows: NewLodging[]): Promise<void>;
+  /** A change who sleeps there does not allow → checkLodgingChange's code. */
+  updateLodging(id: number, patch: LodgingPatch): Promise<void>;
+  /** Who sleeps in it goes with it. */
+  deleteLodging(id: number): Promise<void>;
+  /** One or more nights — ONE insert, all or nothing: a night that breaks a rule → checkStay's code. */
+  addStays(editionId: number, rows: NewStay[]): Promise<void>;
+  setStayPeople(id: number, people: number): Promise<void>;
+  deleteStay(id: number): Promise<void>;
 }
 
 /** Characters and ranges, as the database's CHECKs and guard triggers count them (schema.sql «תורנויות»). */
@@ -450,6 +508,11 @@ export const ROTA_LIMITS = {
   lineQty: 40,
   lineKey: 120,
   menuPaste: 200,
+  /** v31: a building's name, its beds (and a stay's people), the map's cells. */
+  lodgingName: 40,
+  beds: 200,
+  mapCols: 10,
+  mapRows: 8,
 } as const;
 
 const fail = (code: string): never => {
@@ -757,6 +820,70 @@ export function cleanShopLine(r: NewShopLine): { name: string; qty: string | nul
 /** v24: a «נקנה» mark's key — one line ≤ 120, required, no phone or e-mail. */
 export function cleanLineKey(v: string | null | undefined): string {
   return noContact(cleanLine(v, ROTA_LIMITS.lineKey)) ?? fail("name_required");
+}
+
+// ------------------------------------------------------------------ v31: the lodging's cleaners and rules (≡ the two guards)
+
+const oneOf = <T extends string>(v: unknown, all: readonly T[]): T => (all.includes(v as T) ? (v as T) : fail("bad_value"));
+
+/** A building as the guard writes it: the name, then its kind, whose it is, its beds, its map cell (both or neither). */
+export function cleanLodging(r: NewLodging): Omit<RotaLodging, "id" | "edition_id" | "sort"> {
+  const name = noContact(cleanLine(r?.name, ROTA_LIMITS.lodgingName)) ?? fail("name_required");
+  const kind = r.kind === undefined ? "caravan" : oneOf(r.kind, ["caravan", "yurt"] as const);
+  const gender = r.gender == null ? null : oneOf(r.gender, ["m", "f"] as const);
+  const beds = intOrNull(r.beds, 1, ROTA_LIMITS.beds);
+  const map_col = intOrNull(r.map_col, 1, ROTA_LIMITS.mapCols);
+  const map_row = intOrNull(r.map_row, 1, ROTA_LIMITS.mapRows);
+  if ((map_col == null) !== (map_row == null)) fail("bad_value");
+  return { name, kind, gender, beds, map_col, map_row };
+}
+
+export const cleanPeople = (v: unknown): number => intIn(v, 1, ROTA_LIMITS.beds);
+
+export function cleanStay(s: NewStay): NewStay {
+  return {
+    lodging_id: s.lodging_id, day: cleanDay(s.day), cohort_id: s.cohort_id, who: oneOf(s.who, ["trainees", "staff"] as const), gender: oneOf(s.gender, ["m", "f"] as const),
+    people: cleanPeople(s.people),
+  };
+}
+
+type Placed = Pick<RotaLodgingStay, "day" | "who" | "gender" | "people">;
+
+/**
+ * v31 (app.rota_lodging_stays_guard): may these people sleep in this building that night, beside `others` (the rest of the
+ * building's rows, any night)? In order: staff in a yurt, men and women together, trainees and staff together, the beds.
+ */
+export function checkStay(l: Pick<RotaLodging, "kind" | "gender" | "beds">, others: readonly Placed[], s: Placed): void {
+  const there = others.filter((o) => o.day === s.day);
+  if (s.who === "staff" && l.kind === "yurt") fail("rota_lodging_yurt_staff");
+  if ((l.gender != null && l.gender !== s.gender) || there.some((o) => o.gender !== s.gender)) fail("rota_lodging_mixed");
+  if (there.some((o) => o.who !== s.who)) fail("rota_lodging_staff_apart");
+  if (l.beds != null && there.reduce((n, o) => n + o.people, s.people) > l.beds) fail("rota_lodging_full");
+}
+
+/** v31 (app.rota_lodgings_guard): the building as changed still holds everyone who sleeps in it. */
+export function checkLodgingChange(l: Pick<RotaLodging, "kind" | "gender" | "beds">, stays: readonly Placed[]): void {
+  if (l.kind === "yurt" && stays.some((s) => s.who === "staff")) fail("rota_lodging_yurt_staff");
+  if (l.gender != null && stays.some((s) => s.gender !== l.gender)) fail("rota_lodging_mixed");
+  const { beds } = l;
+  if (beds != null && stays.some((s) => stays.reduce((n, o) => (o.day === s.day ? n + o.people : n), 0) > beds)) fail("rota_lodging_full");
+}
+
+/**
+ * v31 «הדבקת רשימה»: a building per line, by commas or a spreadsheet's columns — name, whose («בנים» / «בנות» / empty),
+ * beds (empty or TBD: not known), and, if given, its map cell (column, row). «יורטה» in the name makes it a yurt.
+ */
+export function parseLodgings(text: string): NewLodging[] {
+  const lines = text.split(/\r\n?|\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length > ROTA_LIMITS.prepPaste) fail("bad_value");
+  const n = (v: string | undefined) => (!v || /^tbd$/i.test(v) ? null : /^\d+$/.test(v) ? Number(v) : fail("bad_value"));
+  return lines.map((line) => {
+    const [name, whose = "", beds, col, row, ...rest] = line.split(line.includes("\t") ? "\t" : ",").map((x) => x.trim());
+    if (rest.length > 0 || !["", "בנים", "בנות"].includes(whose)) fail("bad_value");
+    return cleanLodging({
+      name, kind: /יורט/.test(name) ? "yurt" : "caravan", gender: whose === "בנים" ? "m" : whose === "בנות" ? "f" : null, beds: n(beds), map_col: n(col), map_row: n(row),
+    });
+  });
 }
 
 /** settings.rota_shifts: 390 < first cut < second cut < 1830, multiples of 5; three names, one line each. */

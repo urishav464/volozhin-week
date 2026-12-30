@@ -19,7 +19,7 @@ test.describe("demo build", () => {
   test("the caterer's message copied and marked sent; a meal's base and menu — typed and pasted, fixed in a table; two runs, the computed list multiplied and rounded up, «נקנה», a line of its own, copied and printed", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(`${demoUrl()}/logistics/rota/cohorts`);
-    await expect(pills(page).getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות"]);
+    await expect(pills(page).getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות", "לינה"]);
     await pills(page).getByRole("link", { name: "אוכל וקניות" }).click();
     await expect(page).toHaveURL(/\/logistics\/rota\/food$/);
     await expect(pills(page).getByRole("link", { name: "אוכל וקניות" })).toHaveAttribute("aria-current", "page");

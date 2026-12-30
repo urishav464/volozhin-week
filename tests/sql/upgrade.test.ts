@@ -1,8 +1,8 @@
 // The owner re-runs the whole of supabase/schema.sql in the SQL Editor on a
 // database that already holds an older version and its data. This runs exactly
-// that, from the last three versions' bases read from git history — v27 (481e94d), v28 (847536c) and
-// v29 (f34ada0, what production runs); each new version adds the commit production runs and drops the oldest
-// (CLAUDE.md; v13–v26 were dropped once production ran v29 and v30 came, and their branches below stay as the
+// that, from the last three versions' bases read from git history — v28 (847536c), v29 (f34ada0) and
+// v30 (dd40bec, what production runs); each new version adds the commit production runs and drops the oldest
+// (CLAUDE.md; v13–v27 were dropped once production ran v30 and v31 came, and their branches below stay as the
 // record of what each run converts) — under both default-privilege regimes the
 // other tests model: the old file with some data in it — last year's week with
 // its transport details, links, a member, availability (v13's by part of a day,
@@ -57,9 +57,9 @@ interface Base {
 
 /** The last three versions (CLAUDE.md): a new version adds the commit production runs and drops the oldest. */
 const BASES: Base[] = [
-  { commit: "481e94d", version: 27 }, // תשפ"ז's mornings by topic
   { commit: "847536c", version: 28 }, // a slot's group answers for its lessons
-  { commit: "f34ada0", version: 29 }, // a second handler, and the handler's group — what production runs before v30
+  { commit: "f34ada0", version: 29 }, // a second handler, and the handler's group
+  { commit: "dd40bec", version: 30 }, // «no payment» saved, a call's long note — what production runs before v31
 ];
 
 const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -106,6 +106,7 @@ const MOVED_TO: Record<string, [string, string, boolean, boolean]> = {
 const ROTA_TABLES = [
   "rota_cohorts", "rota_presence", "rota_groups", "rota_group_contacts", "rota_duties", "rota_assignments", "rota_staff_shifts", "rota_prep_tasks", "rota_cohort_duties", "rota_cohort_contacts",
   "rota_meal_settings", "rota_meal_items", "rota_shop_runs", "rota_shop_extras", // v24
+  "rota_lodgings", "rota_lodging_stays", // v31
 ];
 
 function schemaAt(base: Base): string {
@@ -374,6 +375,9 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
         const run = Number((await db.query("insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'שני לבדיקה', 1, 600) returning id", [ed])).rows[0].id);
         await db.query("insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty) values ($1, $2, 'line', 'שורה לבדיקה', '1')", [ed, run]);
         await db.query("insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [ed, run, 'פריט תפריט לבדיקה|ק"ג']);
+        // what v31 itself writes, between the two runs: a building and the cohort's night in it — the second run keeps both
+        const lodging = Number((await db.query("insert into public.rota_lodgings (edition_id, name, gender, beds) values ($1, 'קרוואן לבדיקה', 'm', 8) returning id", [ed])).rows[0].id);
+        await db.query("insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 0, $3, 'trainees', 'm', 6)", [ed, lodging, c]);
         // what v26 itself writes, between the two runs: a recommendation suggested to the content member, a logistics member
         // owning «מכינות ותורנויות», the admin's visit to the logistics home, a follow-up date — the second run keeps each
         await db.query("insert into public.members (email, display_name, role, edition_id) values ('area.owner@example.org', 'אחראי/ת לבדיקה', 'logistics', $1)", [ed]);
@@ -395,8 +399,8 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
     if (ref) await dropDatabase(ref, fresh);
   });
 
-  it("is v29, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
-    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(30);
+  it("is v31, with «תורנויות»'s tables there — empty but for the rows written into them", async () => {
+    expect((await db.query("select public.schema_version() as v")).rows[0].v).toBe(31);
     // the old version's rota (v16 on; v19 its cohort that did not help; v19 on its item, moved by v24 into a run), and
     // v20's, v23's and v24's own written between the two runs
     const old = version >= 16 ? 1 : 0;
@@ -405,6 +409,7 @@ describe.each(CASES)("re-running schema.sql on a v$version database ($commit), u
       rota_cohorts: old + (version === 19 ? 1 : 0) + 1, rota_prep_tasks: old + 1, rota_duties: old + 1, rota_groups: old, rota_staff_shifts: old,
       rota_cohort_duties: old + 1, rota_cohort_contacts: 1,
       rota_meal_settings: 1, rota_meal_items: 1, rota_shop_runs: item + 1, rota_shop_extras: item + 2,
+      rota_lodgings: 1, rota_lodging_stays: 1,
     };
     for (const t of ROTA_TABLES) {
       expect((await db.query(`select count(*)::int as n from public.${t}`)).rows[0].n, t).toBe(written[t] ?? 0);

@@ -194,7 +194,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
           // v19: the speakers' photos; v20: the cohorts' duties and their contacts' phones (v18's days' owners: dropped in v26)
           "public.rota_staff_shifts, public.rota_prep_tasks, public.speaker_photos, public.rota_cohort_duties, public.rota_cohort_contacts, " +
           // v24: the food's four; v26: the recommendations, the areas' owners, the visits
-          "public.rota_meal_settings, public.rota_meal_items, public.rota_shop_runs, public.rota_shop_extras, " +
+          "public.rota_meal_settings, public.rota_meal_items, public.rota_shop_runs, public.rota_shop_extras, public.rota_lodgings, public.rota_lodging_stays, " +
           "public.speaker_recommendations, public.logistics_area_owners, public.logistics_visits",
       );
       await db.query(SCHEMA);
@@ -298,7 +298,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         for (const t of ["share_links", "share_link_hits", "escort_ticks", "kk_groups", "kk_leaders", "kk_signups", "book_orders", "roster", "lessons", "fallen", "fallen_contacts", "memorial_plans", "lesson_reviews", "lesson_import_notes", "slot_availability",
                          "rota_cohorts", "rota_presence", "rota_groups", "rota_group_contacts", "rota_duties", "rota_assignments", "rota_staff_shifts", "rota_prep_tasks",
                          "rota_cohort_duties", "rota_cohort_contacts",
-                         "rota_meal_settings", "rota_meal_items", "rota_shop_runs", "rota_shop_extras", // v24
+                         "rota_meal_settings", "rota_meal_items", "rota_shop_runs", "rota_shop_extras", "rota_lodgings", "rota_lodging_stays", // v24, v31
                          "transport_details", "speaker_photos",
                          "speaker_recommendations", "logistics_area_owners", "logistics_visits"]) { // v26
           expect(await sqlstate(q(`select * from public.${t}`)), t).toBe("42501");
@@ -357,7 +357,7 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
         expect(w.status).toBe("ok");
         expect(w.global_admin).toBe(true);
         expect(w.email).toBe(ADMIN.toLowerCase());
-        expect(w.schema_version).toBe(30);
+        expect(w.schema_version).toBe(31);
         expect((await q("select email from public.members order by email")).rows.map((r) => r.email)).toEqual(
           [ADMIN.toLowerCase(), CONTENT, EDITION_ADMIN, OTHER_YEAR, PEER_ADMIN].sort(),
         );
@@ -465,6 +465,8 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       rota_meal_items: "DELETE,SELECT",
       rota_shop_runs: "DELETE,SELECT",
       rota_shop_extras: "DELETE,SELECT",
+      rota_lodgings: "DELETE,SELECT",
+      rota_lodging_stays: "DELETE,SELECT",
       // v26: the recommendations and the areas' owners; a visit is never deleted
       speaker_recommendations: "DELETE,SELECT",
       logistics_area_owners: "DELETE,SELECT",
@@ -495,6 +497,11 @@ describe.each<Regime>(["old", "new"])("schema under %s Supabase defaults", (regi
       "rota_groups.cohort_id:INSERT,UPDATE", "rota_groups.edition_id:INSERT", "rota_groups.head_name:INSERT,UPDATE", "rota_groups.number:INSERT,UPDATE",
       "rota_groups.size:INSERT,UPDATE",
       // v24: the food
+      // v31: a building's edition fixed; of a stay only how many changes
+      "rota_lodging_stays.cohort_id:INSERT", "rota_lodging_stays.day:INSERT", "rota_lodging_stays.edition_id:INSERT", "rota_lodging_stays.gender:INSERT",
+      "rota_lodging_stays.lodging_id:INSERT", "rota_lodging_stays.people:INSERT,UPDATE", "rota_lodging_stays.who:INSERT",
+      "rota_lodgings.beds:INSERT,UPDATE", "rota_lodgings.edition_id:INSERT", "rota_lodgings.gender:INSERT,UPDATE", "rota_lodgings.kind:INSERT,UPDATE",
+      "rota_lodgings.map_col:INSERT,UPDATE", "rota_lodgings.map_row:INSERT,UPDATE", "rota_lodgings.name:INSERT,UPDATE", "rota_lodgings.sort:INSERT,UPDATE",
       "rota_meal_items.day:INSERT", "rota_meal_items.diet:INSERT,UPDATE", "rota_meal_items.edition_id:INSERT", "rota_meal_items.name:INSERT,UPDATE",
       "rota_meal_items.qty:INSERT,UPDATE", "rota_meal_items.sort:INSERT,UPDATE", "rota_meal_items.start_min:INSERT", "rota_meal_items.unit:INSERT,UPDATE",
       "rota_meal_settings.base_n:INSERT,UPDATE", "rota_meal_settings.catering_sent_at:INSERT,UPDATE", "rota_meal_settings.day:INSERT",

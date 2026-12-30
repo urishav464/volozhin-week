@@ -15,7 +15,7 @@ import { rotaShiftActive, rotaSlots } from "../../src/domain/rota";
 import type { Day } from "../../src/domain/time";
 import type { RotaShiftsSetting } from "../../src/domain/types";
 import { PERSONAL_KEYS } from "../../src/offline/snapshot";
-import { type FoodState, MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../../src/testing/rotaCases";
+import { type FoodState, type LodgingState, MISSING_ID, ROTA_ADMIN_CASES, ROTA_CASES, ROTA_FIXTURE, type RotaCase } from "../../src/testing/rotaCases";
 import { SCHEMA, dropDatabase, freshDatabase, google } from "./db";
 
 const ADMIN = "admin@example.org"; // every edition
@@ -35,10 +35,10 @@ const STRANGER = "stranger@example.org";
 const LABEL = "תשפ\"ז";
 const PHONE = "555 0100 61";
 const PHONE_2 = "555 0100 62";
-const SEVEN = ["cohorts", "presence", "groups", "duties", "assignments", "staff_shifts", "prep_tasks", "cohort_duties", "meal_settings", "meal_items", "shop_runs", "shop_extras"]
-  .map((t) => `rota_${t}`);   // v20: and the cohorts' duties; v24: and the food's four
+const SEVEN = ["cohorts", "presence", "groups", "duties", "assignments", "staff_shifts", "prep_tasks", "cohort_duties", "meal_settings", "meal_items", "shop_runs", "shop_extras", "lodgings", "lodging_stays"]
+  .map((t) => `rota_${t}`);   // v20: and the cohorts' duties; v24: and the food's four; v31: and the lodging's two
 /** The port's code for a unique violation, by table (CONTRACT «תורנויות», the port). */
-const UNIQUE: Record<string, string> = { rota_cohorts: "rota_letter_taken", rota_groups: "rota_group_taken", rota_duties: "rota_duty_exists", rota_assignments: "rota_group_busy" };
+const UNIQUE: Record<string, string> = { rota_cohorts: "rota_letter_taken", rota_groups: "rota_group_taken", rota_duties: "rota_duty_exists", rota_assignments: "rota_group_busy", rota_lodgings: "rota_lodging_exists", rota_lodging_stays: "duplicate" };
 
 type Run = (who: string, sql: string, params?: unknown[]) => Promise<pg.QueryResult>;
 type Ids = Record<string, number>;
@@ -161,7 +161,25 @@ describe("תורנויות (v16)", () => {
     ids[f.line.ref] = await num(run, "owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, unit, sort) values ($1, $2, 'line', $3, $4, $5, 1) returning id",
       [edition, ids[f.run.ref], f.line.name, f.line.qty, f.line.unit]);
     await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [edition, ids[f.run.ref], f.mark]);
+    // v31: the lodging — three buildings, and 5 of «א»'s men in H1 on Monday night
+    const h = ROTA_FIXTURE.lodging;
+    for (const b of h.buildings) {
+      ids[b.ref] = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
+        [edition, b.name, b.kind, b.gender, b.beds, b.map_col, b.map_row, b.sort]);
+    }
+    ids[h.stay.ref] = await num(run, "owner", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, $3, $4, $5, $6, $7) returning id",
+      [edition, ids[h.stay.lodging], h.stay.day, ids[h.stay.cohort], h.stay.who, h.stay.gender, h.stay.people]);
     return ids;
+  }
+
+  /** v31: the edition's lodging as a case compares it (LodgingState), in load_rota's order. */
+  async function lodgingOf(run: Run, edition: number): Promise<Required<LodgingState>> {
+    const rows = async (sql: string) => (await run("owner", sql, [edition])).rows;
+    return {
+      buildings: (await rows("select name, kind, gender, beds, map_col, map_row from public.rota_lodgings where edition_id = $1 order by sort, id")).map((l) => [l.name, l.kind, l.gender, l.beds, l.map_col, l.map_row]),
+      stays: (await rows(`select l.name, s.day, c.letter, s.who, s.gender, s.people from public.rota_lodging_stays s join public.rota_lodgings l on l.id = s.lodging_id
+                            join public.rota_cohorts c on c.id = s.cohort_id where s.edition_id = $1 order by s.day, s.lodging_id, s.cohort_id, s.who`)).map((s) => [s.name, s.day, s.letter, s.who, s.gender, s.people]),
+    };
   }
 
   /** v24: the edition's food as a case compares it (FoodState), each list in load_rota's order. */
@@ -344,6 +362,31 @@ describe("תורנויות (v16)", () => {
             "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key, bought) values ($1, $2, 'mark', $3, true) on conflict (run_id, line_key) do nothing returning id",
             [edition, ids[c.run], c.key]))
           : attempt("rota_shop_extras", run(who, "delete from public.rota_shop_extras where edition_id = $1 and run_id = $2 and kind = 'mark' and line_key = $3", [edition, ids[c.run], c.key]));
+      // v31: as SupabaseRota sends them, the raw values — the guards are the backstop
+      case "addLodgings": {
+        const last = await num(run, who, "select coalesce(max(sort), 0) from public.rota_lodgings where edition_id = $1", [edition]);
+        return attempt("rota_lodgings", run(who,
+          `insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort)
+           select $1, r.x ->> 'name', r.x ->> 'kind', r.x ->> 'gender', (r.x ->> 'beds')::integer, (r.x ->> 'map_col')::integer, (r.x ->> 'map_row')::integer, $3 + r.o
+             from jsonb_array_elements($2::jsonb) with ordinality as r(x, o) returning id`, [edition, JSON.stringify(c.args), last]));
+      }
+      case "updateLodging": {
+        const keys = Object.keys(c.args);
+        return attempt("rota_lodgings", run(who, `update public.rota_lodgings set ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} where id = $1 returning id`,
+          [ids[c.ref], ...keys.map((k) => c.args[k])]), { row: true });
+      }
+      case "deleteLodging":
+        return attempt("rota_lodgings", run(who, "delete from public.rota_lodgings where id = $1 returning id", [ids[c.ref]]), DELETE);
+      case "addStays":
+        return attempt("rota_lodging_stays", run(who,
+          `insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people)
+           select $1, r.lodging_id, r.day, r.cohort_id, r.who, r.gender, r.people
+             from jsonb_to_recordset($2::jsonb) as r(lodging_id bigint, day integer, cohort_id bigint, who text, gender text, people integer) returning id`,
+          [edition, JSON.stringify(c.args.map(({ lodging, cohort, ...s }) => ({ ...s, lodging_id: ids[lodging], cohort_id: ids[cohort] })))]));
+      case "setStayPeople":
+        return attempt("rota_lodging_stays", run(who, "update public.rota_lodging_stays set people = $2 where id = $1 returning id", [ids.ST, c.args]), { row: true });
+      case "deleteStay":
+        return attempt("rota_lodging_stays", run(who, "delete from public.rota_lodging_stays where id = $1 returning id", [ids.ST]), DELETE);
     }
   }
 
@@ -376,6 +419,11 @@ describe("תורנויות (v16)", () => {
     out.line_insert = await attempt("rota_shop_extras", run(who, "insert into public.rota_shop_extras (edition_id, run_id, kind, name) values ($1, $2, 'line', 'פריט לבדיקה') returning id", [edition, ids.R]));
     out.line_update = await attempt("rota_shop_extras", run(who, "update public.rota_shop_extras set bought = true where id = $1 returning id", [ids.L]), { row: true });
     out.mark_insert = await attempt("rota_shop_extras", run(who, "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', 'פריט לבדיקה|') returning id", [edition, ids.R]));
+    // v31: a building and who sleeps in it
+    out.lodging_insert = await attempt("rota_lodgings", run(who, "insert into public.rota_lodgings (edition_id, name) values ($1, 'קרוואן לבדיקה') returning id", [edition]));
+    out.lodging_update = await attempt("rota_lodgings", run(who, "update public.rota_lodgings set beds = 7 where id = $1 returning id", [ids.H1]), { row: true });
+    out.stay_insert = await attempt("rota_lodging_stays", run(who, "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 2, $3, 'staff', 'm', 1) returning id", [edition, ids.H1, ids.N]));
+    out.stay_update = await attempt("rota_lodging_stays", run(who, "update public.rota_lodging_stays set people = 6 where id = $1 returning id", [ids.ST]), { row: true });
     // v20: the duties a cohort helps in — an insert, a delete (one that is not a cohort-with-groups' last)
     out.cohort_duty_insert = await attempt("rota_cohort_duties", run(who, "insert into public.rota_cohort_duties (edition_id, cohort_id, duty_id) values ($1, $2, $3) returning cohort_id", [edition, ids.N, ids.D2]));
     out.cohort_duty_delete = await attempt("rota_cohort_duties", run(who, "delete from public.rota_cohort_duties where cohort_id = $1 and duty_id = $2 returning cohort_id", [ids.A, ids.D2]), DELETE);
@@ -388,6 +436,9 @@ describe("תורנויות (v16)", () => {
     out.item_delete = await attempt("rota_meal_items", run(who, "delete from public.rota_meal_items where id = $1 returning id", [ids.MI]), DELETE);
     out.line_delete = await attempt("rota_shop_extras", run(who, "delete from public.rota_shop_extras where id = $1 returning id", [ids.L]), DELETE);
     out.run_delete = await attempt("rota_shop_runs", run(who, "delete from public.rota_shop_runs where id = $1 returning id", [ids.R]), DELETE);
+    // v31
+    out.stay_delete = await attempt("rota_lodging_stays", run(who, "delete from public.rota_lodging_stays where id = $1 returning id", [ids.ST]), DELETE);
+    out.lodging_delete = await attempt("rota_lodgings", run(who, "delete from public.rota_lodgings where id = $1 returning id", [ids.Y]), DELETE);
     out.duty_delete = await attempt("rota_duties", run(who, "delete from public.rota_duties where id = $1 returning id", [ids.D2]), DELETE);
     out.group_delete = await attempt("rota_groups", run(who, "delete from public.rota_groups where id = $1 returning id", [ids.G2]), DELETE);
     out.cohort_delete = await attempt("rota_cohorts", run(who, "delete from public.rota_cohorts where id = $1 returning id", [ids.N]), DELETE);
@@ -451,6 +502,11 @@ describe("תורנויות (v16)", () => {
             const now = await foodOf(run, ed.live);
             for (const k of Object.keys(c.food) as (keyof FoodState)[]) expect(now[k], k).toEqual(c.food[k]);
           }
+          // v31: the lodging afterwards
+          if (c.expect === "ok" && "lodging" in c && c.lodging) {
+            const now = await lodgingOf(run, ed.live);
+            for (const k of Object.keys(c.lodging) as (keyof LodgingState)[]) expect(now[k], k).toEqual(c.lodging[k]);
+          }
           if (c.op === "setMeal" && c.expect === "ok" && c.args.sent) {
             expect(await val(run, "owner", "select bool_and(catering_sent_at = now()) from public.rota_meal_settings where edition_id = $1 and catering_sent_at is not null", [ed.live])).toBe(true);
           }
@@ -500,6 +556,18 @@ describe("תורנויות (v16)", () => {
         const p = await probe(run, C, ed.live, ids);
         expect(p).toEqual(all("forbidden", p));
         expect(await attempt("", run(C, "select public.set_rota_shifts($1, null)", [ed.live]))).toBe("forbidden");
+      });
+    });
+
+    it("v31: a stay by whoever may not write answers `forbidden` before anything of the building is looked at — no word of who sleeps in another edition's", async () => {
+      await inTx(async (run) => {
+        const ids = await fixture(run, ed.live);
+        const add = "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 1, $3, $4, $5, $6) returning id";
+        for (const who of [C, OTHER, OTHER_LOGISTICS, STRANGER, INACTIVE]) {
+          for (const [kind, gender, people] of [["trainees", "m", 1], ["trainees", "m", 9], ["trainees", "f", 1], ["staff", "m", 1]] as const) {
+            expect(await attempt("rota_lodging_stays", run(who, add, [ed.live, ids.H1, ids.N, kind, gender, people])), `${who}: ${kind} ${gender} ${people}`).toBe("forbidden");
+          }
+        }
       });
     });
 
@@ -865,6 +933,9 @@ describe("תורנויות (v16)", () => {
           // v24: a run's own line, or a «נקנה» mark, on another edition's run
           ["a line on its run", "rota_shop_extras", "insert into public.rota_shop_extras (edition_id, run_id, kind, name) values ($1, $2, 'line', 'פריט לבדיקה') returning id", [ed.live, there.R]],
           ["a mark on its run", "rota_shop_extras", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', 'פריט|') returning id", [ed.live, there.R]],
+          // v31: a night in another edition's building, or another edition's cohort in one here
+          ["a night in its building", "rota_lodging_stays", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 2, $3, 'trainees', 'm', 1) returning id", [ed.live, there.H1, ids.A]],
+          ["a night of its cohort", "rota_lodging_stays", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 2, $3, 'trainees', 'm', 1) returning id", [ed.live, ids.H1, there.A]],
         ];
         // logistics of this edition; a global admin, who may write in both (RLS cannot stop it); the owner, past RLS
         for (const who of [L, ADMIN, "owner"]) {
@@ -874,8 +945,13 @@ describe("תורנויות (v16)", () => {
         expect(await state(run, other), "the other unchanged").toEqual(before.there);
         // v24: a line moved to another run is not a column anyone may update (the run_id has no UPDATE grant)
         expect(await attempt("rota_shop_extras", run(L, "update public.rota_shop_extras set run_id = $2 where id = $1 returning id", [ids.L, there.R]), { row: true })).toBe("forbidden");
+        // v31: nor is a stay's building, night or cohort — only how many
+        for (const [col, v] of [["lodging_id", ids.Y], ["day", 2], ["cohort_id", ids.N], ["edition_id", other]] as const) {
+          expect(await attempt("rota_lodging_stays", run(L, `update public.rota_lodging_stays set ${col} = $2 where id = $1 returning id`, [ids.ST, v]), { row: true }), col).toBe("forbidden");
+          expect(await attempt("rota_lodging_stays", run("owner", `update public.rota_lodging_stays set ${col} = $2 where id = $1 returning id`, [ids.ST, v]), { row: true }), `the owner: ${col}`).toBe("bad_value");
+        }
         // the other edition deletes its groups, duties, cohorts and (v24) its run: nothing here cascades
-        for (const [table, id] of [["rota_groups", there.G1], ["rota_groups", there.G2], ["rota_duties", there.D1], ["rota_duties", there.D2], ["rota_cohorts", there.A], ["rota_cohorts", there.N], ["rota_cohorts", there.Z], ["rota_shop_runs", there.R]] as const) {
+        for (const [table, id] of [["rota_groups", there.G1], ["rota_groups", there.G2], ["rota_duties", there.D1], ["rota_duties", there.D2], ["rota_cohorts", there.A], ["rota_cohorts", there.N], ["rota_cohorts", there.Z], ["rota_shop_runs", there.R], ["rota_lodgings", there.H1]] as const) {
           expect(await attempt(table, run(OTHER_LOGISTICS, `delete from public.${table} where id = $1 returning id`, [id]), DELETE), `${table} ${id}`).toBe("ok");
         }
         expect(await num(run, "owner", "select count(*) from public.rota_cohorts where edition_id = $1", [other])).toBe(0);
@@ -932,6 +1008,10 @@ describe("תורנויות (v16)", () => {
         const r1 = await num(run, "owner", "insert into public.rota_shop_runs (edition_id, name, day, time_min) values ($1, 'מוצ״ש', -1, 1260) returning id", [ed.live]);
         await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, name, qty, sort) values ($1, $2, 'line', 'שקיות', '2', 1)", [ed.live, r1]);
         await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [ed.live, r2, 'פריט א|ק"ג']);
+        // v31: the lodging, scrambled
+        const h2 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, sort) values ($1, 'קרוואן ב', 2) returning id", [ed.live]);
+        const h1 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_col, map_row, sort) values ($1, 'יורטה א', 'yurt', 'f', 20, 4, 5, 1) returning id", [ed.live]);
+        await run("owner", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 3, $4, 'trainees', 'f', 4), ($1, $3, 0, $4, 'staff', 'm', 1), ($1, $2, 0, $4, 'trainees', 'f', 2)", [ed.live, h1, h2, c1]);
 
         for (const who of [C, L, ED_ADMIN, ADMIN]) {
           const rota = (await val(run, who, "select public.load_rota($1)", [ed.live])) as Record<string, Record<string, unknown>[]>;
@@ -987,6 +1067,13 @@ describe("תורנויות (v16)", () => {
           expect(rota.shopExtras.map((x) => [x.run_id, x.kind, x.name, x.line_key, x.bought])).toEqual(
             [[r1, "line", "שקיות", null, false], [r2, "mark", null, 'פריט א|ק"ג', true]].sort((a, b) => (a[0] as number) - (b[0] as number)),
           );
+          // v31: the buildings by order; who sleeps where by night, then building
+          expect(rota.lodgings).toEqual([
+            { id: h1, edition_id: ed.live, name: "יורטה א", kind: "yurt", gender: "f", beds: 20, map_col: 4, map_row: 5, sort: 1 },
+            { id: h2, edition_id: ed.live, name: "קרוואן ב", kind: "caravan", gender: null, beds: null, map_col: null, map_row: null, sort: 2 },
+          ]);
+          expect(Object.keys(rota.lodgingStays[0]).sort()).toEqual(["cohort_id", "day", "edition_id", "gender", "id", "lodging_id", "people", "who"]);
+          expect(rota.lodgingStays.map((s) => [s.day, s.lodging_id, s.who, s.people])).toEqual([[0, h2, "staff", 1], [0, h1, "trainees", 2], [3, h1, "trainees", 4]]);
         }
         for (const who of [OTHER, STRANGER, member("practice", "admin")]) expect(await val(run, who, "select public.load_rota($1)", [ed.live]), who).toBeNull();
         expect(await val(run, L, "select public.load_rota($1)", [ed.practice])).toBeNull();
@@ -1128,7 +1215,7 @@ describe("תורנויות (v16)", () => {
         const shifts = { cuts: [840, 1320], labels: ["בוקר", "צהריים", "לילה"] };
         await run(ED_ADMIN, "select public.set_rota_shifts($1, $2::jsonb)", [ed.live, JSON.stringify(shifts)]);
         const preview = (await val(run, ADMIN, "select public.start_edition_preview(false)")) as Record<string, unknown>;
-        expect(preview).toMatchObject({ carry_from: { id: ed.live }, rota_duties: 3, rota_prep_tasks: 3, rota_shifts: true, rota_cohorts: 3, rota_cohort_duties: 3, rota_meal_items: 1, rota_shop_runs: 1 });
+        expect(preview).toMatchObject({ carry_from: { id: ed.live }, rota_duties: 3, rota_prep_tasks: 3, rota_shifts: true, rota_cohorts: 3, rota_cohort_duties: 3, rota_meal_items: 1, rota_shop_runs: 1, rota_lodgings: 3 });
         const duties = "select name, description, need_morning, need_afternoon, need_night, min_people, sort from public.rota_duties where edition_id = $1 order by sort, id";
         // v23: a task's cohort by its letter (the new edition's own cohort of that letter)
         const prep = "select t.text, t.sort, c.letter, t.done, t.kind, t.qty from public.rota_prep_tasks t left join public.rota_cohorts c on c.id = t.cohort_id where t.edition_id = $1 order by t.sort, t.id";
@@ -1150,6 +1237,10 @@ describe("תורנויות (v16)", () => {
         expect(carried.runs).toEqual([{ name: "מוצ״ש", day: -1, time_min: 1260 }]);
         expect(carried.extras).toEqual([{ kind: "line", name: "פריט נוסף לדוגמה", qty: "2", unit: null, line_key: null, bought: false, sort: 1 }]);
         expect(await num(run, "owner", "select count(*) from public.rota_shop_extras x join public.rota_shop_runs r on r.id = x.run_id where x.edition_id = $1 and r.edition_id <> $1", [next])).toBe(0);
+        // v31: the buildings as they are — never who slept in them
+        const here = await lodgingOf(run, ed.live);
+        expect(await lodgingOf(run, next)).toEqual({ buildings: here.buildings, stays: [] });
+        expect(here.stays).toHaveLength(1);
         // last year's food is as it was
         expect((await food(ed.live)).extras.map((x) => [x.kind, x.bought])).toEqual([["mark", true], ["line", true]]);
         expect(await num(run, "owner", "select count(*) from public.rota_prep_tasks t join public.rota_cohorts c on c.id = t.cohort_id where t.edition_id = $1 and c.edition_id <> $1", [next])).toBe(0);
@@ -1178,7 +1269,7 @@ describe("תורנויות (v16)", () => {
         await run("owner", "update public.editions set status = 'planning' where id = $1", [ed.practice]);
         await run("owner", "update public.editions set kind = 'real' where id = $1", [ed.practice]);
         const empty = (await val(run, ADMIN, "select public.start_edition_preview(false)")) as Record<string, unknown>;
-        expect(empty).toMatchObject({ carry_from: { id: ed.practice }, rota_duties: 0, rota_prep_tasks: 0, rota_shifts: false, rota_cohorts: 0, rota_cohort_duties: 0, rota_meal_items: 0, rota_shop_runs: 0 });
+        expect(empty).toMatchObject({ carry_from: { id: ed.practice }, rota_duties: 0, rota_prep_tasks: 0, rota_shifts: false, rota_cohorts: 0, rota_cohort_duties: 0, rota_meal_items: 0, rota_shop_runs: 0, rota_lodgings: 0 });
         const plain = await num(run, ADMIN, "select public.start_edition('תשפ\"ט', null)");
         expect(await val(run, "owner", "select settings ? 'rota_shifts' from public.editions where id = $1", [plain])).toBe(false);
       });

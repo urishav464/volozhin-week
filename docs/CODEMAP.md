@@ -618,6 +618,11 @@ the heading the paragraph names.
   (`f9e49f2`), `src/exports/rota.test.ts`, e2e `rota.spec.ts`. The review: `staffKnown` (staff 0 — the rest 0; the form
   saves them so), `nightLodged` (a night slept: its shift runs to DAY_END), `dinersAt` (who eats — the meals and
   `kitchenSheet` both), and the logistics home's «לא הוזן צוות המכינה» (`tasks.ts`). CONTRACT «v23», DECISIONS «גרסה 23».
+- **«לינה» (schema v31):** «מכינות ותורנויות ← לינה» (`/logistics/rota/lodging`; `src/screens/logistics/rota/LodgingPage.tsx`,
+  the one `RotaTab` read). Tables `rota_lodgings` and `rota_lodging_stays`; the rules `checkStay` / `checkLodgingChange` ≡
+  the two guards, the cleaners and `parseLodgings` (the pasted list) in `src/data/rota.ts`; the pure night
+  `src/domain/lodging.ts` (`lodgingAt`: taken and free per building, who is still without a bed per cohort). The real
+  buildings are never in the repo (it is public). Tests: `rotaCases.ts`, `lodging.test.ts`, e2e `lodging.spec.ts`. CONTRACT «v31».
 - **Meals, the caterer and shopping runs (schema v24, 15.12):** «מכינות ותורנויות ← אוכל וקניות» (`/logistics/rota/food`,
   areas.ts; `src/screens/logistics/rota/FoodPage.tsx`, one `RotaTab` read). Four rota tables, the rota's model (RLS, a
   guard each, `app.may_write_rota` writes, the team reads, in `load_rota`, never in Realtime): `rota_meal_settings` (a

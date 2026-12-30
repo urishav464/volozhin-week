@@ -81,6 +81,8 @@ export interface StartPreview {
   /** v24: carry_from's base menus' items and its shopping runs (each with its own lines) — counts. */
   rota_meal_items: number;
   rota_shop_runs: number;
+  /** v31: the buildings of «לינה». */
+  rota_lodgings: number;
   /** v17: whether carry_from has its own title list (settings.titles, a non-empty array) — it carries over. */
   titles: boolean;
   deactivate: number;

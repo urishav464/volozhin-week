@@ -121,7 +121,7 @@ test.describe("demo build", () => {
     await page.goto(`${demoUrl()}/logistics`);
     await areas(page).getByRole("link", { name: "מכינות ותורנויות" }).click();
     await expect(page).toHaveURL(/\/logistics\/rota\/cohorts$/);
-    await expect(pills(page).getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות"]);
+    await expect(pills(page).getByRole("link")).toHaveText(["מכינות", "קבוצות", "תורנויות", "לוח השיבוץ", "מוצ״ש", "אוכל וקניות", "לינה"]);
     // the area opens on its first page, drawn as the page — and a screen reader hears it so
     await expect(pills(page).getByRole("link", { name: "מכינות" })).toHaveAttribute("aria-current", "page");
     await expect(pills(page).locator("[aria-current]")).toHaveCount(1);
