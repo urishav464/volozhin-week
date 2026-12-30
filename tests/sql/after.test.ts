@@ -543,6 +543,7 @@ describe("after the week", () => {
           rota_cohort_duties: 0,
           rota_meal_items: 0, // v24: the menus and the runs are carried too
           rota_shop_runs: 0,
+          rota_lodgings: 0, // v31: the buildings
           titles: false,
           deactivate: nonAdmins,
           admins_stay: 1,

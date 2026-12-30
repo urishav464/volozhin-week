@@ -216,6 +216,11 @@ export class DemoSettings implements SettingsPort {
           rota.shopExtras.push({ ...x, id: nextId(rota.shopExtras), edition_id: edition.id, run_id: id, bought: false });
         }
       }
+      // v31: the buildings — never who slept in them
+      rota.lodgings ??= [];
+      for (const l of rota.lodgings.filter((x) => x.edition_id === prevEdition.id).sort((a, b) => a.sort - b.sort || a.id - b.id)) {
+        rota.lodgings.push({ ...l, id: nextId(rota.lodgings), edition_id: edition.id });
+      }
     }
     // v8: and its milestones — titles and W−n, none of them done
     const carried = this.s.milestones.filter((m) => prevEdition && m.edition_id === prevEdition.id).sort((a, b) => b.days_before - a.days_before || a.id - b.id);
@@ -249,6 +254,7 @@ export class DemoSettings implements SettingsPort {
       rota_cohort_duties: from ? this.s.shared.rota.cohortDuties.filter((x) => x.edition_id === from.id).length : 0,
       rota_meal_items: from ? (this.s.shared.rota.mealItems ?? []).filter((x) => x.edition_id === from.id).length : 0, // v24
       rota_shop_runs: from ? (this.s.shared.rota.shopRuns ?? []).filter((x) => x.edition_id === from.id).length : 0,
+      rota_lodgings: from ? (this.s.shared.rota.lodgings ?? []).filter((x) => x.edition_id === from.id).length : 0, // v31
       titles: Array.isArray(from?.settings.titles) && from.settings.titles.length > 0,
       deactivate: deactivateTeam ? of(false) : 0,
       admins_stay: of(true),

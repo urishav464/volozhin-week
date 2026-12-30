@@ -3030,3 +3030,28 @@ beside the new owner — unless they are the new owner, or the speaker goes back
 
 One new browser function: the Security Advisor's count is **81**. `app.lesson_handler` is dropped. The archive's
 `format_version` is 12. Tests: `tests/sql/v29.test.ts` (every caller), `tests/parity/scenariosV29.ts` (every step pinned).
+
+---
+
+# v31 — «לינה»: the buildings and who sleeps in them (schema v31)
+
+Two tables of «תורנויות», by its model (direct writes under RLS; `app.may_write_rota` writes, the edition's team reads; in
+`load_rota`; never in Realtime). Counts alone — never a name.
+
+- **`rota_lodgings`** — `name` (one line ≤ 40, unique in the edition: `rota_lodging_exists`), `kind` caravan | yurt,
+  `gender` m | f | null (either, never both on one night), `beds` 1–200 or null (TBD), `map_col` 1–10 with `map_row` 1–8,
+  both or neither, `sort`. Its guard (`cleanLodging`, then `checkLodgingChange`): `name_required`, `rota_contact_in_text`,
+  `bad_value`; a change that who sleeps there does not allow — `rota_lodging_yurt_staff`, `rota_lodging_mixed`,
+  `rota_lodging_full`. Deleting one takes its stays.
+- **`rota_lodging_stays`** — a building × night (the day it starts on, 0–4) × cohort × `who` (trainees | staff), once
+  (`duplicate`): `gender` m | f, `people` 1–200. Only `people` changes after the insert. Its guard (`cleanStay`, then
+  `checkStay`), in this order: on a browser's insert `forbidden` for whoever may not write, before anything of the building
+  is read; `bad_value`; `rota_lodging_yurt_staff`; `rota_lodging_mixed`; `rota_lodging_staff_apart`; `rota_lodging_full`
+  (beds null: not checked). The building's row is locked, so two writers are held one after the other. A building or a
+  cohort not the edition's: `stale`. A deleted cohort takes its stays.
+
+The port: `addLodgings` (one insert, after the last), `updateLodging` (the map's two cells together), `deleteLodging`,
+`addStays` (several nights, one insert, all or nothing), `setStayPeople`, `deleteStay`. `start_edition` carries the
+buildings, never the stays (`rota_lodgings` in its dry run). The archive's `format_version` is 14 (`rota.json`: `lodgings`,
+`lodgingStays`). No new browser function: the Security Advisor stays at 81. Tests: the shared cases
+(`src/testing/rotaCases.ts`), `tests/sql/rota.test.ts`, `src/data/rotaPorts.test.ts`.

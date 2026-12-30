@@ -72,6 +72,9 @@ describe("SupabaseRota: reading", () => {
           mealItems: [{ id: "2", edition_id: "7", day: 1, start_min: 1140, name: "פריט לדוגמה", qty: "2.50", unit: "ק״ג", diet: "vegan", sort: 1 }],
           shopRuns: [{ id: "3", edition_id: "7", name: "מוצ״ש", day: -1, time_min: 1260 }],
           shopExtras: [{ id: "4", edition_id: "7", run_id: "3", kind: "mark", name: null, qty: null, unit: null, line_key: "פריט לדוגמה|ק\"ג", bought: true, sort: 0 }],
+          // v31: the lodging
+          lodgings: [{ id: "1", edition_id: "7", name: "קרוואן לדוגמה", kind: "caravan", gender: null, beds: "8", map_col: null, map_row: null, sort: "1", extra: 1 }],
+          lodgingStays: [{ id: "2", edition_id: "7", lodging_id: "1", day: 0, cohort_id: "3", who: "staff", gender: "f", people: "2", extra: 1 }],
         },
       ],
       [200, null],
@@ -102,6 +105,8 @@ describe("SupabaseRota: reading", () => {
       mealItems: [{ id: 2, edition_id: 7, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 2.5, unit: "ק״ג", diet: null, sort: 1 }],
       shopRuns: [{ id: 3, edition_id: 7, name: "מוצ״ש", day: -1, time_min: 1260 }],
       shopExtras: [{ id: 4, edition_id: 7, run_id: 3, kind: "mark", name: null, qty: null, unit: null, line_key: 'פריט לדוגמה|ק"ג', bought: true, sort: 0 }],
+      lodgings: [{ id: 1, edition_id: 7, name: "קרוואן לדוגמה", kind: "caravan", gender: null, beds: 8, map_col: null, map_row: null, sort: 1 }],
+      lodgingStays: [{ id: 2, edition_id: 7, lodging_id: 1, day: 0, cohort_id: 3, who: "staff", gender: "f", people: 2 }],
     });
     expect(JSON.stringify(d)).not.toContain("head_phone");
     // an edition the caller cannot see answers null
@@ -403,6 +408,38 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(sent[2].body).toMatchObject({ edition_id: 7, day: 1, start_min: 795, catering_sent_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
     expect(sent[4].body).toEqual({ edition_id: 7, day: 2, start_min: 795, catering_sent_at: null });
     expect(sent[5].body).toEqual({ catering_sent_at: null });
+  });
+
+  it("v31: the buildings — ONE insert after the last, each cleaned; a patch, the map's cell whole; the nights — ONE insert; how many; every silent refusal said", async () => {
+    const { r, sent } = port([
+      [200, [{ sort: 2 }]], [201, [{ id: 8 }, { id: 9 }]], [200, []], pg("23505"), [200, [{ id: 8 }]], [200, [{ id: 8 }]],
+      [201, [{ id: 4 }, { id: 5 }]], pg("23505"), pg("23503"), pg("P0001", "rota_lodging_full"), [200, [{ id: 4 }]], [200, []],
+    ]);
+    await r.addLodgings(7, [{ name: " קרוואן  לדוגמה ", gender: "m", beds: 8 }, { name: "יורטה לדוגמה", kind: "yurt" }]);
+    expect(await code(r.addLodgings(7, [{ name: "קרוואן לדוגמה" }]))).toBe("rota_lodging_exists");
+    await r.updateLodging(8, { beds: null, map_col: 2, map_row: 3 });
+    await r.deleteLodging(8);
+    const night = { lodging_id: 8, day: 0 as const, cohort_id: 3, who: "trainees" as const, gender: "m" as const, people: 4 };
+    await r.addStays(7, [night, { ...night, day: 1 }]);
+    expect(await code(r.addStays(7, [night]))).toBe("duplicate");
+    expect(await code(r.addStays(7, [night]))).toBe("stale");
+    expect(await code(r.addStays(7, [night]))).toBe("rota_lodging_full");
+    await r.setStayPeople(4, 5);
+    expect(await code(r.deleteStay(4))).toBe("forbidden");
+    // cleaned first, never sent
+    for (const p of [r.addLodgings(7, [{ name: "קרוואן", beds: 0 }]), r.updateLodging(8, { map_col: 2 }), r.addStays(7, [{ ...night, people: 0 }]), r.setStayPeople(4, 1.5)]) expect(await code(p)).toBe("bad_value");
+    expect(sent.map((s) => [s.method, s.path, s.body])).toEqual([
+      ["GET", "rota_lodgings", null],
+      ["POST", "rota_lodgings", [
+        { edition_id: 7, name: "קרוואן לדוגמה", kind: "caravan", gender: "m", beds: 8, map_col: null, map_row: null, sort: 3 },
+        { edition_id: 7, name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: null, map_col: null, map_row: null, sort: 4 },
+      ]],
+      ["GET", "rota_lodgings", null], ["POST", "rota_lodgings", expect.anything()],
+      ["PATCH", "rota_lodgings", { beds: null, map_col: 2, map_row: 3 }], ["DELETE", "rota_lodgings", null],
+      ["POST", "rota_lodging_stays", [{ edition_id: 7, ...night }, { edition_id: 7, ...night, day: 1 }]],
+      ["POST", "rota_lodging_stays", expect.anything()], ["POST", "rota_lodging_stays", expect.anything()], ["POST", "rota_lodging_stays", expect.anything()],
+      ["PATCH", "rota_lodging_stays", { people: 5 }], ["DELETE", "rota_lodging_stays", null],
+    ]);
   });
 
   it("v24: a menu's items — ONE insert after the meal's last, each cleaned (two decimals: a float's dust off); an item's patch; a run, its lines, a line's patch (a line only), a mark upserted or deleted", async () => {

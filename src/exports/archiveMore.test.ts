@@ -51,7 +51,7 @@ describe("the archive's 5ב-2 files", () => {
     const files = archiveFiles({ week: w, extras, more, schemaVersion: 11, exportedAt: AT });
     expect(Object.keys(files).sort()).toEqual(["README.txt", "edition.json", "kk.json", "memorial.json", PERSONAL_FILE, "sources.json", "speakers.json", "tracking.xlsx"].sort());
     const json = (k: string) => JSON.parse(strFromU8(files[k]));
-    expect(json("edition.json")).toMatchObject({ format_version: 13, escort_ticks: [{ lesson_id: 1, item: "met" }] });
+    expect(json("edition.json")).toMatchObject({ format_version: 14, escort_ticks: [{ lesson_id: 1, item: "met" }] });
     // v26 (format 11): the staff's recommendations and the areas' owners, as the Week holds them — no day owners
     expect(json("edition.json")).toMatchObject({ recommendations: w.recommendations, area_owners: w.areaOwners });
     expect(json("edition.json")).not.toHaveProperty("day_owners");
@@ -243,6 +243,7 @@ describe("the archive's «תורנויות» (v16)", () => {
     expect(Object.keys(json)).toEqual([
       "format", "exported_at", "shifts", "cohorts", "cohortDuties", "presence", "groups", "duties", "assignments", "staff", "prep",
       "meals", "mealItems", "shopRuns", "shopExtras", // v24
+      "lodgings", "lodgingStays", // v31
     ]);
     expect(json.groups).toEqual(rota().groups);
     // v20 (format 7): the cohort's numbers and its contact's name, the duties it helps in
@@ -258,7 +259,7 @@ describe("the archive's «תורנויות» (v16)", () => {
     for (const [name, bytes] of Object.entries(files)) if (!name.endsWith(".xlsx")) expect(strFromU8(bytes), name).not.toMatch(/טלפון שדלף|head_phone/);
     expect(files[PERSONAL_FILE]).toBeUndefined(); // no phone given: no personal-data file
     expect(strFromU8(files["README.txt"])).toContain("rota.json: התורנויות");
-    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(13);
+    expect(JSON.parse(strFromU8(files["edition.json"])).format_version).toBe(14);
     // v24 (format 9): the food's four lists, as load_rota answered them — none in this rota
     expect([json.meals, json.mealItems, json.shopRuns, json.shopExtras]).toEqual([[], [], [], []]);
     // not read (an older caller): no rota.json, and the README says so
@@ -304,9 +305,13 @@ describe("the archive's «תורנויות» (v16)", () => {
       mealItems: [{ id: 1, edition_id: 1, day: 1, start_min: 1140, name: "פריט לדוגמה", qty: 2.5, unit: "ק״ג", diet: "gf", sort: 1 }],
       shopRuns: [{ id: 1, edition_id: 1, name: "מוצ״ש", day: -1, time_min: 1260 }],
       shopExtras: [{ id: 1, edition_id: 1, run_id: 1, kind: "line", name: "פריט נוסף לדוגמה", qty: "2", unit: null, line_key: null, bought: true, sort: 1 }],
+      // v31 (format 14)
+      lodgings: [{ id: 1, edition_id: 1, name: "קרוואן לדוגמה", kind: "caravan", gender: "m", beds: 8, map_col: 1, map_row: 1, sort: 1 }],
+      lodgingStays: [{ id: 1, edition_id: 1, lodging_id: 1, day: 0, cohort_id: 1, who: "trainees", gender: "m", people: 4 }],
     };
     const json = JSON.parse(strFromU8(archiveFiles({ week: w, extras, more: { ...base, rota: r, rotaPhones: [] }, schemaVersion: 24, exportedAt: AT })["rota.json"]));
     expect([json.meals, json.mealItems, json.shopRuns, json.shopExtras]).toEqual([r.meals, r.mealItems, r.shopRuns, r.shopExtras]);
+    expect([json.lodgings, json.lodgingStays]).toEqual([r.lodgings, r.lodgingStays]);
   });
 
   it("put the heads' phones — and (v20) the cohorts' contacts' — the exporter was given in the personal-data file alone, of this edition's rows only", () => {

@@ -26,7 +26,7 @@ export function shiftBounds(s: RotaShiftsSetting, shift: ShiftIndex): { from: nu
   return { from: edges[shift], to: edges[shift + 1] };
 }
 
-type WeekEdges = Pick<Edition, "first_day_from" | "last_day_until" | "settings">;
+export type WeekEdges = Pick<Edition, "first_day_from" | "last_day_until" | "settings">;
 
 /**
  * Is this shift part of the week — rowActive's rule on the shift's block: on Sunday it must end after the opening

@@ -37,6 +37,8 @@ export const LOGISTICS_AREAS = [
       { key: "prep", label: "מוצ״ש" },
       // v24: the meals, the caterer and the shopping runs through the week
       { key: "food", label: "אוכל וקניות" },
+      // v31: the buildings and who sleeps in each, night by night
+      { key: "lodging", label: "לינה" },
     ],
     aside: { to: "/print/rota", label: "דפים להדפסה" },
   },

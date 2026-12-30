@@ -81,7 +81,7 @@ import {
 import { cleanReview, type LessonReview, type ReturningSpeaker, type ReviewFields, type SpeakerReview } from "./reviews";
 import type { PurgeReport } from "./settings";
 import type {
-  RotaAssignment, RotaCohort, RotaCohortDuty, RotaDuty, RotaGroup, RotaMealItem, RotaMealSetting, RotaPrepTask, RotaPresence, RotaShopExtra, RotaShopRun, RotaStaffShift,
+  RotaAssignment, RotaCohort, RotaCohortDuty, RotaDuty, RotaGroup, RotaMealItem, RotaMealSetting, RotaLodging, RotaLodgingStay, RotaPrepTask, RotaPresence, RotaShopExtra, RotaShopRun, RotaStaffShift,
 } from "./rota";
 import { arrived, BUCKET_MIMES, cleanDisplayName, DOCX, MAX_SOURCE_BYTES, mimeMatches, pagesFor, parseSourcePath, PPTX } from "./sourceRules";
 import {
@@ -136,10 +136,13 @@ export interface RotaStore {
   mealItems: RotaMealItem[];
   shopRuns: RotaShopRun[];
   shopExtras: RotaShopExtra[];
+  /** v31: rota_lodgings, rota_lodging_stays (absent: none). */
+  lodgings?: RotaLodging[];
+  lodgingStays?: RotaLodgingStay[];
 }
 
 export const emptyRota = (): RotaStore => ({
-  cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [],
+  cohorts: [], cohortDuties: [], presence: [], groups: [], duties: [], assignments: [], staff: [], prep: [], meals: [], mealItems: [], shopRuns: [], shopExtras: [], lodgings: [], lodgingStays: [],
 });
 
 /** What the database keeps outside a Week, shared by every edition's engine in the demo. */

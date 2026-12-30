@@ -37,7 +37,7 @@ import {
   // v24
   cleanBaseN, cleanDiet, cleanItemName, cleanItemQty, cleanLineKey, cleanLineName, cleanLineQty, cleanMealItem, cleanMealKey, cleanMealKind, cleanRunDay, cleanRunName, cleanRunTime, cleanShopLine,
   cleanShopRun, cleanUnit, type MealDiet, type MealItemPatch, type MealKey, type MealPatch, type NewMealItem, type NewShopLine, type NewShopRun,
-  ROTA_LIMITS, type RunDay, type ShopLinePatch, type ShopRunPatch,
+  type LodgingPatch, type NewLodging, type NewStay, cleanLodging, cleanPeople, cleanStay, ROTA_LIMITS, type RunDay, type ShopLinePatch, type ShopRunPatch,
 } from "./rota";
 import { callRpc } from "./supabaseCommands";
 import { refusal } from "./supabaseSettings";
@@ -124,6 +124,15 @@ function readRota(d: Record<string, unknown[] | undefined>): RotaData {
     shopExtras: rows("shopExtras").map((x) => ({
       id: num(x.id), edition_id: num(x.edition_id), run_id: num(x.run_id), kind: x.kind === "mark" ? "mark" : "line", name: strOrNull(x.name), qty: strOrNull(x.qty),
       unit: strOrNull(x.unit), line_key: strOrNull(x.line_key), bought: x.bought === true, sort: num(x.sort ?? 0),
+    })),
+    // v31: the lodging
+    lodgings: rows("lodgings").map((l) => ({
+      id: num(l.id), edition_id: num(l.edition_id), name: String(l.name), kind: l.kind === "yurt" ? "yurt" : "caravan", gender: l.gender === "m" || l.gender === "f" ? l.gender : null,
+      beds: numOrNull(l.beds), map_col: numOrNull(l.map_col), map_row: numOrNull(l.map_row), sort: num(l.sort ?? 0),
+    })),
+    lodgingStays: rows("lodgingStays").map((s) => ({
+      id: num(s.id), edition_id: num(s.edition_id), lodging_id: num(s.lodging_id), day: num(s.day) as Day, cohort_id: num(s.cohort_id),
+      who: s.who === "staff" ? "staff" : "trainees", gender: s.gender === "m" ? "m" : "f", people: num(s.people),
     })),
   };
 }
@@ -504,5 +513,44 @@ export class SupabaseRota implements RotaPort {
     }
     const { error } = await this.sb.from("rota_shop_extras").delete().eq("edition_id", editionId).eq("run_id", runId).eq("kind", "mark").eq("line_key", key);
     if (error) throw refusal(error);
+  }
+
+  // ------------------------------------------------------------------ v31: לינה
+
+  async addLodgings(editionId: number, lodgings: NewLodging[]): Promise<void> {
+    if (lodgings.length > ROTA_LIMITS.prepPaste) fail("bad_value");
+    const vs = lodgings.map(cleanLodging);
+    if (vs.length === 0) return;
+    const { data, error } = await this.sb.from("rota_lodgings").select("sort").eq("edition_id", editionId).order("sort", { ascending: false }).limit(1);
+    if (error) throw refusal(error);
+    const last = Number((data as { sort: unknown }[] | null)?.[0]?.sort ?? 0);
+    await one(this.sb.from("rota_lodgings").insert(vs.map((v, i) => ({ edition_id: editionId, ...v, sort: last + 1 + i }))).select("id"), "rota_lodging_exists");
+  }
+
+  async updateLodging(id: number, patch: LodgingPatch): Promise<void> {
+    // each field given, by the cleaner's own rule (the map's two cells go together)
+    const v = cleanLodging({ name: "-", ...patch });
+    const p: Record<string, unknown> = {};
+    for (const k of ["name", "kind", "gender", "beds", "map_col", "map_row"] as const) if (patch[k] !== undefined) p[k] = v[k];
+    if (patch.sort !== undefined) p.sort = cleanSort(patch.sort);
+    await one(this.sb.from("rota_lodgings").update(p).eq("id", id).select("id"), "rota_lodging_exists");
+  }
+
+  async deleteLodging(id: number): Promise<void> {
+    await one(this.sb.from("rota_lodgings").delete().eq("id", id).select("id"), "duplicate", "in_use");
+  }
+
+  async addStays(editionId: number, rows: NewStay[]): Promise<void> {
+    const vs = rows.map(cleanStay);
+    if (vs.length === 0) return;
+    await one(this.sb.from("rota_lodging_stays").insert(vs.map((v) => ({ edition_id: editionId, ...v }))).select("id"));
+  }
+
+  async setStayPeople(id: number, people: number): Promise<void> {
+    await one(this.sb.from("rota_lodging_stays").update({ people: cleanPeople(people) }).eq("id", id).select("id"));
+  }
+
+  async deleteStay(id: number): Promise<void> {
+    await one(this.sb.from("rota_lodging_stays").delete().eq("id", id).select("id"), "duplicate", "in_use");
   }
 }
