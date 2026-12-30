@@ -9,7 +9,7 @@ import type { GridRow } from "../domain/types";
 import { DayHeader } from "./DayHeader";
 import { freeCellOwner, FreeLabel, MINE_CELL } from "./FreeLabel";
 import { type CardOwners, type Lens, LessonCard } from "./LessonCard";
-import { freeCells, placeDay, rowActive } from "./layout";
+import { freeCells, inactiveSpans, placeDay, rowActive } from "./layout";
 import { type GridModel, lessonsOfDay, memorialRowFree } from "./model";
 
 interface Props {
@@ -53,7 +53,7 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
       <div className="grid gap-1" style={{ gridTemplateColumns: COLS }}>
         {/* the hours */}
         <div className="relative" style={{ height: layout.height }} aria-hidden>
-          {layout.bands.map((b) => (
+          {layout.bands.filter((b) => !b.within).map((b) => (
             <div key={b.row.id} className="absolute inset-x-0 border-t border-line/70 pe-1 text-end" style={{ top: b.top, height: b.height }}>
               <bdi className={`tabular-nums ${b.row.kind === "lesson" ? "text-xs font-bold text-navy" : "text-[10px] text-ink-faint"}`}>{fmt(b.row.start_min)}</bdi>
             </div>
@@ -71,7 +71,11 @@ export function GridDesktop({ model, lens, overKey, onCell, onLesson, onMemorial
                 const active = rowActive(b.row, day, edition);
                 const base = "absolute inset-x-0 border-t border-line/70";
                 if (!active) {
-                  return <div key={b.row.id} className={`${base} bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(35_67_119/0.07)_6px_8px)]`} style={{ top: b.top, height: b.height }} title="מחוץ לשעות השבוע" />;
+                  // a row inside another days' row (v32's Sunday 09:30): the host is drawn on the other days, and on
+                  // its own day the host's band is inactive only around it
+                  return inactiveSpans(layout, b, day, edition).map((s) => (
+                    <div key={`${b.row.id}:${s.top}`} className={`${base} bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(35_67_119/0.07)_6px_8px)]`} style={{ top: s.top, height: s.height }} title="מחוץ לשעות השבוע" />
+                  ));
                 }
                 if (b.row.kind === "lesson") return <div key={b.row.id} className={base} style={{ top: b.top, height: b.height }} />;
                 const tone = b.row.kind === "kk" ? "bg-accent-soft text-navy" : b.row.kind === "memorial" ? "bg-amber-50 text-amber-800" : "bg-sand-soft text-ink-soft";

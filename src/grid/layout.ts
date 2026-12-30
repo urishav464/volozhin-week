@@ -11,9 +11,11 @@
 //   parallel    boxes that overlap in time share the width in lanes
 // All days share the same bands, so a row lines up across the week even where
 // it does not apply to a day (it is drawn inactive there). A day's lessons map
-// through that day's own rows (`dayY`): a row of one day alone (v32: תשפ"ז's
-// Sunday 09:30–10:30, inside the other days' «סדר בוקר») is its own band, and that
-// day's lessons are drawn in it, the other days' in theirs.
+// through that day's own rows (`dayY`). A row that lies inside an earlier row of
+// other days (v32: תשפ"ז's Sunday 09:30–10:30, inside Monday–Thursday's «סדר בוקר»
+// 08:00–10:30) takes no height of its own: it is drawn inside that row's band, in
+// proportion (`within`), so the week below it does not move. On its day the rest of
+// the host band is drawn inactive (`inactiveSpans`), on the other days the host alone.
 import type { Edition, GridRow, Lesson, RowKind } from "../domain/types";
 import { type Day, overlaps } from "../domain/time";
 
@@ -26,6 +28,8 @@ export interface Band {
   /** The time range this band maps (rows that overlap the previous one are clipped). */
   t0: number;
   t1: number;
+  /** A row inside an earlier row of other days: the band it is drawn in (no height of its own). */
+  within?: Band;
 }
 
 export interface Layout {
@@ -47,6 +51,12 @@ export function buildLayout(rows: GridRow[], heights: Record<RowKind, number> = 
   let top = 0;
   let prevEnd = -Infinity;
   for (const row of sorted) {
+    const host = bands.find((b) => !b.within && b.t0 <= row.start_min && row.end_min <= b.t1 && row.start_min < row.end_min && !b.row.days.some((d) => row.days.includes(d)));
+    if (host) {
+      const at = (t: number) => host.top + ((t - host.t0) / (host.t1 - host.t0)) * host.height;
+      bands.push({ row, top: at(row.start_min), height: at(row.end_min) - at(row.start_min), t0: row.start_min, t1: row.end_min, within: host });
+      continue;
+    }
     // The 2026 poster itself overlaps two rows (פתיחת יום 06:30–07:15, breakfast
     // 07:00–08:00); the second one maps from where the first ends.
     const t0 = Math.max(row.start_min, prevEnd);
@@ -60,6 +70,7 @@ export function buildLayout(rows: GridRow[], heights: Record<RowKind, number> = 
     if (bands.length === 0) return 0;
     if (t <= bands[0].t0) return 0;
     for (const b of bands) {
+      if (b.within) continue; // the week's mapping is the host's
       if (t <= b.t1) {
         if (t < b.t0) return b.top; // a gap between rows snaps to the next row's edge
         return b.t1 === b.t0 ? b.top : b.top + ((t - b.t0) / (b.t1 - b.t0)) * b.height;
@@ -93,6 +104,24 @@ export function buildLayout(rows: GridRow[], heights: Record<RowKind, number> = 
     };
   };
   return { bands, height: top, yOf, dayY };
+}
+
+/**
+ * The parts of a band drawn inactive on a day: none when its row is in play; else the whole band, less the rows
+ * inside it that are in play that day (Sunday's 09:30–10:30 inside «סדר בוקר» leaves 08:00–09:30). A band inside
+ * another is drawn only where it is in play — elsewhere its host is.
+ */
+export function inactiveSpans(layout: Layout, band: Band, day: Day, edition: Pick<Edition, "first_day_from" | "last_day_until">): { top: number; height: number }[] {
+  if (band.within || rowActive(band.row, day, edition)) return [];
+  const inside = layout.bands.filter((b) => b.within === band && rowActive(b.row, day, edition)).sort((a, b) => a.top - b.top);
+  const out: { top: number; height: number }[] = [];
+  let top = band.top;
+  for (const b of inside) {
+    if (b.top > top) out.push({ top, height: b.top - top });
+    top = Math.max(top, b.top + b.height);
+  }
+  if (band.top + band.height > top) out.push({ top, height: band.top + band.height - top });
+  return out;
 }
 
 /** Is a row in play on this day of this edition (its days, Sunday's opening, Thursday's close)? */
