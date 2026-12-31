@@ -1,8 +1,9 @@
 // «לינה ← הצעת שיבוץ»: how many men and women each cohort sleeps here with, then a proposal of who sleeps where
 // (planLodging) — looked at, and saved only when approved, in ONE insert. The numbers are typed here (a cohort's men and
 // women are not kept anywhere): the staff's come from «מכינות», the trainees' from what is placed already. What is
-// placed stays; «ניקוי השיבוץ» takes it all off, for a proposal from the start.
-import { useId, useMemo, useState } from "react";
+// placed stays. What is typed and picked here is remembered on this device (localStorage: counts and ids, never a name),
+// until the edition's next visit; «ניקוי השיבוץ» takes it all off, for a proposal from the start.
+import { useEffect, useId, useMemo, useState } from "react";
 import { type RotaLodgingStay, staffKnown } from "../../../data/rota";
 import { type Keep, LARGE_MEN, type Plan, type PlanGroup, planLodging } from "../../../domain/lodgingPlan";
 import { presenceMarked, presentAt } from "../../../domain/rota";
@@ -27,6 +28,27 @@ function placedNow(stays: readonly RotaLodgingStay[], cohort: number, who: strin
   return by.size === 0 ? "" : String(Math.max(...by.values()));
 }
 
+/** What was typed and picked, as this device remembers it. */
+interface Draft {
+  /** Only what was typed; the rest comes from the rota. */
+  numbers: Record<string, Partial<Numbers>>;
+  keep: Record<string, string>;
+  /** Whether a cohort may be sent to a yurt; not picked: unless it is here every night. */
+  yurt: Record<string, boolean>;
+  large: string;
+}
+const EMPTY: Draft = { numbers: {}, keep: {}, yurt: {}, large: String(LARGE_MEN) };
+const draftKey = (editionId: number) => `lodging-plan:${editionId}`;
+function readDraft(editionId: number): Draft {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(draftKey(editionId)) ?? "null") as Partial<Draft> | null;
+    const map = <T,>(x: Record<string, T> | undefined) => (x && typeof x === "object" ? x : {});
+    return v ? { numbers: map(v.numbers), keep: map(v.keep), yurt: map(v.yurt), large: typeof v.large === "string" ? v.large : EMPTY.large } : EMPTY;
+  } catch {
+    return EMPTY; // no storage, or not ours
+  }
+}
+
 /** «כל הלילות», or the nights by name. */
 const nightsWords = (nights: readonly Day[], all: readonly Day[]) => (nights.length === all.length && all.length > 1 ? "כל הלילות" : nights.map(nightName).join(", "));
 
@@ -49,35 +71,47 @@ function PlanForm({ ctx, days, close }: { ctx: RotaCtx; days: Day[]; close: () =
   const chosen = days.filter((d) => nights.includes(d));
   /** A cohort's nights here of the chosen ones; one not marked at all: every one of them (said beside it). */
   const nightsOf = (cohort: number) => (presenceMarked(data, cohort) ? chosen.filter((d) => presentAt(data, cohort, d, 2)) : chosen);
-  const [numbers, setNumbers] = useState<Record<number, Numbers>>(() =>
-    Object.fromEntries(
-      data.cohorts.map((c) => {
-        const staff = staffKnown(c);
-        const known = { tm: null, tf: null, sm: staff.staff_lodge_m, sf: staff.staff_lodge_f };
-        return [c.id, Object.fromEntries(COLUMNS.map((x) => [x.key, known[x.key] == null ? placedNow(stays, c.id, x.who, x.gender) : String(known[x.key])])) as Numbers];
-      }),
-    ),
-  );
-  const [large, setLarge] = useState(String(LARGE_MEN));
-  const [keep, setKeep] = useState<Record<number, string>>({});
+  const [draft, setDraft] = useState<Draft>(() => readDraft(week.edition.id));
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(draftKey(week.edition.id), JSON.stringify(draft));
+    } catch {
+      // no storage: only until the page is left
+    }
+  }, [draft, week.edition.id]);
+  const { large } = draft;
+  const setKeep = (lodging: number, v: string) => setDraft((x) => ({ ...x, keep: { ...x.keep, [lodging]: v } }));
+  /** Who a building is kept for; a cohort deleted since: nobody. */
+  const keptFor = (lodging: number): string => {
+    const v = draft.keep[lodging] ?? "";
+    return v === "staff" || v === "off" || data.cohorts.some((c) => String(c.id) === v) ? v : "";
+  };
+  /** A cohort here every night has its own caravans: no yurt, unless picked. */
+  const mayYurt = (cohort: number) => draft.yurt[cohort] ?? !(presenceMarked(data, cohort) && days.every((d) => presentAt(data, cohort, d, 2)));
   const [shown, setShown] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const cohorts = cohortsInOrder(data).filter((c) => nightsOf(c.id).length > 0);
-  const of = (cohort: number): Numbers => numbers[cohort] ?? { tm: "", tf: "", sm: "", sf: "" };
+  const of = (cohort: number): Numbers => {
+    const c = data.cohorts.find((x) => x.id === cohort)!;
+    const staff = staffKnown(c);
+    const known = { tm: null, tf: null, sm: staff.staff_lodge_m, sf: staff.staff_lodge_f };
+    const typed = draft.numbers[cohort] ?? {};
+    return Object.fromEntries(COLUMNS.map((x) => [x.key, typed[x.key] ?? (known[x.key] == null ? placedNow(stays, cohort, x.who, x.gender) : String(known[x.key]))])) as Numbers;
+  };
   const count = (v: string) => intOrNull(v);
   const wrong = (v: string) => v.trim() !== "" && !/^\d{1,3}$/.test(v.trim());
   const bad = cohorts.some((c) => COLUMNS.some((x) => wrong(of(c.id)[x.key]))) || wrong(large);
   const groups: PlanGroup[] = cohorts.flatMap((c) =>
     COLUMNS.flatMap((x) => {
       const people = count(of(c.id)[x.key]);
-      return people ? [{ cohort_id: c.id, who: x.who, gender: x.gender, people, days: nightsOf(c.id) }] : [];
+      return people ? [{ cohort_id: c.id, who: x.who, gender: x.gender, people, days: nightsOf(c.id), yurt: mayYurt(c.id) }] : [];
     }),
   );
   const plan = shown && !bad && groups.length > 0
     ? planLodging({
         lodgings, stays, groups, largeMen: count(large),
-        keep: new Map(Object.entries(keep).filter(([, v]) => v !== "").map(([l, v]): [number, Keep] => [Number(l), v === "staff" || v === "off" ? v : Number(v)])),
+        keep: new Map(lodgings.map((l) => [l.id, keptFor(l.id)] as const).filter(([, v]) => v !== "").map(([l, v]): [number, Keep] => [l, v === "staff" || v === "off" ? v : Number(v)])),
       })
     : null;
   const there = stays.filter((s) => chosen.includes(s.day));
@@ -107,6 +141,8 @@ function PlanForm({ ctx, days, close }: { ctx: RotaCtx; days: Day[]; close: () =
           {cohorts.map((c) => {
             const n = of(c.id);
             const sum = (count(n.tm) ?? 0) + (count(n.tf) ?? 0);
+            const own = lodgings.filter((l) => keptFor(l.id) === String(c.id));
+            const tbd = own.filter((l) => l.beds == null);
             const both = count(n.tm) != null && count(n.tf) != null;
             return (
               <li key={c.id} data-plan-cohort={c.letter} className="space-y-1 py-3">
@@ -123,13 +159,32 @@ function PlanForm({ ctx, days, close }: { ctx: RotaCtx; days: Day[]; close: () =
                       <Field id={`${id}-${c.id}-${x.key}`} label={x.label}>
                         <input
                           id={`${id}-${c.id}-${x.key}`} inputMode="numeric" value={n[x.key]} placeholder="TBD" aria-invalid={wrong(n[x.key])}
-                          onChange={(ev) => setNumbers((all) => ({ ...all, [c.id]: { ...of(c.id), [x.key]: ev.target.value } }))} className={INPUT}
+                          onChange={(ev) => setDraft((all) => ({ ...all, numbers: { ...all.numbers, [c.id]: { ...all.numbers[c.id], [x.key]: ev.target.value } } }))} className={INPUT}
                         />
                       </Field>
                     </div>
                   ))}
                 </div>
                 {both && c.trainees != null && sum !== c.trainees && <p className="text-sm text-ink">יחד {sum}, וב«מכינות» רשומים {c.trainees}.</p>}
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input type="checkbox" checked={mayYurt(c.id)} onChange={(ev) => setDraft((all) => ({ ...all, yurt: { ...all.yurt, [c.id]: ev.target.checked } }))} className="size-5 accent-navy" />
+                  אפשר לשים גם ביורט
+                </label>
+                {tbd.length > 0 && <p data-plan-tbd className="text-sm font-bold text-bad">חסר מספר מיטות, ולכן לא יוצע: {tbd.map((l) => l.name).join(", ")}. ממלאים אותו ב«המבנים» למטה.</p>}
+                <Fold title={`המבנים של ${c.name}`} hint={own.length > 0 ? own.map((l) => l.name).join(", ") : "לא נבחרו"} size="sm">
+                  <p className="mb-2 text-sm text-ink-soft">מבנה שמסמנים כאן נשמר רק למכינה הזו. מי שלא נכנסים בו מוצעים במבנים הקרובים אליו.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {lodgings.filter((l) => ["", String(c.id)].includes(keptFor(l.id))).map((l) => {
+                      const on = keptFor(l.id) !== "";
+                      return (
+                        <label key={l.id} className={`${CHOICE} ${on ? CHOICE_ON : CHOICE_OFF}`}>
+                          <input type="checkbox" checked={on} onChange={(ev) => setKeep(l.id, ev.target.checked ? String(c.id) : "")} className="accent-navy" />
+                          {l.name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </Fold>
               </li>
             );
           })}
@@ -138,18 +193,18 @@ function PlanForm({ ctx, days, close }: { ctx: RotaCtx; days: Day[]; close: () =
       <Fold title="העדפות" hint="לא חובה" size="sm">
         <div className="space-y-4">
           <div className="max-w-sm">
-            <Field id={`${id}-large`} label="קבוצת בנים מכמה ומעלה ישנה קודם ביורט (הצעה)" hint="ריק: תמיד קודם קרוואנים.">
-              <input id={`${id}-large`} inputMode="numeric" value={large} onChange={(ev) => setLarge(ev.target.value)} className={INPUT} />
+            <Field id={`${id}-large`} label="קבוצת בנים מכמה ומעלה ישנה קודם ביורט (הצעה)" hint="רק במכינות שסומן להן שאפשר ביורט. ריק: תמיד קודם קרוואנים.">
+              <input id={`${id}-large`} inputMode="numeric" value={large} onChange={(ev) => setDraft((all) => ({ ...all, large: ev.target.value }))} className={INPUT} />
             </Field>
           </div>
           <div>
-            <p className="mb-2 text-sm text-ink-soft">אפשר לשמור מבנה למכינה אחת או לצוות. אז אף אחד אחר לא יוצע בו.</p>
+            <p className="mb-2 text-sm text-ink-soft">אפשר לשמור מבנה לצוות או להוציא אותו מההצעה.</p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {lodgings.map((l) => (
                 <Field key={l.id} id={`${id}-keep-${l.id}`} label={l.name}>
-                  <select id={`${id}-keep-${l.id}`} value={keep[l.id] ?? ""} onChange={(ev) => setKeep((k) => ({ ...k, [l.id]: ev.target.value }))} className={INPUT}>
+                  <select id={`${id}-keep-${l.id}`} value={keptFor(l.id)} onChange={(ev) => setKeep(l.id, ev.target.value)} className={INPUT}>
                     <option value="">פתוח לכולם</option>
-                    {cohorts.map((c) => (
+                    {cohortsInOrder(data).map((c) => (
                       <option key={c.id} value={c.id}>רק {c.name}</option>
                     ))}
                     {l.kind === "caravan" && <option value="staff">רק צוות</option>}
