@@ -55,6 +55,21 @@ describe("planLodging", () => {
     expect(plan(at, [g(1, "m", 9)], { keep: [[2, 2], [3, "staff"]] }).missing.map((m) => [m.day, m.people])).toEqual([[0, 1], [1, 1]]);
   });
 
+  it("a cohort not for a yurt: a caravan however many they are, before the others take them; past the caravans it is missing", () => {
+    const at = [b(1, "m", 8), b(2, "m", 8), b(3, "m", 8), b(4, "m", 8), b(5, null, 25, "yurt"), b(6, null, 25, "yurt")];
+    expect(on(plan(at, [g(1, "m", 28, { yurt: false })]).rows)).toEqual(["1:1=8", "2:1=8", "3:1=8", "4:1=4"]);
+    expect(on(plan(at, [g(2, "m", 24), g(1, "m", 20, { yurt: false })]).rows)).toEqual(["1:1=8", "2:1=8", "3:1=4", "5:2=24"]);
+    const p = plan(at.slice(4), [g(1, "m", 28, { yurt: false })]);
+    expect([p.rows, p.missing.map((m) => m.people)]).toEqual([[], [28, 28]]);
+    expect(on(plan(at.slice(4), [g(1, "m", 20, { yurt: false })], { keep: [[5, 1]] }).rows)).toEqual(["5:1=20"]);
+  });
+
+  it("past the buildings kept for it: the nearest ones, even with beds left over — one of its own with beds TBD still says where it is", () => {
+    const at = (id: number, beds: number | null, x: number) => ({ ...b(id, "f", beds), map_x: x, map_y: 0 });
+    const lodgings = [at(1, 6, 900), at(2, 6, 100), at(3, null, 120), at(4, 9, 150)];
+    expect(on(plan(lodgings, [g(1, "f", 12)], { keep: [[2, 1], [3, 1]] }).rows)).toEqual(["2:1=6", "4:1=6"]);
+  });
+
   it("staff: one caravan for all the men and one for the women, apart from trainees and never a yurt", () => {
     const staff = { who: "staff" as const };
     const at = [b(1, "m", 8), b(2, "m", 6), b(3, "f", 6), b(4, null, 25, "yurt")];

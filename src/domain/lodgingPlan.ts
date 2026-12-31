@@ -1,7 +1,8 @@
 // «לינה»: a proposal of who sleeps where, for a person to look at and approve — nothing here writes. The database's rules
 // hold (men and women apart, trainees and staff apart, no staff in a yurt, never more than the beds), and on top of them
 // the logistics team's wishes (29.12.2026): a cohort together, in as few buildings as it fits, the same ones every night;
-// caravans before yurts, but a large group of men a yurt first; a building kept for a cohort is that cohort's only. What
+// caravans before yurts, but a large group of men a yurt first; a building kept for a cohort is that cohort's only, and
+// what does not fit in it goes as near to it as there is room; a cohort that lives here all week is not sent to a yurt. What
 // is already placed stays as it is. A building whose beds are TBD is never proposed.
 import type { NewStay, RotaLodging, RotaLodgingStay, StayWho } from "../data/rota";
 import type { Day } from "./time";
@@ -13,13 +14,15 @@ export interface PlanGroup {
   gender: "m" | "f";
   people: number;
   days: Day[];
+  /** false: never a yurt (a cohort that lives here all week), unless one is kept for it. */
+  yurt?: boolean;
 }
 /** What a building is kept for: a cohort's trainees (its id), staff, or nobody. */
 export type Keep = number | "staff" | "off";
 export interface Plan {
   rows: NewStay[];
   /** Who has no bed left for them, night by night. */
-  missing: (Omit<PlanGroup, "days"> & { day: Day })[];
+  missing: (Omit<PlanGroup, "days" | "yurt"> & { day: Day })[];
 }
 /** «הצעה», not confirmed: a group of men this large sleeps in a yurt first (the team said «about 30»; a yurt has 25). */
 export const LARGE_MEN = 25;
@@ -61,7 +64,7 @@ export function planLodging(input: {
   const freeFor = (l: RotaLodging, g: PlanGroup, days: readonly Day[]): number => {
     const k = keep.get(l.id);
     if (k === "off" || (k === "staff" && g.who !== "staff") || (typeof k === "number" && (g.who !== "trainees" || k !== g.cohort_id))) return 0;
-    if ((l.gender != null && l.gender !== g.gender) || (l.kind === "yurt" && g.who === "staff")) return 0;
+    if ((l.gender != null && l.gender !== g.gender) || (l.kind === "yurt" && (g.who === "staff" || (g.yurt === false && k !== g.cohort_id)))) return 0;
     return Math.min(
       ...days.map((d) => {
         const there = placed.filter((s) => s.lodging_id === l.id && s.day === d);
@@ -107,6 +110,19 @@ export function planLodging(input: {
       const one = yurts.find((y) => y.free >= left) ?? yurts.find((y) => y.free === yurts.at(-1)!.free);
       if (one) left = fill(g, days, [one], left);
     }
+    const home = g.who === "trainees" ? homeOf(g.cohort_id) : null;
+    if (left > 0 && home) {
+      // past the buildings kept for it: the nearest to them, so that it stays in one area — even with beds left over
+      const near: Free[] = [];
+      let beds = 0;
+      const far = (l: RotaLodging) => Math.min(...home.map((h) => Math.hypot(h.map_x! - (l.map_x ?? 1e6), h.map_y! - (l.map_y ?? 1e6))));
+      for (const f of open(g, days, (l) => l.kind === "caravan").sort((a, b) => far(a.l) - far(b.l))) {
+        if (beds >= left) break;
+        near.push(f);
+        beds += f.free;
+      }
+      if (beds >= left) left = fill(g, days, near, left);
+    }
     if (left > 0) {
       const all = open(g, days);
       left = fill(g, days, pack(all.filter((f) => f.l.kind === "caravan"), left) ?? pack(all, left) ?? all, left);
@@ -114,6 +130,11 @@ export function planLodging(input: {
     if (left === 0) return;
     if (days.length > 1) for (const d of days) place(g, [d], left);
     else missing.push({ cohort_id: g.cohort_id, who: g.who, gender: g.gender, people: left, day: days[0] });
+  };
+  /** The buildings kept for a cohort that are on the map (their beds known or not): its area. */
+  const homeOf = (cohort: number) => {
+    const own = input.lodgings.filter((l) => keep.get(l.id) === cohort && l.map_x != null);
+    return own.length > 0 ? own : null;
   };
   const isLarge = (g: PlanGroup, n: number) => largeMen != null && g.who === "trainees" && g.gender === "m" && n >= largeMen;
 
@@ -142,7 +163,7 @@ export function planLodging(input: {
 
   const kept = (g: PlanGroup) => [...keep.values()].includes(g.cohort_id);
   const trainees = input.groups.filter((g) => g.who === "trainees")
-    .sort((a, b) => Number(kept(b)) - Number(kept(a)) || Number(isLarge(b, b.people)) - Number(isLarge(a, a.people)) || b.people - a.people);
+    .sort((a, b) => Number(kept(b)) - Number(kept(a)) || Number(b.yurt === false) - Number(a.yurt === false) || Number(isLarge(b, b.people)) - Number(isLarge(a, a.people)) || b.people - a.people);
   for (const g of trainees) for (const t of todo(g)) place(g, t.days, t.n);
   return { rows, missing };
 }

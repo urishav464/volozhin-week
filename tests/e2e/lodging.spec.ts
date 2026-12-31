@@ -137,6 +137,10 @@ test.describe("demo build", () => {
     await a.getByLabel("בנים", { exact: true }).fill("30");
     await a.getByLabel("בנות", { exact: true }).fill("13");
     const at = (name: string) => plan.locator(`[data-plan-building="${name}"]`);
+    // here every night: no yurt until picked
+    await expect(plan.locator("[data-plan-missing]")).toContainText("בנים · 22");
+    await expect(at("יורט לדוגמה")).toHaveCount(0);
+    await a.getByRole("checkbox", { name: "אפשר לשים גם ביורט" }).check();
     await expect(at("יורט לדוגמה")).toContainText("בנים · 25");
     await expect(at("קרוואן לדוגמה 1")).toContainText("בנים · 5");
     await expect(at("קרוואן לדוגמה 3")).toContainText("בנות · 8");
@@ -147,6 +151,20 @@ test.describe("demo build", () => {
     await a.getByLabel("בנות", { exact: true }).fill("13");
     await expect(plan.locator("[data-plan-missing]")).toHaveCount(0);
     await expect(sum).toContainText("תפוסות 0 מיטות"); // nothing saved yet
+    // a building kept for it: said when its beds are TBD; what was typed and picked is there on the next visit
+    await a.locator("summary", { hasText: "המבנים של" }).click();
+    await a.getByRole("checkbox", { name: "קרוואן לדוגמה 2" }).check();
+    await expect(a.locator("[data-plan-tbd]")).toContainText("חסר מספר מיטות, ולכן לא יוצע: קרוואן לדוגמה 2.");
+    await page.reload();
+    await plan.getByRole("button", { name: "הצעת שיבוץ" }).click();
+    await expect(a.getByLabel("בנים", { exact: true })).toHaveValue("30");
+    await expect(a.locator("[data-plan-tbd]")).toBeVisible();
+    await a.locator("summary", { hasText: "המבנים של" }).click();
+    await a.getByRole("checkbox", { name: "קרוואן לדוגמה 2" }).uncheck();
+    await a.locator("summary", { hasText: "המבנים של" }).click();
+    await plan.getByRole("button", { name: "ניקוי השיבוץ הקיים" }).click(); // the demo starts over on a reload
+    await plan.getByRole("group", { name: "אישור" }).getByRole("button", { name: "מחיקה" }).click();
+    await plan.getByRole("button", { name: "הצגת ההצעה" }).click();
     await noSidewaysScroll(page);
     await plan.getByRole("button", { name: "אישור ושמירת השיבוץ" }).click();
     await expect(toast(page, "השיבוץ נשמר")).toBeVisible();
