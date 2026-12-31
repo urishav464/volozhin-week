@@ -477,6 +477,8 @@ export interface RotaPort {
   addStays(editionId: number, rows: NewStay[]): Promise<void>;
   setStayPeople(id: number, people: number): Promise<void>;
   deleteStay(id: number): Promise<void>;
+  /** Several nights' lines at once, in ONE delete («ניקוי השיבוץ»). */
+  deleteStays(ids: number[]): Promise<void>;
 }
 
 /** Characters and ranges, as the database's CHECKs and guard triggers count them (schema.sql «תורנויות»). */

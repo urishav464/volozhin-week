@@ -784,6 +784,12 @@ export class DemoRota implements RotaPort {
     this.t.lodgingStays = this.beds.stays.filter((x) => x !== s);
     this.done();
   }
+
+  async deleteStays(ids: number[]): Promise<void> {
+    const gone = ids.map((id) => this.row(this.beds.stays, id));
+    this.t.lodgingStays = this.beds.stays.filter((x) => !gone.includes(x));
+    this.done();
+  }
 }
 
 /**

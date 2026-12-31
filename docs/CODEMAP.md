@@ -625,6 +625,8 @@ the heading the paragraph names.
   buildings are never in the repo (it is public). Tests: `rotaCases.ts`, `lodging.test.ts`, e2e `lodging.spec.ts`. CONTRACT «v31».
   **The drawn map (v33):** `CampusMap.tsx` (zoom, a building picked, a place pointed at in the form) over the constant drawing
   `campusGround.ts` (shapes, no names); `map_x` / `map_y` / `map_angle`, and `kind` «place»; `freeBy`, `nightGender`. CONTRACT «v33».
+  **«הצעת שיבוץ»:** `LodgingPlan.tsx` over the pure `src/domain/lodgingPlan.ts` (`planLodging`: the team's wishes on top of
+  the guards' rules; saved by `addStays` when approved, cleared by `deleteStays`); `lodgingPlan.test.ts`.
 - **Meals, the caterer and shopping runs (schema v24, 15.12):** «מכינות ותורנויות ← אוכל וקניות» (`/logistics/rota/food`,
   areas.ts; `src/screens/logistics/rota/FoodPage.tsx`, one `RotaTab` read). Four rota tables, the rota's model (RLS, a
   guard each, `app.may_write_rota` writes, the team reads, in `load_rota`, never in Realtime): `rota_meal_settings` (a

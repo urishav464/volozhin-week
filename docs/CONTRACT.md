@@ -3051,7 +3051,7 @@ Two tables of «תורנויות», by its model (direct writes under RLS; `app.
   cohort not the edition's: `stale`. A deleted cohort takes its stays.
 
 The port: `addLodgings` (one insert, after the last), `updateLodging` (the map's two cells together), `deleteLodging`,
-`addStays` (several nights, one insert, all or nothing), `setStayPeople`, `deleteStay`. `start_edition` carries the
+`addStays` (several nights, one insert, all or nothing), `setStayPeople`, `deleteStay`, `deleteStays` (several, one delete). `start_edition` carries the
 buildings, never the stays (`rota_lodgings` in its dry run). The archive's `format_version` is 14 (`rota.json`: `lodgings`,
 `lodgingStays`). No new browser function: the Security Advisor stays at 81. Tests: the shared cases
 (`src/testing/rotaCases.ts`), `tests/sql/rota.test.ts`, `src/data/rotaPorts.test.ts`.
