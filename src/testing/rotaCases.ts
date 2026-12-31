@@ -84,7 +84,7 @@ export const ROTA_FIXTURE = {
     buildings: [
       { ref: "H1", name: "קרוואן לדוגמה 1", kind: "caravan", gender: "m", beds: 8, map_x: 200, map_y: 300, map_angle: -30, sort: 1 },
       { ref: "H2", name: "קרוואן לדוגמה 2", kind: "caravan", gender: "f", beds: null, map_x: null, map_y: null, map_angle: null, sort: 2 },
-      { ref: "Y", name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: 10, map_x: 900, map_y: 100, map_angle: 0, sort: 3 },
+      { ref: "Y", name: "יורט לדוגמה", kind: "yurt", gender: null, beds: 10, map_x: 900, map_y: 100, map_angle: 0, sort: 3 },
     ],
     stay: { ref: "ST", lodging: "H1", day: 1, cohort: "A", who: "trainees", gender: "m", people: 5 },
   },
@@ -175,7 +175,7 @@ export type RotaCase =
 
 const H1: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 1", "caravan", "m", 8, 200, 300, -30];
 const H2: NonNullable<LodgingState["buildings"]>[number] = ["קרוואן לדוגמה 2", "caravan", "f", null, null, null, null];
-const Y: NonNullable<LodgingState["buildings"]>[number] = ["יורטה לדוגמה", "yurt", null, 10, 900, 100, 0];
+const Y: NonNullable<LodgingState["buildings"]>[number] = ["יורט לדוגמה", "yurt", null, 10, 900, 100, 0];
 const ST: NonNullable<LodgingState["stays"]>[number] = ["קרוואן לדוגמה 1", 1, "א", "trainees", "m", 5];
 const stay = (lodging: Ref, over: Partial<StayArgs> = {}): StayArgs => ({ lodging, day: 1, cohort: "N", who: "trainees", gender: "m", people: 3, ...over });
 
@@ -400,8 +400,8 @@ export const ROTA_CASES: RotaCase[] = [
   // v31 «לינה»: the buildings
   {
     name: "two buildings, after the last", op: "addLodgings", expect: "ok",
-    args: [{ name: " קרוואן  לדוגמה 3 ", kind: "caravan", gender: null, beds: 6, map_x: 0, map_y: 1000 }, { name: "יורטה לדוגמה 2", kind: "yurt", gender: "f", beds: null, map_x: null, map_y: null }],
-    lodging: { buildings: [H1, H2, Y, ["קרוואן לדוגמה 3", "caravan", null, 6, 0, 1000, 0], ["יורטה לדוגמה 2", "yurt", "f", null, null, null, null]] },
+    args: [{ name: " קרוואן  לדוגמה 3 ", kind: "caravan", gender: null, beds: 6, map_x: 0, map_y: 1000 }, { name: "יורט לדוגמה 2", kind: "yurt", gender: "f", beds: null, map_x: null, map_y: null }],
+    lodging: { buildings: [H1, H2, Y, ["קרוואן לדוגמה 3", "caravan", null, 6, 0, 1000, 0], ["יורט לדוגמה 2", "yurt", "f", null, null, null, null]] },
   },
   { name: "a building with no name", op: "addLodgings", args: [{ name: " ", kind: "caravan" }], expect: "name_required" },
   { name: "a building's name too long", op: "addLodgings", args: [{ name: "א".repeat(41), kind: "caravan" }], expect: "bad_value" },
@@ -426,7 +426,7 @@ export const ROTA_CASES: RotaCase[] = [
   { name: "a men's building made either's", op: "updateLodging", ref: "H1", args: { gender: null }, expect: "ok" },
   { name: "a building of trainees made a yurt", op: "updateLodging", ref: "H1", args: { kind: "yurt" }, expect: "ok" },
   { name: "a building deleted, and who sleeps in it", op: "deleteLodging", ref: "H1", expect: "ok", lodging: { buildings: [H2, Y], stays: [] } },
-  { name: "a cohort with no trainees known", op: "addStays", args: [stay("Y", { cohort: "Z" })], expect: "ok", lodging: { stays: [ST, ["יורטה לדוגמה", 1, "ז", "trainees", "m", 3]] } },
+  { name: "a cohort with no trainees known", op: "addStays", args: [stay("Y", { cohort: "Z" })], expect: "ok", lodging: { stays: [ST, ["יורט לדוגמה", 1, "ז", "trainees", "m", 3]] } },
   // who sleeps where
   { name: "another cohort's men in the beds left", op: "addStays", args: [stay("H1")], expect: "ok", lodging: { stays: [ST, ["קרוואן לדוגמה 1", 1, "נ", "trainees", "m", 3]] } },
   { name: "one more than the beds", op: "addStays", args: [stay("H1", { people: 4 })], expect: "rota_lodging_full" },

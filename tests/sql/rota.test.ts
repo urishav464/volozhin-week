@@ -1010,7 +1010,7 @@ describe("תורנויות (v16)", () => {
         await run("owner", "insert into public.rota_shop_extras (edition_id, run_id, kind, line_key) values ($1, $2, 'mark', $3)", [ed.live, r2, 'פריט א|ק"ג']);
         // v31: the lodging, scrambled
         const h2 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, sort) values ($1, 'קרוואן ב', 2) returning id", [ed.live]);
-        const h1 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_x, map_y, sort) values ($1, 'יורטה א', 'yurt', 'f', 20, 4, 5, 1) returning id", [ed.live]);
+        const h1 = await num(run, "owner", "insert into public.rota_lodgings (edition_id, name, kind, gender, beds, map_x, map_y, sort) values ($1, 'יורט א', 'yurt', 'f', 20, 4, 5, 1) returning id", [ed.live]);
         await run("owner", "insert into public.rota_lodging_stays (edition_id, lodging_id, day, cohort_id, who, gender, people) values ($1, $2, 3, $4, 'trainees', 'f', 4), ($1, $3, 0, $4, 'staff', 'm', 1), ($1, $2, 0, $4, 'trainees', 'f', 2)", [ed.live, h1, h2, c1]);
 
         for (const who of [C, L, ED_ADMIN, ADMIN]) {
@@ -1069,7 +1069,7 @@ describe("תורנויות (v16)", () => {
           );
           // v31: the buildings by order; who sleeps where by night, then building
           expect(rota.lodgings).toEqual([
-            { id: h1, edition_id: ed.live, name: "יורטה א", kind: "yurt", gender: "f", beds: 20, map_x: 4, map_y: 5, map_angle: 0, sort: 1 },
+            { id: h1, edition_id: ed.live, name: "יורט א", kind: "yurt", gender: "f", beds: 20, map_x: 4, map_y: 5, map_angle: 0, sort: 1 },
             { id: h2, edition_id: ed.live, name: "קרוואן ב", kind: "caravan", gender: null, beds: null, map_x: null, map_y: null, map_angle: null, sort: 2 },
           ]);
           expect(Object.keys(rota.lodgingStays[0]).sort()).toEqual(["cohort_id", "day", "edition_id", "gender", "id", "lodging_id", "people", "who"]);

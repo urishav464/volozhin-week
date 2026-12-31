@@ -75,11 +75,18 @@ test.describe("demo build", () => {
     await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, בנים, שמונה");
     await paste.getByRole("button", { name: "הוספה" }).click();
     await expect(paste.getByRole("alert")).toContainText("יש שורה שלא הובנה");
-    await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, בנים, 8\nיורטה לדוגמה 9, , 25");
+    await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, בנים, 8\nיורט לדוגמה 9, , 25");
     await paste.getByRole("button", { name: "הוספה" }).click();
     await expect(toast(page, "נוספו 2 מבנים")).toBeVisible();
     await expect(night.locator("[data-lodging]")).toHaveCount(7);
+    // a hall's name is no place to sleep: apart from the buildings, and never among the night's
+    await expect(night.locator("[data-campus-map]")).toContainText("אולמות ומשרדים. לא ישנים בהם.");
+    await expect(night.locator('[data-lodging="אולם לדוגמה"]')).toHaveCount(0);
     await buildings.locator("summary", { hasText: "רשימת המבנים" }).click();
+    const listed = (title: string) => buildings.locator("details").filter({ has: page.locator("summary", { hasText: title }) });
+    await expect(listed("רשימת המבנים")).not.toContainText("אולם לדוגמה");
+    await buildings.locator("summary", { hasText: "שמות על המפה" }).click();
+    await expect(listed("שמות על המפה")).toContainText("אולם לדוגמה");
     await buildings.getByRole("button", { name: "עריכה: קרוואן לדוגמה 8" }).click();
     const edit = buildings.getByRole("form", { name: "עריכה: קרוואן לדוגמה 8" });
     await edit.getByLabel(/^מיטות/).fill("6");
@@ -90,7 +97,7 @@ test.describe("demo build", () => {
     await expect(eighth).toContainText("לא על המפה");
     await paste.getByRole("textbox").fill("קרוואן לדוגמה 8, , , 600, 300, 20\nאולם לדוגמה 2, שם במפה, , 500, 500");
     await paste.getByRole("button", { name: "הוספה" }).click();
-    await expect(toast(page, "נוסף מבנה אחד · מבנה אחד זז במפה")).toBeVisible();
+    await expect(toast(page, "נוסף שם אחד במפה · מבנה אחד זז במפה")).toBeVisible();
     await expect(eighth).not.toContainText("לא על המפה");
     await expect(eighth).toContainText("פנוי 6");
     await expect(night.locator("[data-lodging]")).toHaveCount(7);

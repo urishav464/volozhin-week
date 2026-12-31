@@ -31,8 +31,8 @@ describe("lodgingAt", () => {
     const lodgings: RotaData["lodgings"] = [
       { ...row, id: 1, name: "קרוואן א", kind: "caravan", gender: "m", beds: 8, sort: 1 },
       { ...row, id: 2, name: "קרוואן ב", kind: "caravan", gender: "f", beds: null, sort: 2 },
-      { ...row, id: 3, name: "יורטה א", kind: "yurt", gender: null, beds: 25, sort: 3 },
-      { ...row, id: 4, name: "יורטה ב", kind: "yurt", gender: null, beds: 25, sort: 4 },
+      { ...row, id: 3, name: "יורט א", kind: "yurt", gender: null, beds: 25, sort: 3 },
+      { ...row, id: 4, name: "יורט ב", kind: "yurt", gender: null, beds: 25, sort: 4 },
       { ...row, id: 5, name: "אולם", kind: "place", gender: null, beds: null, sort: 5 },
     ];
     const at = lodgingAt(data({ lodgings, lodgingStays: [stay(1, {}), stay(2, { lodging_id: 3, gender: "f", people: 5 })] }), 1);
@@ -70,11 +70,11 @@ describe("parseLodgings", () => {
     }
   };
   it("a building per line, by commas or a spreadsheet's columns; what is not given stays unknown", () => {
-    expect(parseLodgings("קרוואן לדוגמה 1, בנים, 8, 2, 3, -30\nאולם לדוגמה, שם במפה, , 500, 600\n\nקרוואן לדוגמה 2\tבנות\tTBD\nיורטה לדוגמה, , 25\nאחר לדוגמה")).toEqual([
+    expect(parseLodgings("קרוואן לדוגמה 1, בנים, 8, 2, 3, -30\nאולם לדוגמה, שם במפה, , 500, 600\n\nקרוואן לדוגמה 2\tבנות\tTBD\nיורט לדוגמה, , 25\nאחר לדוגמה")).toEqual([
       { name: "קרוואן לדוגמה 1", kind: "caravan", gender: "m", beds: 8, map_x: 2, map_y: 3, map_angle: -30 },
       { name: "אולם לדוגמה", kind: "place", gender: null, beds: null, map_x: 500, map_y: 600, map_angle: 0 },
       { name: "קרוואן לדוגמה 2", kind: "caravan", gender: "f", beds: null, map_x: null, map_y: null, map_angle: null },
-      { name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: 25, map_x: null, map_y: null, map_angle: null },
+      { name: "יורט לדוגמה", kind: "yurt", gender: null, beds: 25, map_x: null, map_y: null, map_angle: null },
       { name: "אחר לדוגמה", kind: "caravan", gender: null, beds: null, map_x: null, map_y: null, map_angle: null },
     ]);
     expect(parseLodgings(" \n ")).toEqual([]);

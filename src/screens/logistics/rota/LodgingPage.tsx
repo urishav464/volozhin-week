@@ -22,7 +22,7 @@ import { CARD, formRefusal, intOrNull, LineActions, Part, Problem, refusalOf, ty
 
 const WHOSE = { m: "בנים", f: "בנות" } as const;
 const WHO: Record<StayWho, string> = { trainees: "חניכים", staff: "צוות" };
-const KIND: Record<LodgingKind, string> = { caravan: "קרוואן", yurt: "יורטה", place: "שם במפה" };
+const KIND: Record<LodgingKind, string> = { caravan: "קרוואן", yurt: "יורט", place: "שם במפה" };
 /** A building's name takes no phone or e-mail; a place on the map takes both numbers. */
 const WORDS = {
   rota_contact_in_text: "יש כאן טלפון או מייל. בשם של מבנה לא כותבים אותם.",
@@ -335,55 +335,65 @@ function Buildings({ ctx }: { ctx: RotaCtx }) {
   const [editing, setEditing] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const all = data.lodgings ?? [];
-  const sleeping = all.filter((l) => l.kind !== "place").length;
+  const buildings = all.filter((l) => l.kind !== "place");
+  const places = all.filter((l) => l.kind === "place");
+  const sleeping = buildings.length;
   if (!mayWrite) return null;
+  const list = (rows: RotaLodging[]) => (
+    <ul className="divide-y divide-line">
+      {rows.map((l) => {
+        const used = (data.lodgingStays ?? []).some((s) => s.lodging_id === l.id);
+        const done = () => {
+          setEditing(null);
+          focus.back(`edit-${l.id}`);
+        };
+        return (
+          <li key={l.id} className="py-2">
+            {editing === l.id ? <LodgingForm ctx={ctx} lodging={l} done={done} /> : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 text-sm">
+                  <span className="font-bold text-navy">{l.name}</span> · {KIND[l.kind]}
+                  {l.kind !== "place" && ` · ${whose(l.gender)} · ${bedsWord(l.beds)}`}
+                  {l.map_x == null && " · לא על המפה"}
+                </span>
+                <LineActions
+                  name={l.name}
+                  deleting={deleting === l.id}
+                  onEdit={() => setEditing(l.id)}
+                  onDelete={() => setDeleting(l.id)}
+                  focus={focus}
+                  focusKey={`del-${l.id}`}
+                  editKey={`edit-${l.id}`}
+                  confirm={
+                    <Confirm
+                      text={`למחוק את «${l.name}»?${used ? " יימחק גם מי שמשובצים בו, בכל הלילות." : ""}`}
+                      confirm="מחיקה"
+                      busy={busy === `lodging-del-${l.id}`}
+                      onConfirm={() => void act(`lodging-del-${l.id}`, () => port.rota.deleteLodging(l.id), l.kind === "place" ? "השם נמחק" : "המבנה נמחק").then(() => setDeleting(null))}
+                      onCancel={() => {
+                        setDeleting(null);
+                        focus.back(`del-${l.id}`);
+                      }}
+                    />
+                  }
+                />
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <Part title="המבנים" aside={sleeping === 0 ? undefined : sleeping === 1 ? "מבנה אחד" : `${sleeping} מבנים`} data-lodging-buildings="">
-      {all.length > 0 && (
+      {sleeping > 0 && (
         <Fold title="רשימת המבנים" hint="עריכה ומחיקה" size="sm">
-          <ul className="divide-y divide-line">
-            {all.map((l) => {
-              const used = (data.lodgingStays ?? []).some((s) => s.lodging_id === l.id);
-              const done = () => {
-                setEditing(null);
-                focus.back(`edit-${l.id}`);
-              };
-              return (
-                <li key={l.id} className="py-2">
-                  {editing === l.id ? <LodgingForm ctx={ctx} lodging={l} done={done} /> : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 text-sm">
-                        <span className="font-bold text-navy">{l.name}</span> · {KIND[l.kind]}
-                        {l.kind !== "place" && ` · ${whose(l.gender)} · ${bedsWord(l.beds)}`}
-                        {l.map_x == null && " · לא על המפה"}
-                      </span>
-                      <LineActions
-                        name={l.name}
-                        deleting={deleting === l.id}
-                        onEdit={() => setEditing(l.id)}
-                        onDelete={() => setDeleting(l.id)}
-                        focus={focus}
-                        focusKey={`del-${l.id}`}
-                        editKey={`edit-${l.id}`}
-                        confirm={
-                          <Confirm
-                            text={`למחוק את «${l.name}»?${used ? " יימחק גם מי שמשובצים בו, בכל הלילות." : ""}`}
-                            confirm="מחיקה"
-                            busy={busy === `lodging-del-${l.id}`}
-                            onConfirm={() => void act(`lodging-del-${l.id}`, () => port.rota.deleteLodging(l.id), "המבנה נמחק").then(() => setDeleting(null))}
-                            onCancel={() => {
-                              setDeleting(null);
-                              focus.back(`del-${l.id}`);
-                            }}
-                          />
-                        }
-                      />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          {list(buildings)}
+        </Fold>
+      )}
+      {places.length > 0 && (
+        <Fold title="שמות על המפה" hint="אולמות ומשרדים, לא לינה" size="sm">
+          {list(places)}
         </Fold>
       )}
       <Fold title="מבנה חדש" size="sm">
@@ -514,7 +524,9 @@ function Paste({ ctx, defaultOpen }: { ctx: RotaCtx; defaultOpen: boolean }) {
     const known = new Map((data.lodgings ?? []).map((l) => [l.name, l.id]));
     const moved = rows.filter((r) => known.has(r.name) && r.map_x != null);
     const added = rows.filter((r) => !moved.includes(r));
-    const said = [added.length === 1 ? "נוסף מבנה אחד" : added.length > 0 && `נוספו ${added.length} מבנים`, moved.length === 1 ? "מבנה אחד זז במפה" : moved.length > 0 && `${moved.length} מבנים זזו במפה`];
+    const names = added.filter((r) => r.kind === "place").length;
+    const built = added.length - names;
+    const said = [built === 1 ? "נוסף מבנה אחד" : built > 0 && `נוספו ${built} מבנים`, names === 1 ? "נוסף שם אחד במפה" : names > 0 && `נוספו ${names} שמות במפה`, moved.length === 1 ? "מבנה אחד זז במפה" : moved.length > 0 && `${moved.length} מבנים זזו במפה`];
     const write = async () => {
       if (added.length > 0) await port.rota.addLodgings(week.edition.id, added);
       for (const r of moved) await port.rota.updateLodging(known.get(r.name)!, { map_x: r.map_x, map_y: r.map_y, map_angle: r.map_angle });
@@ -525,7 +537,7 @@ function Paste({ ctx, defaultOpen }: { ctx: RotaCtx; defaultOpen: boolean }) {
     <Fold title="הדבקת רשימה" size="sm" defaultOpen={defaultOpen}>
       <form onSubmit={save} aria-label="הדבקת רשימת מבנים" className="space-y-2">
         <label htmlFor={`${id}-text`} className="block text-sm text-ink-soft">
-          שורה לכל מבנה: שם, בנים או בנות (ריק: שניהם אפשריים), מיטות (ריק: לא ידוע), ואם רוצים גם המקום במפה: משמאל, מלמעלה וזווית. למשל «קרוואן לדוגמה, בנים, 8, 200, 300, -15». שם עם המילה «יורטה» נרשם כיורטה, ו«שם במפה» במקום בנים או בנות הוא רק שם על המפה. מבנה שכבר קיים: רק המקום שלו מתעדכן.
+          שורה לכל מבנה: שם, בנים או בנות (ריק: שניהם אפשריים), מיטות (ריק: לא ידוע), ואם רוצים גם המקום במפה: משמאל, מלמעלה וזווית. למשל «קרוואן לדוגמה, בנים, 8, 200, 300, -15». שם עם המילה «יורט» נרשם כיורט, ו«שם במפה» במקום בנים או בנות הוא רק שם על המפה. מבנה שכבר קיים: רק המקום שלו מתעדכן.
         </label>
         <textarea id={`${id}-text`} rows={6} value={text} onChange={(ev) => setText(ev.target.value)} className={`${INPUT} py-2`} />
         <Problem>{problem}</Problem>

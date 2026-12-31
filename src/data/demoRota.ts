@@ -878,7 +878,7 @@ export function seedDemoRota(shared: PoolShared, edition: Edition, staffMember: 
     ["קרוואן לדוגמה 2", "caravan", "m", null, 330, 75, 10],
     ["קרוואן לדוגמה 3", "caravan", "f", 8, 330, 700, 12],
     ["קרוואן לדוגמה 4", "caravan", "f", 6, 400, 900, 0],
-    ["יורטה לדוגמה", "yurt", null, 25, 820, 90, 0],
+    ["יורט לדוגמה", "yurt", null, 25, 820, 90, 0],
     ["אולם לדוגמה", "place", null, null, 345, 577, 25],
   ];
   buildings.forEach(([name, kind, gender, beds, map_x, map_y, map_angle], i) => t.lodgings!.push({ id: nextId(t.lodgings!), edition_id: edition.id, name, kind, gender, beds, map_x, map_y, map_angle, sort: i + 1 }));
