@@ -415,7 +415,7 @@ describe("SupabaseRota: direct writes under RLS", () => {
       [200, [{ sort: 2 }]], [201, [{ id: 8 }, { id: 9 }]], [200, []], pg("23505"), [200, [{ id: 8 }]], [200, [{ id: 8 }]],
       [201, [{ id: 4 }, { id: 5 }]], pg("23505"), pg("23503"), pg("P0001", "rota_lodging_full"), [200, [{ id: 4 }]], [200, []],
     ]);
-    await r.addLodgings(7, [{ name: " קרוואן  לדוגמה ", gender: "m", beds: 8 }, { name: "יורטה לדוגמה", kind: "yurt" }]);
+    await r.addLodgings(7, [{ name: " קרוואן  לדוגמה ", gender: "m", beds: 8 }, { name: "יורט לדוגמה", kind: "yurt" }]);
     expect(await code(r.addLodgings(7, [{ name: "קרוואן לדוגמה" }]))).toBe("rota_lodging_exists");
     await r.updateLodging(8, { beds: null, map_x: 2, map_y: 3 });
     await r.deleteLodging(8);
@@ -432,7 +432,7 @@ describe("SupabaseRota: direct writes under RLS", () => {
       ["GET", "rota_lodgings", null],
       ["POST", "rota_lodgings", [
         { edition_id: 7, name: "קרוואן לדוגמה", kind: "caravan", gender: "m", beds: 8, map_x: null, map_y: null, map_angle: null, sort: 3 },
-        { edition_id: 7, name: "יורטה לדוגמה", kind: "yurt", gender: null, beds: null, map_x: null, map_y: null, map_angle: null, sort: 4 },
+        { edition_id: 7, name: "יורט לדוגמה", kind: "yurt", gender: null, beds: null, map_x: null, map_y: null, map_angle: null, sort: 4 },
       ]],
       ["GET", "rota_lodgings", null], ["POST", "rota_lodgings", expect.anything()],
       ["PATCH", "rota_lodgings", { beds: null, map_x: 2, map_y: 3, map_angle: 0 }], ["DELETE", "rota_lodgings", null],

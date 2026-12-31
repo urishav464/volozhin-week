@@ -128,7 +128,10 @@ export function CampusMap({ buildings, places, selected, label, pick, point }: {
   return (
     <div data-campus-map className="overflow-hidden rounded-xl border border-line">
       <div className="flex min-h-11 flex-wrap items-center gap-2 bg-card p-2 text-sm">
-        <span className="min-w-0 grow text-ink-soft">{far ? "המספר: כמה מיטות פנויות. לוחצים על המפה כדי להתקרב." : point ? "לוחצים על המפה במקום של המבנה." : "לוחצים על מבנה כדי לראות מי ישנים בו ולשבץ."}</span>
+        <span className="min-w-0 grow text-ink-soft">
+          {far ? "המספר: כמה מיטות פנויות. לוחצים על המפה כדי להתקרב." : point ? "לוחצים על המפה במקום של המבנה." : "לוחצים על מבנה כדי לראות מי ישנים בו ולשבץ."}
+          {!far && places.length > 0 && <span className="block">בירוק: אולמות ומשרדים. לא ישנים בהם.</span>}
+        </span>
         <button type="button" className={zoomButton} disabled={zoom == null} onClick={() => zoomTo(0)}>כל הקמפוס</button>
         <button type="button" className={zoomButton} disabled={zoom == null} onClick={() => zoomTo(scale / 1.35)} aria-label="הקטנת המפה">−</button>
         <button type="button" className={zoomButton} disabled={scale >= 1.5} onClick={() => zoomTo(scale * 1.35)} aria-label="הגדלת המפה">+</button>
@@ -150,7 +153,7 @@ export function CampusMap({ buildings, places, selected, label, pick, point }: {
           ))}
           {!far && places.filter((p) => p.map_x != null).map((p) => (
             <g key={p.id} transform={at(p)}>
-              <text transform={`rotate(${p.map_angle ?? 0})`} y={7} textAnchor="middle" fontWeight={700} fontSize={21} fill="#4c5535">{p.name}</text>
+              <text transform={`rotate(${p.map_angle ?? 0})`} y={7} textAnchor="middle" fontWeight={500} fontSize={19} fill="#5d6549">{p.name}</text>
             </g>
           ))}
           {shown.map((b) => (

@@ -877,7 +877,7 @@ export function checkLodgingChange(l: Pick<RotaLodging, "kind" | "gender" | "bed
 /**
  * v31 «הדבקת רשימה»: a building per line, by commas or a spreadsheet's columns — name, whose («בנים» / «בנות» / empty),
  * beds (empty or TBD: not known), and, if given, its place on the map (v33: from the left, from the top, the angle).
- * «יורטה» in the name makes it a yurt; «שם במפה» in place of whose: only a name on the map.
+ * «יורט» in the name makes it a yurt; «שם במפה» in place of whose: only a name on the map.
  */
 export function parseLodgings(text: string): NewLodging[] {
   const lines = text.split(/\r\n?|\n/).map((l) => l.trim()).filter(Boolean);
