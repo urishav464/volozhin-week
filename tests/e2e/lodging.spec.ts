@@ -119,4 +119,37 @@ test.describe("demo build", () => {
     await expect(night.locator("[data-lodging]")).toHaveCount(6);
     await noSidewaysScroll(page);
   });
+
+  test("a proposal of who sleeps where: shown, nothing saved until approved; who has no bed said; then all of it cleared", async ({ page }) => {
+    await page.goto(`${demoUrl()}/logistics/rota/lodging`);
+    const plan = page.locator("[data-lodging-plan]");
+    const sum = page.locator("[data-lodging-sum]");
+    await expect(sum).toContainText("תפוסות 6 מיטות");
+    await plan.getByRole("button", { name: "הצעת שיבוץ" }).click();
+    const a = plan.locator('[data-plan-cohort="א"]');
+    await expect(a.getByLabel("בנים", { exact: true })).toHaveValue("6"); // placed already
+    await plan.getByRole("button", { name: "ניקוי השיבוץ הקיים" }).click();
+    await plan.getByRole("group", { name: "אישור" }).getByRole("button", { name: "מחיקה" }).click();
+    await expect(sum).toContainText("תפוסות 0 מיטות");
+    for (const box of await plan.getByRole("textbox", { name: /^(צוות )?(בנים|בנות)$/ }).all()) await box.fill("");
+    await plan.getByRole("button", { name: "הצגת ההצעה" }).click();
+    await expect(plan.getByRole("alert")).toContainText("קודם כותבים כמה");
+    await a.getByLabel("בנים", { exact: true }).fill("30");
+    await a.getByLabel("בנות", { exact: true }).fill("13");
+    const at = (name: string) => plan.locator(`[data-plan-building="${name}"]`);
+    await expect(at("יורט לדוגמה")).toContainText("בנים · 25");
+    await expect(at("קרוואן לדוגמה 1")).toContainText("בנים · 5");
+    await expect(at("קרוואן לדוגמה 3")).toContainText("בנות · 8");
+    await expect(at("קרוואן לדוגמה 4")).toContainText("בנות · 5");
+    await expect(plan).toContainText("לא הוצעו, כי המיטות שלהם TBD: קרוואן לדוגמה 2.");
+    await a.getByLabel("בנות", { exact: true }).fill("20");
+    await expect(plan.locator("[data-plan-missing]")).toContainText("בנות · 6");
+    await a.getByLabel("בנות", { exact: true }).fill("13");
+    await expect(plan.locator("[data-plan-missing]")).toHaveCount(0);
+    await expect(sum).toContainText("תפוסות 0 מיטות"); // nothing saved yet
+    await noSidewaysScroll(page);
+    await plan.getByRole("button", { name: "אישור ושמירת השיבוץ" }).click();
+    await expect(toast(page, "השיבוץ נשמר")).toBeVisible();
+    await expect(sum).toContainText("תפוסות 43 מיטות");
+  });
 });

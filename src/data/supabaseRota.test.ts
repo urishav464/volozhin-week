@@ -410,6 +410,14 @@ describe("SupabaseRota: direct writes under RLS", () => {
     expect(sent[5].body).toEqual({ catering_sent_at: null });
   });
 
+  it("«ניקוי השיבוץ»: ONE delete of the lines given; none given, nothing sent; none deleted, said", async () => {
+    const { r, sent } = port([[200, [{ id: 4 }, { id: 5 }]], [200, []]]);
+    await r.deleteStays([]);
+    await r.deleteStays([4, 5]);
+    expect(await code(r.deleteStays([6]))).toBe("forbidden");
+    expect(sent.map((s) => [s.method, s.path])).toEqual([["DELETE", "rota_lodging_stays"], ["DELETE", "rota_lodging_stays"]]);
+  });
+
   it("v31: the buildings — ONE insert after the last, each cleaned; a patch, the map's cell whole; the nights — ONE insert; how many; every silent refusal said", async () => {
     const { r, sent } = port([
       [200, [{ sort: 2 }]], [201, [{ id: 8 }, { id: 9 }]], [200, []], pg("23505"), [200, [{ id: 8 }]], [200, [{ id: 8 }]],

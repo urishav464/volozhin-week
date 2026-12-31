@@ -554,4 +554,9 @@ export class SupabaseRota implements RotaPort {
   async deleteStay(id: number): Promise<void> {
     await one(this.sb.from("rota_lodging_stays").delete().eq("id", id).select("id"), "duplicate", "in_use");
   }
+
+  async deleteStays(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    await one(this.sb.from("rota_lodging_stays").delete().in("id", ids).select("id"), "duplicate", "in_use");
+  }
 }

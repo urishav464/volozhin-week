@@ -18,6 +18,7 @@ import type { Day } from "../../../domain/time";
 import { cohortsInOrder, nightName } from "../../../exports/rota";
 import { Badge, Button, CHOICE, CHOICE_OFF, CHOICE_ON, Confirm, Field, Fold, INPUT, useFocusBack } from "../../settings/kit";
 import { CampusMap, freeWords, mapColor } from "./CampusMap";
+import { PlanPart } from "./LodgingPlan";
 import { CARD, formRefusal, intOrNull, LineActions, Part, Problem, refusalOf, type RotaCtx } from "./parts";
 
 const WHOSE = { m: "בנים", f: "בנות" } as const;
@@ -42,6 +43,7 @@ export function LodgingPage({ ctx }: { ctx: RotaCtx }) {
   const day = picked != null && days.includes(picked) ? picked : days[0];
   return (
     <div className="space-y-4">
+      {ctx.mayWrite && days.length > 0 && (ctx.data.lodgings ?? []).some((l) => l.kind !== "place") && <PlanPart ctx={ctx} days={days} />}
       {day === undefined ? <p className={`${CARD} text-sm text-ink-soft`}>אין לילות לינה בשבוע הזה.</p> : <Night ctx={ctx} days={days} day={day} pick={setPicked} />}
       <Buildings ctx={ctx} />
     </div>
